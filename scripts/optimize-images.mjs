@@ -19,15 +19,18 @@ async function collectPngs(directory) {
 function profileFor(filePath) {
   const normalized = filePath.replaceAll("\\", "/");
 
-  if (normalized.includes("/hero/") && normalized.includes("-mobile")) {
+  if (
+    (normalized.includes("/hero/") || normalized.includes("/hero-v2/")) &&
+    normalized.includes("-mobile")
+  ) {
     return { width: 900, quality: 79 };
   }
 
-  if (normalized.includes("/hero/")) {
+  if (normalized.includes("/hero/") || normalized.includes("/hero-v2/")) {
     return { width: 1600, quality: 81 };
   }
 
-  if (normalized.includes("/products/")) {
+  if (normalized.includes("/products/") || normalized.includes("/products-v2/")) {
     return { width: 960, quality: 80 };
   }
 

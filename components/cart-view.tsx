@@ -1,7 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
+import {
+  ArrowRight,
+  Heart,
+  Minus,
+  PackageCheck,
+  Plus,
+  RefreshCcw,
+  ShieldCheck,
+  ShoppingBag,
+  Trash2,
+} from "lucide-react";
 import { formatINR, products } from "@/lib/catalog";
 import { useStore } from "@/lib/store";
 
@@ -18,48 +28,107 @@ export function CartView() {
     const product = products.find((item) => item.id === line.productId);
     return total + (product?.price ?? 0) * line.quantity;
   }, 0);
+  const itemCount = cart.reduce((total, line) => total + line.quantity, 0);
+  const shippingTarget = 2999;
   const shipping = subtotal > 0 && subtotal < 2999 ? 149 : 0;
 
   if (!hydrated) {
-    return <div className="loading-state" aria-label="Loading Bag" />;
-  }
-
-  if (cart.length === 0) {
     return (
-      <div className="empty-state cart-empty">
-        <ShoppingBag aria-hidden="true" size={32} strokeWidth={1.2} />
-        <p className="eyebrow">Your Bag is empty</p>
-        <h1>Find something that catches the light.</h1>
-        <Link className="primary-button" href="/shop">
-          Explore the collection
-        </Link>
+      <div
+        className="loading-state commerce-loading commerce-loading--bag"
+        role="status"
+        aria-live="polite"
+      >
+        <span aria-hidden="true" />
+        <p>Preparing your Bag…</p>
       </div>
     );
   }
 
+  if (cart.length === 0) {
+    return (
+      <section className="empty-state cart-empty commerce-empty commerce-empty--bag">
+        <div className="commerce-empty__mark" aria-hidden="true">
+          <ShoppingBag size={34} strokeWidth={1.15} />
+          <span>00</span>
+        </div>
+        <div className="commerce-empty__copy">
+          <p className="eyebrow">Your Bag / Nothing held</p>
+          <h2>Find the piece that changes the room.</h2>
+          <p>
+            Begin with the newest silhouettes, return to a saved piece, or enter the
+            complete wardrobe.
+          </p>
+        </div>
+        <div className="commerce-empty__actions">
+          <Link className="primary-button" href="/shop?sort=newest">
+            Explore new arrivals
+            <ArrowRight aria-hidden="true" size={15} />
+          </Link>
+          <Link className="text-link" href="/wishlist">
+            View wishlist
+          </Link>
+        </div>
+        <div className="commerce-empty__suggestions" aria-label="Suggested collections">
+          <Link href="/collections/gen-z-edit">Gen Z Edit</Link>
+          <Link href="/collections/suit-sets">Indian Atelier</Link>
+          <Link href="/collections/dresses">After-dark dresses</Link>
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <div className="cart-layout">
-      <div className="cart-lines">
+    <div className="cart-layout cart-workspace">
+      <section className="cart-lines" aria-labelledby="bag-edit-title">
+        <header className="cart-lines__heading">
+          <div>
+            <p className="eyebrow">The edit</p>
+            <h2 id="bag-edit-title">
+              {itemCount} {itemCount === 1 ? "piece" : "pieces"}
+            </h2>
+          </div>
+          <Link className="text-link" href="/shop">
+            Continue exploring
+          </Link>
+        </header>
+
         {cart.map((line, index) => {
           const product = products.find((item) => item.id === line.productId);
           if (!product) return null;
           const color = product.colors.find((item) => item.id === line.colorId);
           return (
-            <article className="cart-line" key={`${line.productId}-${line.colorId}-${line.size}`}>
+            <article
+              className="cart-line cart-line--editorial"
+              key={`${line.productId}-${line.colorId}-${line.size}`}
+            >
               <Link
                 className="cart-line-image"
                 href={`/product/${product.slug}`}
                 aria-label={`View ${product.name}`}
               >
-                <img src={product.image} alt="" />
+                <img src={product.image} alt="" loading="lazy" decoding="async" />
+                {product.badge && <span>{product.badge}</span>}
               </Link>
               <div className="cart-line-copy">
-                <p>{product.categoryLabel}</p>
-                <Link href={`/product/${product.slug}`}>{product.name}</Link>
-                <span>{color?.name}</span>
-                <label>
-                  Size
-                  <select value={line.size} onChange={(event) => updateSize(index, event.target.value)}>
+                <p className="cart-line-category">{product.categoryLabel}</p>
+                <Link className="cart-line-name" href={`/product/${product.slug}`}>
+                  {product.name}
+                </Link>
+                <span className="cart-line-colour">
+                  <i
+                    aria-hidden="true"
+                    style={{ backgroundColor: color?.value ?? "transparent" }}
+                  />
+                  {color?.name}
+                </span>
+                <label className="cart-line-size">
+                  <span>Size</span>
+                  <select
+                    value={line.size}
+                    aria-label={`Size for ${product.name}`}
+                    onChange={(event) => updateSize(index, event.target.value)}
+                  >
                     {product.sizes.map((size) => (
                       <option key={size} value={size}>
                         {size}
@@ -77,16 +146,25 @@ export function CartView() {
                     >
                       <Minus aria-hidden="true" size={14} />
                     </button>
-                    <span>{line.quantity}</span>
+                    <span aria-live="polite">
+                      <span className="sr-only">Quantity: </span>
+                      {line.quantity}
+                    </span>
                     <button
                       type="button"
                       aria-label={`Increase ${product.name} quantity`}
+                      disabled={line.quantity === 10}
                       onClick={() => updateQuantity(index, line.quantity + 1)}
                     >
                       <Plus aria-hidden="true" size={14} />
                     </button>
                   </div>
-                  <button type="button" onClick={() => moveToWishlist(index)}>
+                  <button
+                    type="button"
+                    aria-label={`Move ${product.name} to wishlist`}
+                    onClick={() => moveToWishlist(index)}
+                  >
+                    <Heart aria-hidden="true" size={14} />
                     Move to wishlist
                   </button>
                   <button
@@ -99,15 +177,25 @@ export function CartView() {
                   </button>
                 </div>
               </div>
-              <strong>{formatINR(product.price * line.quantity)}</strong>
+              <strong className="cart-line-total">
+                <span className="sr-only">Line total: </span>
+                {formatINR(product.price * line.quantity)}
+              </strong>
             </article>
           );
         })}
-      </div>
+      </section>
 
-      <aside className="order-summary" aria-labelledby="summary-title">
-        <p className="eyebrow">Your selection</p>
-        <h2 id="summary-title">Order summary</h2>
+      <aside className="order-summary cart-summary" aria-labelledby="summary-title">
+        <header className="order-summary__heading">
+          <div>
+            <p className="eyebrow">Your selection</p>
+            <h2 id="summary-title">Order summary</h2>
+          </div>
+          <span>
+            {itemCount} {itemCount === 1 ? "piece" : "pieces"}
+          </span>
+        </header>
         <dl>
           <div>
             <dt>Subtotal</dt>
@@ -122,15 +210,50 @@ export function CartView() {
             <dd>{formatINR(subtotal + shipping)}</dd>
           </div>
         </dl>
-        {subtotal < 2999 && (
-          <p className="shipping-progress">
-            Add {formatINR(2999 - subtotal)} more for complimentary delivery.
-          </p>
-        )}
+
+        <div className="shipping-threshold">
+          <div>
+            <PackageCheck aria-hidden="true" size={17} />
+            {subtotal < shippingTarget ? (
+              <p>
+                Add <strong>{formatINR(shippingTarget - subtotal)}</strong> more for
+                complimentary delivery.
+              </p>
+            ) : (
+              <p>
+                <strong>Complimentary delivery unlocked.</strong>
+              </p>
+            )}
+          </div>
+          <progress
+            max={shippingTarget}
+            value={Math.min(subtotal, shippingTarget)}
+            aria-label="Progress toward complimentary delivery"
+          >
+            {Math.round((Math.min(subtotal, shippingTarget) / shippingTarget) * 100)}%
+          </progress>
+        </div>
+
         <Link className="primary-button" href="/checkout">
           Continue to checkout
+          <ArrowRight aria-hidden="true" size={15} />
         </Link>
-        <p className="summary-note">Taxes included. This is a demonstration checkout.</p>
+        <p className="summary-note">
+          Taxes included. Checkout is a safe storefront demonstration.
+        </p>
+        <ul className="order-summary__assurances" aria-label="Order assurances">
+          <li>
+            <ShieldCheck aria-hidden="true" size={16} />
+            No real payment details requested
+          </li>
+          <li>
+            <RefreshCcw aria-hidden="true" size={16} />
+            7-day size exchange concept
+          </li>
+        </ul>
+        <Link className="order-summary__help" href="/help">
+          Need help with fit or delivery?
+        </Link>
       </aside>
     </div>
   );

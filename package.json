@@ -2,17 +2,35 @@
   "name": "lumeine-storefront",
   "version": "1.0.0",
   "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "engines": {
     "node": ">=22.13.0"
   },
   "scripts": {
-    "dev": "cross-env WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext dev",
+    "dev": "cross-env WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext dev --hostname 0.0.0.0",
+    "dev:storefront": "npm run dev",
+    "dev:admin": "npm run dev --workspace @lumeine/admin",
+    "dev:api": "npm run dev --workspace @lumeine/api",
+    "dev:commerce": "concurrently -n storefront,admin,api -c magenta,cyan,yellow \"npm run dev:storefront\" \"npm run dev:admin\" \"npm run dev:api\"",
     "build": "cross-env WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext build",
+    "build:admin": "npm run build --workspace @lumeine/admin",
+    "build:api": "npm run build --workspace @lumeine/api",
     "start": "cross-env WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext start",
+    "demo:offline": "node scripts/build-offline-boss-demo.mjs",
+    "demo:offline:check": "node scripts/validate-offline-demo.mjs",
     "images:optimize": "node scripts/optimize-images.mjs",
     "test": "npm run build && node --test tests/rendered-html.test.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "npm run generate --workspace @lumeine/database",
+    "db:migrate": "npm run migrate --workspace @lumeine/database",
+    "db:seed": "npm run seed --workspace @lumeine/database",
+    "test:contracts": "npm test --workspace @lumeine/contracts",
+    "test:database": "npm test --workspace @lumeine/database",
+    "test:api": "npm test --workspace @lumeine/api",
+    "test:day10": "npm run test:contracts && npm run test:database && npm run test:api"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
@@ -32,6 +50,7 @@
     "@vitejs/plugin-react": "6.0.2",
     "@vitejs/plugin-rsc": "0.5.26",
     "cross-env": "^7.0.3",
+    "concurrently": "^9.2.1",
     "drizzle-kit": "0.31.10",
     "eslint": "9.39.4",
     "eslint-config-next": "16.2.6",
@@ -44,6 +63,7 @@
     "wrangler": "4.92.0"
   },
   "overrides": {
+    "fast-uri": "3.1.5",
     "sharp": "$sharp",
     "next": {
       "postcss": "8.5.23"

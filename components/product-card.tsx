@@ -1,20 +1,35 @@
 "use client";
 
 import Link from "next/link";
-import { Check, Heart, Plus } from "lucide-react";
+import { ArrowUpRight, Check, Heart, Plus } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Product } from "@/lib/catalog";
 import { formatINR } from "@/lib/catalog";
 import { useStore } from "@/lib/store";
 
 // Interaction architecture adapted from 21st.dev component 5650.
-export function ProductCard({ product }: { product: Product }) {
+export function ProductCard({
+  product,
+  position,
+}: {
+  product: Product;
+  position: number;
+}) {
   const { wishlist, toggleWishlist, addToCart } = useStore();
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [selectedSize, setSelectedSize] = useState("");
   const [added, setAdded] = useState(false);
   const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
   const saved = wishlist.includes(product.id);
+  const hasAlternateImage = Boolean(product.alternateImage);
+  const isTallCampaign = product.image.includes("/products-v2/");
+  const titleId = `product-title-${product.id}`;
+  const descriptorId = `product-description-${product.id}`;
+
+  const closeQuickAdd = () => {
+    setQuickAddOpen(false);
+    window.requestAnimationFrame(() => quickAddTriggerRef.current?.focus());
+  };
 
   const commitQuickAdd = () => {
     if (!selectedSize) return;
@@ -29,29 +44,54 @@ export function ProductCard({ product }: { product: Product }) {
     setAdded(true);
     window.setTimeout(() => {
       setAdded(false);
-      setQuickAddOpen(false);
-      quickAddTriggerRef.current?.focus();
+      closeQuickAdd();
     }, 1100);
   };
 
   return (
-    <article className="product-card" data-testid={`product-card-${product.id}`}>
-      <div className="product-media">
-        <Link href={`/product/${product.slug}`} aria-label={`View ${product.name}`}>
+    <article
+      className="product-card product-card--editorial"
+      data-testid={`product-card-${product.id}`}
+      role="listitem"
+      aria-labelledby={titleId}
+      aria-describedby={descriptorId}
+      data-site-reveal=""
+    >
+      <div
+        className={`product-media product-card__media ${
+          hasAlternateImage ? "has-alternate" : ""
+        } ${isTallCampaign ? "is-tall-campaign" : ""}`}
+      >
+        <Link
+          className="product-card__media-link"
+          href={`/product/${product.slug}`}
+          aria-label={`View ${product.name}`}
+        >
           <img
-            className="product-image product-image-full"
+            className="product-image product-image-full model-full-frame"
             src={product.image}
             alt={`${product.name} in ${product.colors[0].name}`}
             loading="lazy"
+            decoding="async"
+            sizes="(max-width: 680px) 100vw, (max-width: 1100px) 50vw, 25vw"
           />
-          <img
-            className="product-image product-image-detail"
-            src={product.alternateImage ?? product.image}
-            alt=""
-            aria-hidden="true"
-            loading="lazy"
-          />
+          {product.alternateImage && (
+            <img
+              className="product-image product-image-detail model-full-frame"
+              src={product.alternateImage}
+              alt=""
+              aria-hidden="true"
+              loading="lazy"
+              decoding="async"
+              sizes="(max-width: 680px) 100vw, (max-width: 1100px) 50vw, 25vw"
+            />
+          )}
         </Link>
+
+        <div className="product-card__image-index" aria-hidden="true">
+          <span>{String(position).padStart(2, "0")}</span>
+          <span>LUMEINE</span>
+        </div>
         {product.badge && <span className="product-badge">{product.badge}</span>}
         <button
           className={`wishlist-button ${saved ? "is-saved" : ""}`}
@@ -60,27 +100,44 @@ export function ProductCard({ product }: { product: Product }) {
           aria-pressed={saved}
           onClick={() => toggleWishlist(product.id)}
         >
-          <Heart aria-hidden="true" size={18} strokeWidth={1.5} fill={saved ? "currentColor" : "none"} />
+          <Heart
+            aria-hidden="true"
+            size={18}
+            strokeWidth={1.5}
+            fill={saved ? "currentColor" : "none"}
+          />
         </button>
         <button
           ref={quickAddTriggerRef}
-          className="quick-add-trigger"
+          className={`quick-add-trigger ${quickAddOpen ? "is-open" : ""}`}
           type="button"
           aria-expanded={quickAddOpen}
           aria-controls={`quick-add-${product.id}`}
+          aria-label={
+            quickAddOpen
+              ? `Close size selector for ${product.name}`
+              : `Quick add ${product.name} to Bag`
+          }
           onClick={() => setQuickAddOpen((value) => !value)}
         >
           <Plus aria-hidden="true" size={16} />
-          Quick add
+          {quickAddOpen ? "Close" : "Quick add"}
         </button>
         {quickAddOpen && (
           <div
             id={`quick-add-${product.id}`}
-            className="quick-add-panel"
+            className="quick-add-panel product-card__quick-add"
             aria-label={`Choose a size for ${product.name}`}
+            role="group"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") closeQuickAdd();
+            }}
           >
-            <p>Select size</p>
-            <div className="size-row">
+            <div className="product-card__quick-add-heading">
+              <p>Select size</p>
+              <span>{product.colors[0].name}</span>
+            </div>
+            <div className="size-row" aria-label={`Available sizes for ${product.name}`}>
               {product.sizes.map((size) => (
                 <button
                   key={size}
@@ -98,36 +155,63 @@ export function ProductCard({ product }: { product: Product }) {
               type="button"
               disabled={!selectedSize}
               onClick={commitQuickAdd}
+              aria-live="polite"
             >
               {added ? (
                 <>
                   <Check aria-hidden="true" size={15} /> Added to Bag
                 </>
+              ) : selectedSize ? (
+                `Add size ${selectedSize}`
               ) : (
-                "Add selected size"
+                "Choose a size"
               )}
             </button>
           </div>
         )}
       </div>
-      <div className="product-copy">
-        <div>
-          <p>{product.categoryLabel}</p>
-          <Link href={`/product/${product.slug}`}>{product.name}</Link>
+
+      <div className="product-copy product-card__copy">
+        <div className="product-card__heading">
+          <div>
+            <p className="product-card__category">{product.categoryLabel}</p>
+            <Link id={titleId} href={`/product/${product.slug}`}>
+              {product.name}
+            </Link>
+          </div>
+          <div className="product-price" aria-label={`Price ${formatINR(product.price)}`}>
+            <span>{formatINR(product.price)}</span>
+            {product.compareAt && <del>{formatINR(product.compareAt)}</del>}
+          </div>
         </div>
-        <div className="product-price">
-          <span>{formatINR(product.price)}</span>
-          {product.compareAt && <del>{formatINR(product.compareAt)}</del>}
-        </div>
-        <div className="color-swatches" aria-label={`${product.name} colours`}>
-          {product.colors.map((color) => (
-            <span
-              key={color.id}
-              title={color.name}
-              style={{ backgroundColor: color.value }}
-              aria-label={color.name}
-            />
-          ))}
+
+        <p className="product-card__descriptor" id={descriptorId}>
+          {product.fit}
+        </p>
+
+        <div className="product-card__footer">
+          <div className="product-card__colours">
+            <div className="color-swatches" aria-label={`${product.name} colours`}>
+              {product.colors.map((color) => (
+                <span
+                  key={color.id}
+                  title={color.name}
+                  style={{ backgroundColor: color.value }}
+                  role="img"
+                  aria-label={color.name}
+                />
+              ))}
+            </div>
+            <span>{product.colors.map((color) => color.name).join(" / ")}</span>
+          </div>
+          <Link
+            className="product-card__view"
+            href={`/product/${product.slug}`}
+            aria-label={`View details for ${product.name}`}
+          >
+            View piece
+            <ArrowUpRight aria-hidden="true" size={13} strokeWidth={1.5} />
+          </Link>
         </div>
       </div>
     </article>
@@ -137,7 +221,7 @@ export function ProductCard({ product }: { product: Product }) {
 export function ProductGrid({ items }: { items: Product[] }) {
   if (items.length === 0) {
     return (
-      <div className="empty-state">
+      <div className="empty-state catalogue-empty-state" role="status">
         <p className="eyebrow">Nothing found</p>
         <h2>Try a wider search.</h2>
         <p>Clear a filter or explore the complete LUMEINE collection.</p>
@@ -149,9 +233,13 @@ export function ProductGrid({ items }: { items: Product[] }) {
   }
 
   return (
-    <div className="product-grid">
-      {items.map((product) => (
-        <ProductCard key={product.id} product={product} />
+    <div
+      className="product-grid catalogue-product-grid"
+      role="list"
+      aria-label={`${items.length} LUMEINE pieces`}
+    >
+      {items.map((product, index) => (
+        <ProductCard key={product.id} product={product} position={index + 1} />
       ))}
     </div>
   );

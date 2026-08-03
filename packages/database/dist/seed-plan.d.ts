@@ -1,0 +1,34 @@
+import type { CatalogFixture } from "./catalog-fixture.js";
+import type { categories, collectionProducts, collections, inventory, inventoryMovements, permissions, productMedia, products, productTags, productVariants, rolePermissions, roles, settings } from "./schema.js";
+type CategoryInsert = typeof categories.$inferInsert;
+type ProductInsert = typeof products.$inferInsert;
+type VariantInsert = typeof productVariants.$inferInsert;
+type MediaInsert = typeof productMedia.$inferInsert;
+type TagInsert = typeof productTags.$inferInsert;
+type CollectionInsert = typeof collections.$inferInsert;
+type CollectionProductInsert = typeof collectionProducts.$inferInsert;
+type InventoryInsert = typeof inventory.$inferInsert;
+type InventoryMovementInsert = typeof inventoryMovements.$inferInsert;
+type RoleInsert = typeof roles.$inferInsert;
+type PermissionInsert = typeof permissions.$inferInsert;
+type RolePermissionInsert = typeof rolePermissions.$inferInsert;
+type SettingInsert = typeof settings.$inferInsert;
+export type SeedPlan = {
+    categories: CategoryInsert[];
+    products: ProductInsert[];
+    variants: VariantInsert[];
+    media: MediaInsert[];
+    tags: TagInsert[];
+    collections: CollectionInsert[];
+    collectionProducts: CollectionProductInsert[];
+    inventory: InventoryInsert[];
+    inventoryMovements: InventoryMovementInsert[];
+    roles: RoleInsert[];
+    permissions: PermissionInsert[];
+    rolePermissions: RolePermissionInsert[];
+    settings: SettingInsert[];
+};
+export declare function deterministicId(value: string): string;
+export declare function buildSeedPlan(fixture: CatalogFixture, initialStock?: number): SeedPlan;
+export {};
+//# sourceMappingURL=seed-plan.d.ts.map

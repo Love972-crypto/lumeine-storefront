@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Check, ChevronLeft, ChevronRight, Heart, Minus, Plus, ShoppingBag } from "lucide-react";
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import type { Product } from "@/lib/catalog";
 import { formatINR } from "@/lib/catalog";
 import { useStore } from "@/lib/store";
@@ -22,8 +22,10 @@ export function ProductDetailView({ product }: { product: Product }) {
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState<"story" | "details" | "delivery">("story");
   const [message, setMessage] = useState("");
+  const [added, setAdded] = useState(false);
+  const addedTimer = useRef<number | null>(null);
   const saved = wishlist.includes(product.id);
-  const views = product.alternateImage ? ["Full look", "Alternate view", "Detail"] : ["Full look", "Detail"];
+  const views = product.alternateImage ? ["Full look", "Alternate view"] : ["Full look"];
 
   const add = () => {
     if (!size) {
@@ -32,11 +34,29 @@ export function ProductDetailView({ product }: { product: Product }) {
     }
     addToCart({ productId: product.id, colorId, size }, quantity);
     setMessage(`${product.name} was added to your Bag.`);
+    setAdded(true);
+
+    if (addedTimer.current !== null) {
+      window.clearTimeout(addedTimer.current);
+    }
+
+    addedTimer.current = window.setTimeout(() => {
+      setAdded(false);
+      addedTimer.current = null;
+    }, 1800);
   };
+
+  useEffect(
+    () => () => {
+      if (addedTimer.current !== null) {
+        window.clearTimeout(addedTimer.current);
+      }
+    },
+    [],
+  );
 
   const imageForView =
     product.alternateImage && view === 1 ? product.alternateImage : product.image;
-  const isDetail = view === views.length - 1;
   const moveTabFocus = (
     event: KeyboardEvent<HTMLButtonElement>,
     currentId: (typeof productTabs)[number][0],
@@ -57,33 +77,55 @@ export function ProductDetailView({ product }: { product: Product }) {
   };
 
   return (
-    <div className="product-detail">
-      <div className="product-gallery">
-        <div className={`product-main-image ${isDetail ? "is-detail" : ""}`}>
+    <section className="product-detail product-detail-stage" aria-label={product.name}>
+      <div className="product-gallery" data-route-image>
+        <div className="product-main-image">
           <img
+            key={`backdrop-${imageForView}`}
+            className="product-main-backdrop"
             src={imageForView}
-            alt={
-              isDetail
-                ? `Embroidery and fabric detail of ${product.name}`
-                : `${product.name}, ${views[view]}`
-            }
+            alt=""
+            aria-hidden="true"
+            decoding="async"
           />
-          <button
-            type="button"
-            className="gallery-arrow gallery-arrow-left"
-            aria-label="Previous image"
-            onClick={() => setView((current) => (current - 1 + views.length) % views.length)}
-          >
-            <ChevronLeft aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="gallery-arrow gallery-arrow-right"
-            aria-label="Next image"
-            onClick={() => setView((current) => (current + 1) % views.length)}
-          >
-            <ChevronRight aria-hidden="true" />
-          </button>
+          <img
+            key={`model-${imageForView}`}
+            className="product-main-model model-full-frame"
+            src={imageForView}
+            alt={`${product.name}, ${views[view]}`}
+            decoding="async"
+          />
+          <div className="product-image-index" aria-hidden="true">
+            <span>{String(view + 1).padStart(2, "0")}</span>
+            <i />
+            <span>{String(views.length).padStart(2, "0")}</span>
+          </div>
+          <div className="product-image-caption">
+            <span>Full silhouette</span>
+            <span>{product.occasions.join(" / ")}</span>
+          </div>
+          {views.length > 1 && (
+            <>
+              <button
+                type="button"
+                className="gallery-arrow gallery-arrow-left"
+                aria-label="Previous image"
+                onClick={() =>
+                  setView((current) => (current - 1 + views.length) % views.length)
+                }
+              >
+                <ChevronLeft aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="gallery-arrow gallery-arrow-right"
+                aria-label="Next image"
+                onClick={() => setView((current) => (current + 1) % views.length)}
+              >
+                <ChevronRight aria-hidden="true" />
+              </button>
+            </>
+          )}
         </div>
         <div className="gallery-thumbnails" aria-label="Product views">
           {views.map((label, index) => (
@@ -92,22 +134,30 @@ export function ProductDetailView({ product }: { product: Product }) {
               type="button"
               aria-label={`Show ${label}`}
               aria-pressed={view === index}
-              className={`${view === index ? "is-active" : ""} ${
-                index === views.length - 1 ? "is-crop" : ""
-              }`}
+              className={view === index ? "is-active" : ""}
               onClick={() => setView(index)}
             >
               <img
+                className="model-full-frame"
                 src={product.alternateImage && index === 1 ? product.alternateImage : product.image}
                 alt=""
+                loading="lazy"
+                decoding="async"
               />
               <span>{label}</span>
             </button>
           ))}
         </div>
+        <p className="gallery-note">
+          Each frame preserves the complete look—head, hemline and footwear.
+        </p>
       </div>
 
-      <div className="product-information">
+      <div className="product-information" data-route-reveal>
+        <div className="product-edition">
+          <span>Atelier release</span>
+          <span>Look {product.id.replace("lum-", "")}</span>
+        </div>
         <div className="product-title-row">
           <div>
             <p className="eyebrow">{product.categoryLabel}</p>
@@ -127,6 +177,12 @@ export function ProductDetailView({ product }: { product: Product }) {
           <span>{formatINR(product.price)}</span>
           {product.compareAt && <del>{formatINR(product.compareAt)}</del>}
           <small>Inclusive of all taxes</small>
+        </div>
+        <p className="product-lead">{product.description}</p>
+        <div className="product-signals" aria-label="Product highlights">
+          <span>Small-run release</span>
+          <span>{product.fabric}</span>
+          <span>{product.fit}</span>
         </div>
 
         <div className="product-tabs" role="tablist" aria-label="Product information">
@@ -198,7 +254,12 @@ export function ProductDetailView({ product }: { product: Product }) {
           </div>
         </fieldset>
 
-        <fieldset className="variant-group">
+        <fieldset
+          className={`variant-group variant-group--size ${
+            !size && message.startsWith("Choose a size") ? "is-required" : ""
+          }`}
+          aria-invalid={!size && message.startsWith("Choose a size")}
+        >
           <legend>
             Size <Link href="/help#size-guide">Size guide</Link>
           </legend>
@@ -240,20 +301,42 @@ export function ProductDetailView({ product }: { product: Product }) {
               <Plus aria-hidden="true" size={16} />
             </button>
           </div>
-          <button className="primary-button add-to-bag" type="button" onClick={add}>
-            <ShoppingBag aria-hidden="true" size={18} />
-            Add to Bag
+          <button
+            className={`primary-button add-to-bag ${added ? "is-added" : ""}`}
+            type="button"
+            onClick={add}
+          >
+            {added ? (
+              <>
+                <Check aria-hidden="true" size={18} />
+                Added to Bag
+              </>
+            ) : (
+              <>
+                <ShoppingBag aria-hidden="true" size={18} />
+                Add to Bag
+              </>
+            )}
           </button>
         </div>
         <p className="purchase-message" role="status" aria-live="polite">
           {message}
         </p>
         <div className="product-assurance">
-          <span>Hand-finished</span>
-          <span>Size exchange</span>
-          <span>Secure demo checkout</span>
+          <span>
+            <b>01</b>
+            Hand-finished
+          </span>
+          <span>
+            <b>02</b>
+            Size exchange
+          </span>
+          <span>
+            <b>03</b>
+            Secure demo checkout
+          </span>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

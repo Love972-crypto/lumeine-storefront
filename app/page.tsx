@@ -1,160 +1,271 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { CinematicFashionStage } from "@/components/cinematic-fashion-stage";
+import { HomeMotion } from "@/components/home-motion";
 import { ThreadRevealHero } from "@/components/thread-reveal-hero";
-import { collections, formatINR, products } from "@/lib/catalog";
+import { formatINR, products } from "@/lib/catalog";
 
 export default function Home() {
-  const featured = products.filter((product) => product.tags.includes("festive-atelier")).slice(0, 4);
-  const editorialCollections = collections.filter((collection) =>
-    ["suit-sets", "lehengas", "fusion"].includes(collection.slug),
+  const runway = products.filter((product) =>
+    ["lum-039", "lum-040", "lum-041", "lum-042", "lum-043", "lum-044"].includes(
+      product.id,
+    ),
   );
 
   return (
     <>
       <ThreadRevealHero />
+      <CinematicFashionStage />
 
-      <section className="manifesto-section">
-        <p className="eyebrow">The LUMEINE perspective</p>
-        <h2>
-          Indian craft, reframed through
-          <br />
-          proportion, movement, and light.
-        </h2>
-        <p>
-          We begin with the thread, honour the hand, then cut every piece for the way
-          women live now.
-        </p>
-      </section>
-
-      <section className="atelier-feature">
-        <div className="atelier-image editorial-image-wrap">
-          <img
-            src="/images/editorial/lehengas.webp"
-            alt="LUMEINE's Festive Atelier lehenga in warm architectural light"
-            loading="lazy"
-          />
-        </div>
-        <div className="atelier-copy">
-          <p className="eyebrow">Edition 01</p>
-          <h2>The Festive Atelier</h2>
-          <p>
-            Burnished zari, weightless organza, and silhouettes that let occasionwear
-            breathe.
-          </p>
-          <Link className="text-link" href="/shop?occasion=Festive">
-            Enter the atelier <ArrowRight aria-hidden="true" size={15} />
-          </Link>
-        </div>
-      </section>
-
-      <section className="collection-editorial" aria-labelledby="collections-heading">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">Ways into LUMEINE</p>
-            <h2 id="collections-heading">Find your form.</h2>
+      <HomeMotion>
+        <section className="v2-statement" data-home-section="statement">
+          <i className="statement-orbit statement-orbit-one" aria-hidden="true" />
+          <i className="statement-orbit statement-orbit-two" aria-hidden="true" />
+          <div className="v2-statement-primary" data-home-reveal>
+            <p className="eyebrow">LUMEINE / Collection 03</p>
+            <h2 className="v2-statement-title">
+              <span data-statement-line>Ethnic, without nostalgia.</span>
+              <span data-statement-line>Western, without imitation.</span>
+            </h2>
           </div>
-          <Link className="text-link" href="/shop">
-            Shop all <ArrowRight aria-hidden="true" size={15} />
-          </Link>
-        </div>
-        <div className="editorial-grid">
-          {editorialCollections.map((collection, index) => (
+          <div className="v2-statement-note" data-home-reveal data-statement-note>
+            <span>One house</span>
+            <span>{products.length} pieces</span>
+            <p>
+              We do not separate tradition from now. We cut both with the same eye:
+              exacting, feminine, and impossible to ignore.
+            </p>
+          </div>
+        </section>
+
+        <section className="making-section" data-home-section="making">
+          <div className="making-image" data-making-frame data-header-theme="dark">
+            <img
+              src="/images/hero-v2/frame-03-stitch.webp"
+              alt="A LUMEINE atelier woman stitching champagne thread into ivory fabric"
+              data-home-image
+              data-making-media
+              loading="lazy"
+            />
+            <i className="making-thread" aria-hidden="true" />
+            <p aria-hidden="true" data-making-ghost>
+              THE ACT OF MAKING
+            </p>
+          </div>
+          <div className="making-copy" data-home-reveal data-making-copy>
+            <p className="eyebrow">Atelier / New Delhi</p>
+            <h2>The hand is not heritage theatre. It is precision.</h2>
+            <p>
+              A line drawn slowly. A seam placed exactly. Zari held against raw denim.
+              Every piece keeps evidence of the woman who made it—and makes space for the
+              woman who wears it.
+            </p>
+            <Link className="text-link" href="/story">
+              Inside the maison <ArrowRight aria-hidden="true" size={15} />
+            </Link>
+          </div>
+        </section>
+
+        <section className="wardrobe-section" aria-labelledby="wardrobe-heading">
+          <header data-home-reveal>
+            <p className="eyebrow">The complete wardrobe</p>
+            <h2 id="wardrobe-heading">Every version of her enters differently.</h2>
+          </header>
+          <div className="wardrobe-grid" data-wardrobe-grid>
             <Link
-              className={`editorial-card editorial-card-${index + 1}`}
-              href={`/collections/${collection.slug}`}
-              key={collection.slug}
+              className="wardrobe-tile wardrobe-tile-tall"
+              href="/collections/gen-z-edit"
+              data-motion-card
+              data-wardrobe-card
             >
-              <div className="editorial-image-wrap">
-                <img src={collection.image} alt="" loading="lazy" />
+              <img
+                className="model-full-frame"
+                src="/images/products-v4/39-astra-opal-sculpted-mini.webp"
+                alt="Astra opal sculpted mini from the Gen Z Edit"
+                data-home-image
+                loading="lazy"
+              />
+              <i className="motion-card-light" aria-hidden="true" />
+              <div>
+                <span>01 / Main character energy</span>
+                <h3>Gen Z Edit</h3>
               </div>
-              <span>{collection.eyebrow}</span>
-              <h3>{collection.name}</h3>
-              <p>{collection.description}</p>
             </Link>
-          ))}
-        </div>
-      </section>
-
-      <section className="featured-products" aria-labelledby="featured-heading">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">The luminous edit</p>
-            <h2 id="featured-heading">Four pieces, infinite evenings.</h2>
-          </div>
-          <Link className="text-link" href="/shop">
-            View the full collection <ArrowRight aria-hidden="true" size={15} />
-          </Link>
-        </div>
-        <div className="home-lookbook">
-          {featured.map((product, index) => (
             <Link
-              className="home-look"
-              href={`/product/${product.slug}`}
-              key={product.id}
+              className="wardrobe-tile"
+              href="/collections/dresses"
+              data-motion-card
+              data-wardrobe-card
             >
-              <figure>
-                <div className="editorial-image-wrap">
-                  <img
-                    src={product.image}
-                    alt={`${product.name} in ${product.colors[0].name}`}
-                    loading="lazy"
-                  />
-                </div>
-                <figcaption>
-                  <span>Look 0{index + 1}</span>
-                  <h3>{product.name}</h3>
-                  <p>{formatINR(product.price)}</p>
-                </figcaption>
-              </figure>
+              <img
+                className="model-full-frame"
+                src="/images/products-v3/21-solene-draped-mini.webp"
+                alt="Solene ivory draped mini dress"
+                data-home-image
+                loading="lazy"
+              />
+              <i className="motion-card-light" aria-hidden="true" />
+              <div>
+                <span>02 / After-light</span>
+                <h3>Dresses</h3>
+              </div>
             </Link>
-          ))}
-        </div>
-      </section>
+            <Link
+              className="wardrobe-tile"
+              href="/collections/suit-sets"
+              data-motion-card
+              data-wardrobe-card
+            >
+              <img
+                className="model-full-frame"
+                src="/images/products-v2/31-avia-ivory-column-suit.webp?v=2"
+                alt="Avia ivory floral suit with a hand-painted organza dupatta"
+                data-home-image
+                loading="lazy"
+              />
+              <i className="motion-card-light" aria-hidden="true" />
+              <div>
+                <span>03 / Memory, sharpened</span>
+                <h3>Suit sets</h3>
+              </div>
+            </Link>
+            <Link
+              className="wardrobe-tile"
+              href="/collections/sarees"
+              data-motion-card
+              data-wardrobe-card
+            >
+              <img
+                className="model-full-frame"
+                src="/images/products-v3/36-nysa-wine-satin-saree.webp"
+                alt="Nysa deep-wine contemporary satin saree"
+                data-home-image
+                loading="lazy"
+              />
+              <i className="motion-card-light" aria-hidden="true" />
+              <div>
+                <span>04 / The new drape</span>
+                <h3>Sarees</h3>
+              </div>
+            </Link>
+          </div>
+        </section>
 
-      <section className="craft-section">
-        <div className="craft-copy">
-          <p className="eyebrow">Made in the detail</p>
-          <h2>The hand remains visible.</h2>
-          <p>
-            Tiny irregularities are not hidden. They are the signature of people, patience,
-            and a material understood over generations.
+        <section
+          className="kinetic-quote"
+          data-header-theme="dark"
+          aria-label="LUMEINE point of view"
+        >
+          <p aria-hidden="true" data-kinetic-marquee>
+            ONE WARDROBE · EVERY VERSION OF HER ·
           </p>
-          <Link className="light-button" href="/story">
-            Read our story
-          </Link>
-        </div>
-        <div className="craft-visual">
+          <i className="kinetic-orbit kinetic-orbit-one" aria-hidden="true" />
+          <i className="kinetic-orbit kinetic-orbit-two" aria-hidden="true" />
+          <div data-home-reveal data-kinetic-copy>
+            <span>Quiet is a choice.</span>
+            <h2>So is being unforgettable.</h2>
+          </div>
+        </section>
+
+        <section className="runway-edit" aria-labelledby="runway-heading">
+          <div className="runway-heading" data-home-reveal>
+            <p className="eyebrow">The Gen Z Drop / Look 01–06</p>
+            <h2 id="runway-heading">Main-character dressing starts here.</h2>
+            <Link className="text-link" href="/collections/gen-z-edit">
+              Enter the full drop <ArrowRight aria-hidden="true" size={15} />
+            </Link>
+          </div>
+          <div className="runway-grid">
+            {runway.map((product, index) => (
+              <Link
+                className="runway-look"
+                href={`/product/${product.slug}`}
+                key={product.id}
+                data-motion-card
+                data-runway-card
+              >
+                <figure>
+                  <div>
+                    <img
+                      className="model-full-frame"
+                      src={product.image}
+                      alt={`${product.name} in ${product.colors[0].name}`}
+                      data-home-image
+                      loading="lazy"
+                    />
+                    <i className="motion-card-light" aria-hidden="true" />
+                    <span>0{index + 1}</span>
+                  </div>
+                  <figcaption>
+                    <h3>{product.name}</h3>
+                    <p>{formatINR(product.price)}</p>
+                  </figcaption>
+                </figure>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        <section
+          className="final-campaign"
+          data-home-section="final"
+          data-header-theme="dark"
+        >
           <img
-            src="/images/hero/macro-desktop.webp"
-            alt="Extreme close-up of champagne zari thread crossing midnight-plum silk"
+            className="final-campaign-backdrop"
+            src="/images/hero-v2/frame-05-reveal.webp"
+            alt=""
+            aria-hidden="true"
+            data-final-backdrop
             loading="lazy"
+            decoding="async"
           />
-          <span>01 / Thread</span>
-          <span>02 / Hand</span>
-          <span>03 / Light</span>
-        </div>
-      </section>
+          <img
+            className="final-campaign-model"
+            src="/images/hero-v2/frame-05-reveal.webp"
+            alt="LUMEINE woman in a complete ivory and midnight-plum atelier look"
+            data-final-model
+            loading="lazy"
+            decoding="async"
+          />
+          <i className="final-campaign-beam" aria-hidden="true" />
+          <i className="final-campaign-orbit" aria-hidden="true" />
+          <div className="final-campaign-positioner">
+            <div className="final-campaign-copy" data-home-reveal data-final-copy>
+              <p className="eyebrow">LUMEINE / Woven in light</p>
+              <h2>
+                Make an entrance.
+                <br />
+                Leave the light on.
+              </h2>
+              <Link className="light-button" href="/shop">
+                Discover LUMEINE <ArrowRight aria-hidden="true" size={15} />
+              </Link>
+            </div>
+          </div>
+        </section>
 
-      <section className="closing-campaign">
-        <picture>
-          <source media="(max-width: 767px)" srcSet="/images/hero/full-mobile.webp" />
-          <img src="/images/hero/full-desktop.webp" alt="" loading="lazy" />
-        </picture>
-        <div>
-          <p className="eyebrow">LUMEINE</p>
-          <h2>Woven in light.</h2>
-          <Link className="light-button" href="/shop">
-            Discover the collection
-          </Link>
-        </div>
-      </section>
-
-      <section className="trust-strip" aria-label="LUMEINE promises">
-        <span>Hand-finished details</span>
-        <span>Inclusive XS–3XL sizing</span>
-        <span>Complimentary delivery over ₹2,999</span>
-        <span>Easy 7-day size exchange</span>
-      </section>
+        <section
+          className="trust-strip"
+          data-header-theme="dark"
+          aria-label="LUMEINE promises"
+        >
+          <div className="trust-strip-track">
+            <div className="trust-strip-group">
+              <span>Original LUMEINE imagery</span>
+              <span>XS–3XL across the collection</span>
+              <span>Free delivery over ₹2,999</span>
+              <span>Easy 7-day size exchange</span>
+            </div>
+            <div className="trust-strip-group" aria-hidden="true">
+              <span>Original LUMEINE imagery</span>
+              <span>XS–3XL across the collection</span>
+              <span>Free delivery over ₹2,999</span>
+              <span>Easy 7-day size exchange</span>
+            </div>
+          </div>
+        </section>
+      </HomeMotion>
     </>
   );
 }

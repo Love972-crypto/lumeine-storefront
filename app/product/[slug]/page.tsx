@@ -31,22 +31,51 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
     .slice(0, 4);
 
   return (
-    <div className="inner-page product-page">
-      <nav className="breadcrumbs" aria-label="Breadcrumb">
-        <Link href="/">Home</Link>
-        <span>/</span>
-        <Link href={`/collections/${product.category}`}>{product.categoryLabel}</Link>
-        <span>/</span>
-        <span>{product.name}</span>
-      </nav>
+    <div className="inner-page product-page route-page">
+      <div className="product-breadcrumb-row" data-route-reveal>
+        <nav className="breadcrumbs" aria-label="Breadcrumb">
+          <Link href="/">Home</Link>
+          <span>/</span>
+          <Link href={`/collections/${product.category}`}>{product.categoryLabel}</Link>
+          <span>/</span>
+          <span>{product.name}</span>
+        </nav>
+        <p>Woven in light · LUMEINE atelier</p>
+      </div>
       <ProductDetailView product={product} />
+      <section className="product-service-story" aria-label="The LUMEINE promise">
+        <div>
+          <p className="eyebrow">The house standard</p>
+          <h2>Designed to hold the room. Finished to last beyond it.</h2>
+        </div>
+        <div className="product-service-grid">
+          <article>
+            <span>01</span>
+            <h3>Considered fit</h3>
+            <p>Sizes XS–3XL with a clear fit note and a seven-day size exchange.</p>
+          </article>
+          <article>
+            <span>02</span>
+            <h3>Light-led craft</h3>
+            <p>Surface, drape and hardware are chosen for how they move through light.</p>
+          </article>
+          <article>
+            <span>03</span>
+            <h3>Studio dispatch</h3>
+            <p>Carefully packed and dispatched in two to four working days.</p>
+          </article>
+        </div>
+      </section>
       {related.length > 0 && (
-        <section className="related-products" aria-labelledby="related-heading">
+        <section className="related-products route-section" aria-labelledby="related-heading">
           <div className="section-heading">
             <div>
-              <p className="eyebrow">Continue the story</p>
-              <h2 id="related-heading">You may also notice</h2>
+              <p className="eyebrow">The next frame</p>
+              <h2 id="related-heading">Stay in this light.</h2>
             </div>
+            <Link className="text-link" href={`/collections/${product.category}`}>
+              Explore {product.categoryLabel}
+            </Link>
           </div>
           <ProductGrid items={related} />
         </section>

@@ -30,8 +30,8 @@ export function filterCatalog(
   const filtered = source.filter((product) => {
     const collectionMatch =
       !lockedCollection ||
-      (lockedCollection === "teen-edit"
-        ? product.tags.includes("teen-edit")
+      (["teen-edit", "gen-z-edit"].includes(lockedCollection)
+        ? product.tags.includes(lockedCollection)
         : product.category === lockedCollection);
     const searchMatch =
       !search ||
@@ -63,8 +63,12 @@ export function filterCatalog(
     if (state.sort === "price-low") return a.price - b.price;
     if (state.sort === "price-high") return b.price - a.price;
     if (state.sort === "newest") {
-      return Number(Boolean(b.badge === "New")) - Number(Boolean(a.badge === "New"));
+      return b.id.localeCompare(a.id, undefined, { numeric: true });
     }
+    const editorialRank =
+      Number(b.tags.includes("night-edit") || b.tags.includes("denim-after-dark")) -
+      Number(a.tags.includes("night-edit") || a.tags.includes("denim-after-dark"));
+    if (editorialRank !== 0) return editorialRank;
     return (
       Number(Boolean(b.badge === "Bestseller")) - Number(Boolean(a.badge === "Bestseller"))
     );

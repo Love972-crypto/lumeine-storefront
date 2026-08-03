@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 export const metadata: Metadata = { title: "Help & Care" };
 
@@ -14,96 +15,227 @@ const sizes = [
 
 export default function HelpPage() {
   return (
-    <div className="inner-page help-page">
-      <header className="catalog-hero">
-        <p className="eyebrow">Care, fit, and delivery</p>
-        <h1>Help, without the small print.</h1>
-        <p>Everything you need to understand this demonstration collection.</p>
+    <div className="inner-page help-page help-page--concierge">
+      <header className="catalog-hero help-hero">
+        <div>
+          <p className="eyebrow">LUMEINE concierge / Prototype care</p>
+          <h1>Everything clear. Nothing hidden.</h1>
+          <p>
+            Fit, delivery, garment care, and exactly how this demonstration checkout
+            works.
+          </p>
+        </div>
+        <nav className="help-quick-nav" aria-label="Help topics">
+          <a href="#size-guide">
+            <span>01</span>
+            Size & fit
+          </a>
+          <a href="#shipping">
+            <span>02</span>
+            Delivery
+          </a>
+          <a href="#care">
+            <span>03</span>
+            Garment care
+          </a>
+          <a href="#questions">
+            <span>04</span>
+            Questions
+          </a>
+        </nav>
       </header>
 
-      <section id="size-guide" className="help-section">
-        <p className="eyebrow">Size guide</p>
-        <h2>Designed to make room for movement.</h2>
-        <p>Body measurements in inches. Choose the larger size when between measurements.</p>
+      <aside className="prototype-disclosure" aria-label="Prototype notice">
+        <span>Important</span>
+        <p>
+          LUMEINE is currently a shoppable prototype. No payment is collected, no real
+          order is submitted, and checkout contact details are not saved.
+        </p>
+        <Link className="text-link" href="/shop">
+          Explore the wardrobe
+        </Link>
+      </aside>
+
+      <section
+        id="size-guide"
+        className="help-section help-size-guide"
+        aria-labelledby="size-title"
+      >
+        <div className="help-section__heading">
+          <p className="eyebrow">01 / Size & fit</p>
+          <h2 id="size-title">Designed to make room for movement.</h2>
+          <p>
+            Body measurements are shown in inches. If you sit between two sizes,
+            choose the larger size for ease or follow the individual fit note on the
+            product page.
+          </p>
+        </div>
         <div className="table-scroll">
           <table>
+            <caption>Body measurement guide in inches</caption>
             <thead>
               <tr>
-                <th>Size</th>
-                <th>Bust</th>
-                <th>Waist</th>
-                <th>Hip</th>
+                <th scope="col">Size</th>
+                <th scope="col">Bust</th>
+                <th scope="col">Waist</th>
+                <th scope="col">Hip</th>
               </tr>
             </thead>
             <tbody>
               {sizes.map((row) => (
                 <tr key={row[0]}>
-                  {row.map((cell) => (
-                    <td key={cell}>{cell}</td>
+                  <th scope="row">{row[0]}</th>
+                  {row.slice(1).map((cell, index) => (
+                    <td key={`${row[0]}-${index}`}>{cell}</td>
                   ))}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        <div className="fit-notes" aria-label="Fit notes">
+          <p>
+            <span>Close fit</span>
+            Follow the bust and hip measurement first.
+          </p>
+          <p>
+            <span>Relaxed fit</span>
+            Use your usual size unless the product note says otherwise.
+          </p>
+          <p>
+            <span>Occasion pieces</span>
+            Allow ease for sitting, movement, and layered undergarments.
+          </p>
+        </div>
       </section>
 
       <section id="shipping" className="help-section help-columns">
-        <div>
-          <p className="eyebrow">Shipping</p>
+        <div className="help-service-card">
+          <p className="eyebrow">02 / Delivery</p>
           <h2>Clear from Bag to door.</h2>
           <p>
             Demo standard delivery is ₹149, or complimentary above ₹2,999. Dispatch is
-            represented as 2–4 business days.
+            represented as 2–4 business days within this prototype.
           </p>
+          <ul>
+            <li>Delivery cost is calculated automatically in Bag.</li>
+            <li>The order summary always shows the complete demo total.</li>
+            <li>No parcel or fulfilment request is created.</li>
+          </ul>
         </div>
-        <div>
-          <p className="eyebrow">Returns</p>
+        <div className="help-service-card">
+          <p className="eyebrow">03 / Size exchange</p>
           <h2>Try the silhouette.</h2>
           <p>
             The prototype represents a 7-day size exchange for unworn pieces with tags
             attached. No real returns are processed.
           </p>
+          <ul>
+            <li>Keep all original tags attached.</li>
+            <li>Protect embroidery, lace, and surface work.</li>
+            <li>Exchange availability would depend on size inventory.</li>
+          </ul>
         </div>
       </section>
 
-      <section id="care" className="help-section">
-        <p className="eyebrow">Garment care</p>
-        <h2>Keep the surface luminous.</h2>
+      <section id="care" className="help-section help-care" aria-labelledby="care-title">
+        <header className="help-section__heading">
+          <p className="eyebrow">04 / Garment care</p>
+          <h2 id="care-title">Keep the surface luminous.</h2>
+          <p>
+            The individual product care note always takes precedence. These rituals
+            protect shape, handwork, and finish between wears.
+          </p>
+        </header>
         <div className="care-grid">
           <article>
             <span>01</span>
             <h3>Air before storing</h3>
-            <p>Let occasion pieces breathe away from direct sunlight before they return to storage.</p>
+            <p>
+              Let occasion pieces breathe away from direct sunlight before they return
+              to storage.
+            </p>
           </article>
           <article>
             <span>02</span>
             <h3>Respect the handwork</h3>
-            <p>Follow the individual care note and avoid pressing directly over zari or beads.</p>
+            <p>
+              Follow the individual care note and avoid pressing directly over zari,
+              lace, or beads.
+            </p>
           </article>
           <article>
             <span>03</span>
             <h3>Fold with intention</h3>
-            <p>Use tissue between embellished surfaces and refold along different lines over time.</p>
+            <p>
+              Use tissue between embellished surfaces and refold along different lines
+              over time.
+            </p>
           </article>
         </div>
       </section>
 
-      <section className="help-section faq-list">
-        <p className="eyebrow">Questions</p>
-        <h2>Frequently asked</h2>
-        <details>
-          <summary>Is this a live shop?</summary>
-          <p>No. LUMEINE is an interactive storefront prototype; no payment or order is submitted.</p>
-        </details>
-        <details>
-          <summary>Are the garments and photographs real?</summary>
-          <p>The collection, product information, models, and imagery are original AI-created concepts.</p>
-        </details>
-        <details>
-          <summary>Is my checkout information stored?</summary>
-          <p>No. Contact and address fields are validated in the browser and are never persisted.</p>
-        </details>
+      <section
+        id="questions"
+        className="help-section faq-list help-faq"
+        aria-labelledby="questions-title"
+      >
+        <header className="help-section__heading">
+          <p className="eyebrow">05 / Questions</p>
+          <h2 id="questions-title">The details, answered.</h2>
+        </header>
+        <div className="faq-list__items">
+          <details>
+            <summary>Is this a live shop?</summary>
+            <p>
+              No. LUMEINE is an interactive storefront prototype; no payment, order,
+              or fulfilment request is submitted.
+            </p>
+          </details>
+          <details>
+            <summary>Are the garments and photographs original?</summary>
+            <p>
+              Yes. The collection, product information, models, and imagery are
+              original AI-created concepts developed for LUMEINE.
+            </p>
+          </details>
+          <details>
+            <summary>What is saved on my device?</summary>
+            <p>
+              Only your Bag and wishlist are kept in local browser storage so the
+              prototype can remember your edit on this device.
+            </p>
+          </details>
+          <details>
+            <summary>Is my checkout information stored?</summary>
+            <p>
+              No. Contact and address fields are validated in the browser and are
+              never persisted. The form does not request card information.
+            </p>
+          </details>
+          <details>
+            <summary>Why does the checkout create a reference?</summary>
+            <p>
+              The temporary demo reference lets the success screen feel complete. It
+              lives only in the current browser session and is not a real order number.
+            </p>
+          </details>
+        </div>
+      </section>
+
+      <section className="help-closing">
+        <div>
+          <p className="eyebrow">Still deciding?</p>
+          <h2>Return to the piece. Trust the line.</h2>
+        </div>
+        <div className="help-closing__actions">
+          <Link className="primary-button" href="/shop?sort=newest">
+            Explore new arrivals
+          </Link>
+          <Link className="text-link" href="/cart">
+            Return to Bag
+          </Link>
+        </div>
       </section>
     </div>
   );

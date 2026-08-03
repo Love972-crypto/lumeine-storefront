@@ -1,0 +1,197 @@
+# LUMEINE Day 1–10 verification record
+
+Recorded on 3 August 2026.
+
+## Verification verdict
+
+The Day 1–10 local commerce foundation passes its automated and localhost
+verification gate. This proves the shared contracts, deterministic catalogue,
+API domain behavior, mock-provider flows, database package, separate admin
+shell, and application builds within the boundaries below.
+
+It is not evidence of a production launch, a live MySQL migration, or a real
+transaction with Razorpay, Shiprocket, or hosted SMTP.
+
+## Exact automated evidence
+
+| Check | Result | Verified boundary |
+| --- | --- | --- |
+| `npm run test:day10` — contracts | 9/9 passing | Shared API schemas, envelopes, paths, return-QC contracts, and validation behavior |
+| `npm run test:day10` — database | 5/5 passing | Schema, deterministic seed plan, generated migration shape, and database package invariants without a live MySQL server |
+| `npm run test:day10` — API | 49/49 passing | Fastify routes, security rules, provider normalization, concurrency fences, operational returns, failed-refund recovery, atomic financial auditing, and commerce behavior using the in-memory repository and local/mock adapters |
+| Storefront rendered-HTML suite | 8/8 passing | Existing storefront routes, cinematic markup, mobile catalogue, and short-landscape safeguards render successfully |
+| Storefront production build | Passing | Root Next.js/Vinext storefront compiles |
+| Admin production build | Passing | Separate admin shell compiles |
+| API build | Passing | Separate Fastify API compiles |
+| Database build | Passing | MySQL/Drizzle database package compiles |
+| ESLint | 0 errors | 50 non-blocking warnings remain, mainly deliberate native-image usage in cinematic layouts and unused live-provider scaffolding parameters |
+| `npm audit --omit=dev` | 0 vulnerabilities | Production dependency tree |
+
+The combined Day 1–10 contract/database/API gate is 63/63 passing. Including
+the storefront rendered-HTML and responsive-CSS suite, 71 automated checks pass.
+
+## Hardening regressions covered
+
+The API suite now exercises the failure paths that can corrupt money, stock, or
+durable workflow state:
+
+- one durable Razorpay payment intent per order, cancellation/expiry fencing,
+  and provider-create recovery by stable receipt;
+- monotonic capture/authorization/failure transitions and late-capture
+  reconciliation without consuming unavailable stock;
+- serialized refund balance claims, provider-safe refund idempotency keys,
+  `pending`/`processed`/`failed` provider statuses, indeterminate-outcome alerts,
+  admin/provider resolution of aged indeterminate claims and failed claims with
+  a provider refund ID, durable replacement linkage, partial late-provider-truth
+  quarantine, and retry semantics;
+- full-only pre-shipment restock with exactly-once committed inventory restore;
+- atomic COD finalization, unpaid cancellation, reservation expiry, and
+  idempotent order replay;
+- cart and Wishlist compare-and-swap protection against stale whole-document
+  writes;
+- one shipment claim per order/direction with a stable provider idempotency
+  context, stale-worker recovery, and refund/cancellation fencing;
+- crash-recoverable outbox claims with owner/attempt compare-and-swap
+  completion and atomic manual retry;
+- item-level return requests persisted with reasons, notes, quantities,
+  fingerprints and replay protection, followed by administrator approval,
+  return-bound reverse shipping, receipt, immutable item-level QC, and a
+  provider-confirmed refund;
+- accepted resellable return quantities advance durable refunded quantities and
+  restore stock exactly once only after the provider reports `processed`,
+  including refunds completed through the admin resolution path;
+- COD returns complete through an explicit administrator-confirmed manual payout
+  reference, with idempotent quantity advancement and atomic resellable restock;
+- an inspected return with every item rejected can close terminally without a
+  payout or restock, restoring delivered/return eligibility without remaining
+  an active workflow blocker;
+- a missing committed reservation during full pre-shipment refund is routed to
+  reconciliation instead of reporting a false cancellation or stock restore;
+- admin inventory adjustment and its audit record committed together;
+- refund claims, provider outcomes, recovery resolutions, return refunds, and
+  COD manual payouts persist deterministic exactly-once audit records inside
+  the same memory/MySQL repository transaction as their durable mutation;
+- when a `processed` refund webhook wins a race against a stale provider result,
+  the monotonic state guard preserves provider truth and transactionally records
+  one `stale_provider_result_ignored` audit without duplicating it on replay;
+- invalid or non-JSON provider responses converted to structured 502 errors.
+
+These regressions run against the in-memory repository. MySQL parity was
+reviewed statically in its transaction implementations and generated
+migrations; a real-database concurrency suite is still a production gate.
+
+## Runtime smoke evidence
+
+The local processes were started independently and checked over HTTP:
+
+- storefront: eleven primary routes returned HTTP 200 on the final pass;
+- admin shell: root and live `/status` routes returned HTTP 200;
+- API: `/health` and `/ready` returned healthy responses;
+- catalogue list returned 48 products across two pages;
+- product detail succeeded for 48/48 slugs;
+- collection list returned 11 collections;
+- collection detail succeeded for 11/11 slugs;
+- same-LAN HTTP access succeeded for storefront, admin, and API on
+  `192.168.1.20` during this verification run.
+
+The generated catalogue contains 660 colour/size variants with deterministic
+identifiers, integer-paise prices, media metadata, and opening-stock records.
+This validates the API representation of `lib/catalog.ts`; it does not mean the
+customer storefront is already sourcing catalogue state from the API.
+
+## Responsive browser and visual evidence
+
+The final local browser pass used the real running applications, not static
+mockups:
+
+- storefront desktop at 1440 × 900: 1425 px content width, 1425 px scroll
+  width, and no horizontal overflow;
+- storefront mobile at 390 × 844: 375 px content width, 375 px scroll width,
+  and no horizontal overflow;
+- mobile Quick Add: the size selector remained inside the product card with all
+  XS–3XL controls visible;
+- short landscape at 844 × 390: 829 px content width, 829 px scroll width, and
+  no horizontal overflow;
+- admin overview and live backend-status pages rendered at 1120 × 800 without
+  horizontal overflow;
+- storefront desktop/mobile, short landscape, admin, and backend-status tabs
+  reported zero browser console errors during the capture pass.
+
+Saved proof images are in `docs/screenshots/`: storefront desktop, storefront
+mobile Quick Add, short landscape, admin dashboard, and live backend status.
+
+## Security and authority boundaries verified
+
+- Production refuses `STORE_DRIVER=memory`.
+- Production origins and media URLs must be exact public HTTPS URLs.
+- Cookie, admin-data-encryption, and internal-job secrets must be strong and
+  distinct.
+- Placeholder owner identity, TOTP seed, webhook secrets, mock providers, and
+  unsafe production feature-switch combinations are rejected.
+- Customer mutations require guest-session CSRF; admin mutations require an
+  authenticated server session, TOTP verification, RBAC, and admin CSRF.
+- Browser-supplied price totals are rejected; price, stock, shipping, and order
+  state remain server-authoritative.
+- Payment credentials never pass through or persist in LUMEINE.
+- Provider webhook signatures and unique external event IDs protect replay.
+
+## External checks not yet possible
+
+### Docker and MySQL
+
+Docker, Podman, and a local MySQL client/server are unavailable on this PC.
+Therefore migrations `0000–0006` and the seed have not been executed against a
+running MySQL 8.4 instance. Live migration, seed, transaction concurrency,
+restart persistence, backup, and restore rehearsal remain mandatory before
+launch.
+
+### Razorpay
+
+No Razorpay credentials are present. No real create, capture, refund, dashboard
+reconciliation, or public webhook delivery has been performed. Mock flows,
+signature checks, response validation, and retry logic are not substitutes for
+a controlled test-mode and live pilot.
+
+### Shiprocket
+
+No Shiprocket token or merchant pickup mapping is present. The mock adapter
+covers serviceability, AWB, label, pickup, tracking, delivery, and reverse flow.
+The live HTTP adapter deliberately remains disabled/fail-closed until the
+merchant account and pickup-location request mapping are configured and tested.
+
+### SMTP and Mailpit
+
+No hosted SMTP credentials are present. Notification delivery is verified with
+injectable local/test transports, but production sender-domain authentication,
+retry observation, and inbox deliverability remain cutover checks. Mailpit is
+defined in Compose but could not be started because Docker is unavailable.
+
+### Hosting and domain
+
+No paid hosting service or domain was purchased. Production DNS, TLS, hosted
+secrets, exact deployed HTTPS CORS origins, public callbacks, and live webhook
+reachability remain outside this local gate. Technical spend through Day 10 is
+₹0.
+
+## Day 11–13 storefront handoff
+
+Day 1–10 created the backend foundation. It intentionally did not replace the
+existing customer-facing prototype state yet.
+
+- Day 11: Shop, Search, Collections, and Product pages move from direct static
+  catalogue reads to API catalogue calls.
+- Day 12: device-local Bag and Wishlist move to guest-session API calls.
+- Day 13: demo checkout and temporary browser order data move to server quotes,
+  orders, Razorpay state, success/failure handling, and tracking.
+
+Until that migration is complete, the storefront still uses localStorage for
+Bag/Wishlist and its demo checkout. The admin deliverable is currently a
+separate visual shell, live API status surface, and secure admin API foundation,
+not the final connected catalogue/order/return operations interface.
+
+## Gate status
+
+- Day 1–10 local foundation: **verified**.
+- Customer storefront API migration: **scheduled for Day 11–13**.
+- Live MySQL and external-provider pilot: **not performed**.
+- Paid hosting/domain setup: **not started; spend remains ₹0**.

@@ -2,66 +2,182 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Our Story",
-  description: "The light, loom, and contemporary Indian perspective behind LUMEINE.",
+  title: "Maison",
+  description:
+    "The women, line, light, and contemporary Indian point of view behind LUMEINE.",
 };
 
 export default function StoryPage() {
   return (
-    <div className="story-page">
-      <section className="story-hero">
-        <picture>
-          <source media="(max-width: 767px)" srcSet="/images/hero/detail-mobile.webp" />
-          <img src="/images/hero/detail-desktop.webp" alt="" />
-        </picture>
-        <div>
-          <p className="eyebrow">Our story</p>
-          <h1>We design for the moment fabric meets light.</h1>
+    <div className="story-page story-page--maison">
+      <section className="story-hero story-hero--maison" data-header-theme="dark">
+        <img
+          src="/images/hero-v2/frame-02-needle.webp"
+          alt=""
+          fetchPriority="high"
+        />
+        <div className="story-hero__copy">
+          <p className="eyebrow">The maison / New Delhi</p>
+          <h1>The future is cut by hand.</h1>
+          <p>
+            A contemporary Indian house where light, line, and the intelligence of
+            making shape every silhouette.
+          </p>
         </div>
-      </section>
-
-      <section className="story-intro">
-        <p className="eyebrow">LUMEINE · loo-MAYN</p>
-        <h2>A name shaped by lumière and lumen. A point of view rooted here.</h2>
-        <p>
-          LUMEINE is a fictional contemporary Indian fashion house created to honour the
-          intelligence of craft without freezing it in time. We begin with familiar forms,
-          then reconsider their weight, proportion, and movement.
+        <p className="story-hero__index" aria-hidden="true">
+          LUMEINE / 01
         </p>
       </section>
 
-      <section className="story-principles">
+      <section
+        className="story-intro story-intro--manifesto"
+        aria-labelledby="story-manifesto"
+      >
+        <div>
+          <p className="eyebrow">LUMEINE · loo-MAYN</p>
+          <h2 id="story-manifesto">
+            Light is our material. India is our instinct. The woman is the point.
+          </h2>
+        </div>
+        <div className="story-intro__note">
+          <span>Woven in light.</span>
+          <p>
+            LUMEINE is a contemporary Indian fashion concept built on one refusal:
+            craft should never be treated like a museum object. We place handwork
+            beside denim, silk beside severe tailoring, and familiar drapes against
+            unfamiliar proportion.
+          </p>
+          <p>
+            The result is neither a costume of the past nor an imitation of elsewhere.
+            It is a wardrobe with its own point of view—precise, feminine, and alive in
+            motion.
+          </p>
+        </div>
+      </section>
+
+      <section className="story-principles" aria-label="LUMEINE design principles">
         <article>
           <span>01</span>
-          <h3>Light</h3>
-          <p>Colour and surface are chosen for how they change from morning into evening.</p>
+          <p className="eyebrow">Cut</p>
+          <h3>The line must earn its place.</h3>
+          <p>
+            Every shoulder, seam, and fall begins as a line with a reason to exist.
+          </p>
         </article>
         <article>
           <span>02</span>
-          <h3>Loom</h3>
-          <p>The hand remains visible in stitch, edge, weave, and considered imperfection.</p>
+          <p className="eyebrow">Make</p>
+          <h3>The hand leaves evidence.</h3>
+          <p>
+            Stitch, edge, and tension carry the intelligence of the woman who made
+            them.
+          </p>
         </article>
         <article>
           <span>03</span>
-          <h3>Presence</h3>
-          <p>Every silhouette makes room for the person wearing it—not the other way around.</p>
+          <p className="eyebrow">Wear</p>
+          <h3>The room completes the silhouette.</h3>
+          <p>
+            A piece is finished only when the woman wearing it changes the atmosphere.
+          </p>
         </article>
       </section>
 
-      <section className="story-craft">
+      <section className="story-quote" aria-label="LUMEINE point of view">
+        <p className="eyebrow">Our point of view</p>
+        <blockquote>
+          We do not preserve craft by keeping it still. We preserve it by giving it a
+          future.
+        </blockquote>
+        <span>Atelier note / Collection 03</span>
+      </section>
+
+      <section className="story-craft story-craft--zari">
         <img
-          src="/images/hero/macro-desktop.webp"
-          alt="Champagne zari threads crossing midnight-plum silk"
+          src="/images/hero-v2/frame-01-thread.webp"
+          alt="Champagne zari thread crossing raw ivory silk"
+          loading="lazy"
+          decoding="async"
+        />
+        <div className="story-craft__copy">
+          <p className="eyebrow">Material study / Zari</p>
+          <h2>Quiet details that refuse to disappear.</h2>
+          <p>
+            Zari is drawn through silk one line at a time. Denim is cut with the
+            discipline of suiting. A drape is tested in motion, never only against a
+            mannequin. Nothing is added merely to look expensive.
+          </p>
+          <Link className="text-link" href="/collections/suit-sets">
+            Discover the Indian Atelier
+          </Link>
+        </div>
+      </section>
+
+      <section className="story-process" aria-labelledby="story-process-title">
+        <header>
+          <p className="eyebrow">From light to presence</p>
+          <h2 id="story-process-title">Four acts. One unmistakable line.</h2>
+        </header>
+        <ol>
+          <li>
+            <span>01</span>
+            <div>
+              <h3>Observe</h3>
+              <p>Begin with how light moves across the surface and around the body.</p>
+            </div>
+          </li>
+          <li>
+            <span>02</span>
+            <div>
+              <h3>Cut</h3>
+              <p>Resolve proportion before ornament, from the shoulder to the final hem.</p>
+            </div>
+          </li>
+          <li>
+            <span>03</span>
+            <div>
+              <h3>Embroider</h3>
+              <p>
+                Place handwork where it changes the line, never where it merely fills
+                space.
+              </p>
+            </div>
+          </li>
+          <li>
+            <span>04</span>
+            <div>
+              <h3>Move</h3>
+              <p>Fit every drape and silhouette in motion, where clothes become presence.</p>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <section className="story-closing" data-header-theme="dark">
+        <img
+          className="story-closing-backdrop"
+          src="/images/hero-v2/frame-05-reveal.webp"
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          decoding="async"
+        />
+        <img
+          className="story-closing-model"
+          src="/images/hero-v2/frame-05-reveal.webp"
+          alt="LUMEINE woman wearing the finished ivory and midnight-plum atelier look"
+          loading="lazy"
+          decoding="async"
         />
         <div>
-          <p className="eyebrow">A slower attention</p>
-          <h2>Details that reward a closer look.</h2>
+          <p className="eyebrow">Collection 03 / Woven in light</p>
+          <h2>Made by hand. Finished by her.</h2>
           <p>
-            Our digital collection imagines long-term partnerships with specialist weaving,
-            embroidery, tailoring, and finishing studios across India.
+            Enter a wardrobe where Indian craft, after-dark dresses, denim, and
+            tailoring speak with one voice.
           </p>
-          <Link className="primary-button" href="/shop">
-            Explore the collection
+          <Link className="light-button" href="/shop?sort=newest">
+            Enter the wardrobe
           </Link>
         </div>
       </section>

@@ -1,127 +1,320 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDown } from "lucide-react";
-import { useRef } from "react";
+import { ArrowDown, ArrowRight } from "lucide-react";
+import { useEffect, useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger, useGSAP);
+  ScrollTrigger.config({ ignoreMobileResize: true });
 }
+
+const frames = [
+  { key: "thread", src: "/images/hero-v2/frame-01-thread.webp" },
+  { key: "needle", src: "/images/hero-v2/frame-02-needle.webp" },
+  { key: "stitch", src: "/images/hero-v2/frame-03-stitch.webp" },
+  { key: "drape", src: "/images/hero-v2/frame-04-drape.webp" },
+  { key: "reveal", src: "/images/hero-v2/frame-05-reveal.webp" },
+] as const;
 
 export function ThreadRevealHero() {
   const root = useRef<HTMLElement>(null);
+  const sticky = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let firstFrame: number | null = null;
+    let secondFrame: number | null = null;
+    let updateFrame: number | null = null;
+    let orientationTimer: number | null = null;
+    let cancelled = false;
+
+    const refresh = () => {
+      if (!cancelled) ScrollTrigger.refresh(true);
+    };
+    const scheduleRefresh = () => {
+      if (firstFrame !== null) window.cancelAnimationFrame(firstFrame);
+      if (secondFrame !== null) window.cancelAnimationFrame(secondFrame);
+
+      firstFrame = window.requestAnimationFrame(() => {
+        secondFrame = window.requestAnimationFrame(refresh);
+      });
+    };
+    const handleOrientationChange = () => {
+      if (orientationTimer !== null) window.clearTimeout(orientationTimer);
+      orientationTimer = window.setTimeout(scheduleRefresh, 280);
+    };
+    const scheduleProgressUpdate = () => {
+      if (updateFrame !== null) return;
+      updateFrame = window.requestAnimationFrame(() => {
+        updateFrame = null;
+        ScrollTrigger.update();
+      });
+    };
+
+    scheduleRefresh();
+    document.fonts?.ready.then(scheduleRefresh).catch(() => undefined);
+    window.addEventListener("load", scheduleRefresh);
+    window.addEventListener("pageshow", scheduleRefresh);
+    window.addEventListener("orientationchange", handleOrientationChange);
+    window.addEventListener("scroll", scheduleProgressUpdate, { passive: true });
+    window.addEventListener("touchmove", scheduleProgressUpdate, { passive: true });
+    window.addEventListener("touchend", scheduleProgressUpdate, { passive: true });
+
+    return () => {
+      cancelled = true;
+      if (firstFrame !== null) window.cancelAnimationFrame(firstFrame);
+      if (secondFrame !== null) window.cancelAnimationFrame(secondFrame);
+      if (updateFrame !== null) window.cancelAnimationFrame(updateFrame);
+      if (orientationTimer !== null) window.clearTimeout(orientationTimer);
+      window.removeEventListener("load", scheduleRefresh);
+      window.removeEventListener("pageshow", scheduleRefresh);
+      window.removeEventListener("orientationchange", handleOrientationChange);
+      window.removeEventListener("scroll", scheduleProgressUpdate);
+      window.removeEventListener("touchmove", scheduleProgressUpdate);
+      window.removeEventListener("touchend", scheduleProgressUpdate);
+    };
+  }, []);
 
   useGSAP(
     () => {
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const media = gsap.matchMedia();
 
-      const timeline = gsap.timeline({
-        scrollTrigger: {
-          trigger: root.current,
-          start: "top top",
-          end: "bottom bottom",
-          scrub: window.matchMedia("(pointer: coarse)").matches ? true : 0.3,
-          invalidateOnRefresh: true,
-        },
-        defaults: { ease: "none" },
+      media.add("(prefers-reduced-motion: no-preference)", () => {
+        const coarse = window.matchMedia("(pointer: coarse)").matches;
+        const scrollDistance = () =>
+          `+=${Math.max(
+            1,
+            (root.current?.offsetHeight ?? 0) -
+              (sticky.current?.offsetHeight ?? window.innerHeight),
+          )}`;
+
+        root.current?.setAttribute("data-motion-ready", "true");
+        const timeline = gsap.timeline({
+          scrollTrigger: {
+            trigger: root.current,
+            start: "top top",
+            end: scrollDistance,
+            scrub: coarse ? true : 0.45,
+            invalidateOnRefresh: true,
+          },
+          defaults: { ease: "none" },
+        });
+
+        gsap.set("[data-film-frame]:not([data-film-frame='thread'])", {
+          autoAlpha: 0,
+          scale: 1.12,
+        });
+        gsap.set("[data-film-copy]:not([data-film-copy='opening'])", {
+          autoAlpha: 0,
+          y: 34,
+        });
+        gsap.set("[data-thread-segment]", { scaleX: 0 });
+        gsap.set("[data-film-index]:not([data-film-index='01'])", { autoAlpha: 0 });
+
+        timeline
+          .fromTo(
+            ".thread-film-frames",
+            { scale: 1.025, xPercent: -0.45 },
+            { scale: 1, xPercent: 0.45, duration: 1 },
+            0,
+          )
+          .fromTo(
+            ".thread-film-shade",
+            { autoAlpha: 0.84 },
+            { autoAlpha: 1, duration: 1 },
+            0,
+          )
+          .fromTo(
+            ".thread-film-grain",
+            { rotation: 4.5, scale: 1 },
+            { rotation: 9, scale: 1.035, duration: 1 },
+            0,
+          );
+
+        const moments = [
+          { at: 0.15, from: "thread", to: "needle", copy: "draw", index: "02" },
+          { at: 0.34, from: "needle", to: "stitch", copy: "bind", index: "03" },
+          { at: 0.53, from: "stitch", to: "drape", copy: "drape", index: "04" },
+          { at: 0.72, from: "drape", to: "reveal", copy: "become", index: "05" },
+        ] as const;
+
+        timeline.to(
+          "[data-film-frame='thread']",
+          { scale: 0.98, duration: 0.18 },
+          0,
+        );
+
+        moments.forEach((moment, index) => {
+          const previousCopy = index === 0 ? "opening" : moments[index - 1].copy;
+          const previousIndex = index === 0 ? "01" : moments[index - 1].index;
+
+          timeline
+            .to(
+              `[data-film-frame='${moment.from}']`,
+              { autoAlpha: 0, scale: 0.96, duration: 0.14 },
+              moment.at,
+            )
+            .fromTo(
+              `[data-film-frame='${moment.to}']`,
+              { autoAlpha: 0, scale: 1.12 },
+              { autoAlpha: 1, scale: 1, duration: 0.19 },
+              moment.at,
+            )
+            .to(
+              `[data-film-copy='${previousCopy}']`,
+              { autoAlpha: 0, y: -28, duration: 0.09 },
+              moment.at,
+            )
+            .fromTo(
+              `[data-film-copy='${moment.copy}']`,
+              { autoAlpha: 0, y: 34 },
+              { autoAlpha: 1, y: 0, duration: 0.14 },
+              moment.at + 0.04,
+            )
+            .to(
+              `[data-film-index='${previousIndex}']`,
+              { autoAlpha: 0, duration: 0.05 },
+              moment.at,
+            )
+            .to(
+              `[data-film-index='${moment.index}']`,
+              { autoAlpha: 1, duration: 0.05 },
+              moment.at + 0.03,
+            )
+            .to(
+              `[data-thread-segment='${index + 1}']`,
+              { scaleX: 1, duration: 0.17 },
+              moment.at - 0.04,
+            );
+        });
+
+        timeline.to(
+          "[data-film-frame='reveal']",
+          { scale: 1.005, duration: 0.22 },
+          0.78,
+        );
+
+        return () => {
+          timeline.kill();
+          root.current?.removeAttribute("data-motion-ready");
+        };
       });
 
-      timeline
-        .fromTo(
-          "[data-hero='macro']",
-          { scale: 1.38, opacity: 1 },
-          { scale: 1.05, opacity: 0, duration: 0.38 },
-          0.08,
-        )
-        .fromTo(
-          "[data-hero='detail']",
-          { scale: 1.2, opacity: 0 },
-          { scale: 1.02, opacity: 1, duration: 0.3 },
-          0.08,
-        )
-        .to("[data-hero='detail']", { scale: 1.01, opacity: 0, duration: 0.34 }, 0.34)
-        .fromTo(
-          "[data-hero='full']",
-          { scale: 1.1, opacity: 0 },
-          { scale: 1, opacity: 1, duration: 0.34 },
-          0.34,
-        )
-        .to("[data-copy='opening']", { opacity: 0, y: -20, duration: 0.16 }, 0.12)
-        .fromTo(
-          "[data-copy='loom']",
-          { opacity: 0, y: 24 },
-          { opacity: 1, y: 0, duration: 0.18 },
-          0.32,
-        )
-        .to("[data-copy='loom']", { opacity: 0, y: -18, duration: 0.16 }, 0.55)
-        .fromTo(
-          "[data-copy='presence']",
-          { opacity: 0, y: 24 },
-          { opacity: 1, y: 0, duration: 0.18 },
-          0.66,
-        );
+      return () => media.revert();
     },
     { scope: root },
   );
 
   return (
-    <section ref={root} className="hero-track" aria-labelledby="hero-title">
-      <div className="hero-sticky">
-        <div className="hero-layer" data-hero="macro">
-          <picture>
-            <source media="(max-width: 767px)" srcSet="/images/hero/macro-mobile.webp" />
-            <img
-              src="/images/hero/macro-desktop.webp"
-              alt=""
-              aria-hidden="true"
-              fetchPriority="high"
-            />
-          </picture>
-        </div>
-        <div className="hero-layer" data-hero="detail">
-          <picture>
-            <source media="(max-width: 767px)" srcSet="/images/hero/detail-mobile.webp" />
-            <img src="/images/hero/detail-desktop.webp" alt="" aria-hidden="true" />
-          </picture>
-        </div>
-        <div className="hero-layer" data-hero="full">
-          <picture>
-            <source media="(max-width: 767px)" srcSet="/images/hero/full-mobile.webp" />
-            <img
-              src="/images/hero/full-desktop.webp"
-              alt="A woman wearing LUMEINE's midnight-plum suit with champagne zari embroidery"
-            />
-          </picture>
-        </div>
-        <div className="hero-vignette" aria-hidden="true" />
+    <section
+      ref={root}
+      className="thread-film"
+      data-header-theme="dark"
+      aria-labelledby="film-title"
+    >
+      <div ref={sticky} className="thread-film-sticky">
+        <div className="thread-film-frames">
+          {frames.map((frame, index) => {
+            const preservesModel = frame.key === "drape" || frame.key === "reveal";
 
-        <div className="hero-copy hero-copy-opening" data-copy="opening">
-          <p className="eyebrow">Chapter one · Light</p>
-          <h1 id="hero-title">An heirloom begins with a single thread.</h1>
-          <span className="scroll-prompt">
-            <ArrowDown aria-hidden="true" size={15} />
-            Scroll to reveal
-          </span>
-          <Link className="hero-fallback-link" href="/shop">
-            Explore LUMEINE
-          </Link>
-        </div>
-
-        <div className="hero-copy hero-copy-middle" data-copy="loom">
-          <p className="eyebrow">Chapter two · Loom</p>
-          <h2>Light finds its form.</h2>
+            return (
+              <div
+                className={`thread-film-frame ${
+                  preservesModel ? "thread-film-frame--full-look" : ""
+                }`}
+                data-film-frame={frame.key}
+                key={frame.key}
+              >
+                {preservesModel && (
+                  <img
+                    className="thread-film-frame-backdrop"
+                    src={frame.src}
+                    alt=""
+                    aria-hidden="true"
+                    decoding="async"
+                  />
+                )}
+                <img
+                  className={preservesModel ? "thread-film-frame-model" : undefined}
+                  src={frame.src}
+                  alt={
+                    index === frames.length - 1
+                      ? "A LUMEINE woman wearing the finished ivory and midnight-plum atelier look"
+                      : ""
+                  }
+                  aria-hidden={index === frames.length - 1 ? undefined : true}
+                  fetchPriority={index === 0 ? "high" : undefined}
+                  decoding="async"
+                />
+              </div>
+            );
+          })}
         </div>
 
-        <div className="hero-copy hero-copy-final" data-copy="presence">
-          <p className="eyebrow">Chapter three · Presence</p>
-          <h2>LUMEINE</h2>
-          <p>Woven in light.</p>
-          <Link className="light-button" href="/shop">
-            Discover the collection
-          </Link>
+        <div className="thread-film-shade" aria-hidden="true" />
+        <div className="thread-film-grain" aria-hidden="true" />
+
+        <div className="living-thread" aria-hidden="true">
+          <i data-thread-segment="1" />
+          <i data-thread-segment="2" />
+          <i data-thread-segment="3" />
+          <i data-thread-segment="4" />
+          <b />
+        </div>
+
+        <div className="thread-film-index" aria-hidden="true">
+          {["01", "02", "03", "04", "05"].map((number) => (
+            <span data-film-index={number} key={number}>
+              {number}
+            </span>
+          ))}
+          <small>/ 05</small>
+        </div>
+
+        <div className="thread-film-copy thread-film-copy-opening">
+          <div className="thread-film-copy-motion" data-film-copy="opening">
+            <p className="eyebrow">The making of light</p>
+            <h1 id="film-title">Before she wears the light, she makes it.</h1>
+            <span className="thread-scroll-cue">
+              <ArrowDown aria-hidden="true" size={15} />
+              Scroll into the thread
+            </span>
+          </div>
+        </div>
+
+        <div className="thread-film-copy">
+          <div className="thread-film-copy-motion" data-film-copy="draw">
+            <p className="eyebrow">01 / Draw</p>
+            <h2>A single line becomes intention.</h2>
+          </div>
+        </div>
+
+        <div className="thread-film-copy">
+          <div className="thread-film-copy-motion" data-film-copy="bind">
+            <p className="eyebrow">02 / Bind</p>
+            <h2>Her hands teach light to stay.</h2>
+          </div>
+        </div>
+
+        <div className="thread-film-copy">
+          <div className="thread-film-copy-motion" data-film-copy="drape">
+            <p className="eyebrow">03 / Drape</p>
+            <h2>Cloth remembers every touch.</h2>
+          </div>
+        </div>
+
+        <div className="thread-film-copy thread-film-copy-final">
+          <div className="thread-film-copy-motion" data-film-copy="become">
+            <p className="eyebrow">04 / Become</p>
+            <h2>LUMEINE</h2>
+            <p className="thread-film-tagline">Woven in light.</p>
+            <Link className="light-button" href="/shop?sort=newest">
+              Enter the collection <ArrowRight aria-hidden="true" size={15} />
+            </Link>
+          </div>
         </div>
       </div>
     </section>
