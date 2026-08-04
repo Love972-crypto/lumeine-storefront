@@ -180,10 +180,27 @@ test("cold workspace lifecycle and verifier order build contracts before typeche
       `database must not compile during npm ci via ${lifecycle}`,
     );
   }
-  assert.match(
-    rootPackage.scripts?.["build:all"] ?? "",
-    /^npm run build:contracts && npm run build:database &&/u,
+  assert.equal(
+    rootPackage.scripts?.["build:backend-deps"],
+    "npm run build:contracts && npm run build:database",
   );
+  assert.match(rootPackage.scripts?.["build:all"] ?? "", /^npm run build:backend-deps &&/u);
+  for (const command of [
+    "dev:api",
+    "dev:worker",
+    "db:migrate",
+    "db:seed",
+    "test:api",
+    "test:mysql",
+    "test:mailpit",
+    "typecheck",
+  ]) {
+    assert.match(
+      rootPackage.scripts?.[command] ?? "",
+      /^npm run build:backend-deps &&/u,
+      `${command} must bootstrap generated backend workspace exports`,
+    );
+  }
   const buildGateIndex = verifierSource.indexOf('id: "build"');
   const typecheckGateIndex = verifierSource.indexOf('id: "typecheck"');
   assert.ok(buildGateIndex >= 0, "Day-10 verifier must declare the build gate");

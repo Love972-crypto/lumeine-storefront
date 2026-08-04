@@ -35,8 +35,11 @@ memory adapter, console previews, or `EMAIL_DRIVER=mailpit` against local SMTP
 port 1025. `EMAIL_DRIVER=smtp` supports authenticated delivery through the
 `SMTP_*` settings.
 
-Run the durable scheduler separately with `npm run worker:dev --workspace
-@lumeine/api` (or build and use `npm run worker --workspace @lumeine/api`). It
+Run the durable scheduler separately from the repository root with `npm run
+dev:worker` (or use `npm run build:api` and then `npm run worker --workspace
+@lumeine/api`). The root development command first builds the shared contracts
+and database package, so a fresh install cannot start against missing generated
+workspace exports. It
 expires unpaid stock reservations, claims/retries outbox messages with stale
 lease recovery, moves exhausted messages to `dead_letter`, and removes expired
 session/challenge/idempotency plus terminal webhook retention data. The worker
