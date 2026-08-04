@@ -25,7 +25,8 @@ The fallback:
 - persists up to 500 captured messages outside the repository;
 - implements `GET /api/v1/info`, `GET /api/v1/messages`, and
   `GET /api/v1/message/:id`;
-- records its provider identity in the runtime status and master evidence;
+- records its provider identity as `node-fallback` in runtime status and master
+  evidence, never as native Mailpit;
 - is regression-tested for real SMTP delivery, UTF-8/HTML parsing, API shape,
   copy-on-write recovery after a failed disk write, persistence across restart,
   authenticated graceful shutdown, and exact PID/path/start-time ownership
@@ -36,5 +37,6 @@ exact path when an administrator enables WSL2 plus signed Docker Desktop, or
 when an approved signed native build becomes available. Compose stores its
 explicit `/data/mailpit.db` in the `lumeine_mailpit` named volume. The master
 gate reports persistence only after a unique message survives a restart of the
-exact tracked fallback or owned Compose service. The Node fallback is never
-reported as native Mailpit.
+exact tracked fallback or owned Compose service. A fallback pass proves only
+the explicitly listed SMTP/API subset; it is not evidence that the native
+Mailpit executable ran on this host.

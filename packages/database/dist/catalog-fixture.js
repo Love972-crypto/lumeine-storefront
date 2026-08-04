@@ -57,17 +57,13 @@ async function loadTypeScriptCatalogue(path) {
     });
 }
 export async function loadCatalogFixture(inputPath) {
-    const path = inputPath
-        ? resolve(process.cwd(), inputPath)
-        : process.env.LUMEINE_CATALOG_FIXTURE
-            ? resolve(process.cwd(), process.env.LUMEINE_CATALOG_FIXTURE)
-            : defaultCatalogPath;
+    const path = inputPath ? resolve(process.cwd(), inputPath) : defaultCatalogPath;
     if (extname(path).toLowerCase() === ".json") {
         return validateFixture(JSON.parse(await readFile(path, "utf8")));
     }
     if ([".ts", ".mts"].includes(extname(path).toLowerCase())) {
         return loadTypeScriptCatalogue(path);
     }
-    throw new Error("LUMEINE_CATALOG_FIXTURE must point to a .json, .ts, or .mts file");
+    throw new Error("The catalogue fixture must be a .json, .ts, or .mts file");
 }
 //# sourceMappingURL=catalog-fixture.js.map

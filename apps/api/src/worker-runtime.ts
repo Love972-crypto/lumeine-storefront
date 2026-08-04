@@ -19,6 +19,7 @@ export type WorkerSnapshot = {
   ready: boolean;
   serviceVersion: string;
   releaseCommit: string;
+  buildId: string;
   storeDriver: AppConfig["storeDriver"];
   startedAt: string | null;
   checkedAt: string;
@@ -52,6 +53,7 @@ export class DurableCommerceWorker {
       AppConfig,
       | "serviceVersion"
       | "releaseCommit"
+      | "buildId"
       | "storeDriver"
       | "outboxPollIntervalMs"
       | "reservationPollIntervalMs"
@@ -166,6 +168,7 @@ export class DurableCommerceWorker {
       ready: this.status === "running",
       serviceVersion: this.config.serviceVersion,
       releaseCommit: this.config.releaseCommit,
+      buildId: this.config.buildId,
       storeDriver: this.config.storeDriver,
       startedAt: this.startedAt,
       checkedAt: this.now().toISOString(),

@@ -10,6 +10,7 @@ export type AppConfig = {
   nodeEnv: "development" | "test" | "production";
   serviceVersion: string;
   releaseCommit: string;
+  buildId: string;
   expectedMigration: string;
   logLevel: LogLevel;
   host: string;
@@ -46,6 +47,7 @@ export type AppConfig = {
   smtpPassword: string;
   smtpFrom: string;
   internalJobSecret: string;
+  closureShutdownSecret: string | null;
   checkoutEnabled: boolean;
   shipmentCreationEnabled: boolean;
   reservationMinutes: number;
@@ -157,6 +159,7 @@ export const loadConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
     nodeEnv,
     serviceVersion: process.env.SERVICE_VERSION || "1.0.0-local",
     releaseCommit: process.env.RELEASE_COMMIT || "working-tree",
+    buildId: process.env.LUMEINE_BUILD_ID || "working-tree",
     expectedMigration: process.env.DATABASE_MIGRATION_VERSION || "0006",
     logLevel: (process.env.LOG_LEVEL || (nodeEnv === "test" ? "silent" : "info")) as LogLevel,
     host: process.env.HOST || "0.0.0.0",
@@ -201,6 +204,7 @@ export const loadConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
     smtpPassword: process.env.SMTP_PASSWORD || "",
     smtpFrom: process.env.SMTP_FROM || "LUMEINE <orders@lumeine.in>",
     internalJobSecret: process.env.INTERNAL_JOB_SECRET || "local_internal_job_secret",
+    closureShutdownSecret: process.env.LUMEINE_CLOSURE_SHUTDOWN_SECRET?.trim() || null,
     checkoutEnabled: boolean(
       process.env.CHECKOUT_ENABLED,
       nodeEnv !== "production",
@@ -334,7 +338,27 @@ export const loadConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
   }
   nonEmpty(config.serviceVersion, "SERVICE_VERSION");
   nonEmpty(config.releaseCommit, "RELEASE_COMMIT");
+  nonEmpty(config.buildId, "LUMEINE_BUILD_ID");
   nonEmpty(config.expectedMigration, "DATABASE_MIGRATION_VERSION");
+  if (config.closureShutdownSecret !== null) {
+    if (
+      typeof config.closureShutdownSecret !== "string" ||
+      !/^[\x21-\x7e]{32,256}$/u.test(config.closureShutdownSecret)
+    ) {
+      throw new DomainError(
+        500,
+        "INVALID_CONFIGURATION",
+        "LUMEINE_CLOSURE_SHUTDOWN_SECRET must be 32-256 printable non-space ASCII characters",
+      );
+    }
+    if (config.nodeEnv === "production") {
+      throw new DomainError(
+        500,
+        "INVALID_CONFIGURATION",
+        "LUMEINE_CLOSURE_SHUTDOWN_SECRET is a local verification control and is forbidden in production",
+      );
+    }
+  }
   if (config.databasePoolSize > 100) {
     throw new DomainError(500, "INVALID_CONFIGURATION", "DATABASE_POOL_SIZE must be between 1 and 100");
   }

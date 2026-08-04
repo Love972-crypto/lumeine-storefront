@@ -37,6 +37,10 @@ import {
 import { DomainError } from "../src/domain.js";
 import { generateTotp, hashPassword, hmacSha256 } from "../src/security.js";
 import { seedCatalogProducts } from "../src/seed-catalog.js";
+import {
+  CLOSURE_SHUTDOWN_HEADER,
+  CLOSURE_SHUTDOWN_PATH,
+} from "../src/closure-control.js";
 
 const variant = (slug: string, size = "XS") => {
   const product = seedCatalogProducts.find((candidate) => candidate.slug === slug);
@@ -92,6 +96,7 @@ const makeApp = async (
     paymentProvider?: PaymentProvider;
     shippingProvider?: ShippingProvider;
     repository?: InMemoryCommerceRepository;
+    requestShutdown?: () => void;
   } = {},
 ) => {
   const clock = testClock();
@@ -103,8 +108,11 @@ const makeApp = async (
     ...(options.shippingProvider ? { shippingProvider: options.shippingProvider } : {}),
     notificationProvider: notifications,
     now: clock.now,
+    ...(options.requestShutdown ? { requestShutdown: options.requestShutdown } : {}),
     config: {
       nodeEnv: "test",
+      releaseCommit: "api-integration-test-commit",
+      buildId: "api-integration-test-build",
       emailDriver: "memory",
       checkoutEnabled: true,
       shipmentCreationEnabled: true,
@@ -664,6 +672,17 @@ describe("LUMEINE Day 1-10 API", () => {
     assert.match(String(health.headers["x-request-id"]), /^req_/u);
     assert.equal(health.json().data.storeDriver, "memory");
 
+    const ready = await app.inject({ method: "GET", url: "/v1/ready" });
+    assert.equal(ready.statusCode, 200);
+    assert.equal(ready.json().data.releaseCommit, "api-integration-test-commit");
+    assert.equal(ready.json().data.buildId, "api-integration-test-build");
+
+    const disabledClosureControl = await app.inject({
+      method: "POST",
+      url: CLOSURE_SHUTDOWN_PATH,
+    });
+    assert.equal(disabledClosureControl.statusCode, 404);
+
     const missing = await app.inject({ method: "GET", url: "/v1/not-a-route" });
     assert.equal(missing.statusCode, 404);
     assert.equal(missing.json().ok, false);
@@ -677,6 +696,35 @@ describe("LUMEINE Day 1-10 API", () => {
     });
     assert.equal(blockedOrigin.headers["access-control-allow-origin"], undefined);
     await app.close();
+
+    let shutdownRequests = 0;
+    const closureSecret = "closure-test-secret-1234567890abcdef";
+    const { app: controlledApp } = await makeApp(
+      { closureShutdownSecret: closureSecret },
+      { requestShutdown: () => shutdownRequests += 1 },
+    );
+    const remoteAttempt = await controlledApp.inject({
+      method: "POST",
+      url: CLOSURE_SHUTDOWN_PATH,
+      remoteAddress: "203.0.113.9",
+      headers: { [CLOSURE_SHUTDOWN_HEADER]: closureSecret },
+    });
+    assert.equal(remoteAttempt.statusCode, 403);
+    const unauthenticated = await controlledApp.inject({
+      method: "POST",
+      url: CLOSURE_SHUTDOWN_PATH,
+      headers: { [CLOSURE_SHUTDOWN_HEADER]: "wrong-closure-secret" },
+    });
+    assert.equal(unauthenticated.statusCode, 401);
+    const stopping = await controlledApp.inject({
+      method: "POST",
+      url: CLOSURE_SHUTDOWN_PATH,
+      headers: { [CLOSURE_SHUTDOWN_HEADER]: closureSecret },
+    });
+    assert.equal(stopping.statusCode, 202);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(shutdownRequests, 1);
+    await controlledApp.close();
   });
 
   it("serves contract-valid catalogue, search, filters, collections and product detail", async () => {

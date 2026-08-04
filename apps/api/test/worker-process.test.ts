@@ -4,7 +4,13 @@ import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { it } from "node:test";
 
+import {
+  CLOSURE_SHUTDOWN_HEADER,
+  CLOSURE_SHUTDOWN_PATH,
+} from "../src/closure-control.js";
+
 const apiRoot = resolve(import.meta.dirname, "..");
+const closureSecret = "closure-test-secret-1234567890abcdef";
 
 const availablePort = async (): Promise<number> => {
   const probe = createServer();
@@ -34,6 +40,9 @@ const runWorkerRound = async (port: number): Promise<string> => {
       OUTBOX_POLL_INTERVAL_MS: "5000",
       RESERVATION_POLL_INTERVAL_MS: "60000",
       CLEANUP_POLL_INTERVAL_MS: "3600000",
+      RELEASE_COMMIT: "worker-source-test-commit",
+      LUMEINE_BUILD_ID: "worker-source-test-build",
+      LUMEINE_CLOSURE_SHUTDOWN_SECRET: closureSecret,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -52,8 +61,15 @@ const runWorkerRound = async (port: number): Promise<string> => {
       try {
         const response = await fetch(`http://127.0.0.1:${port}/ready`);
         if (response.ok) {
-          const body = (await response.json()) as { ok?: boolean };
+          const body = (await response.json()) as {
+            ok?: boolean;
+            data?: { releaseCommit?: string; buildId?: string };
+          };
           ready = body.ok === true;
+          if (ready) {
+            assert.equal(body.data?.releaseCommit, "worker-source-test-commit");
+            assert.equal(body.data?.buildId, "worker-source-test-build");
+          }
           if (ready) break;
         }
       } catch {
@@ -62,11 +78,14 @@ const runWorkerRound = async (port: number): Promise<string> => {
       await new Promise((resolveWait) => setTimeout(resolveWait, 50));
     }
     assert.equal(ready, true, output);
-    const unauthorized = await fetch(`http://127.0.0.1:${port}/shutdown`, { method: "POST" });
-    assert.equal(unauthorized.status, 401);
-    const shutdown = await fetch(`http://127.0.0.1:${port}/shutdown`, {
+    const unauthorized = await fetch(`http://127.0.0.1:${port}${CLOSURE_SHUTDOWN_PATH}`, {
       method: "POST",
       headers: { "x-internal-secret": "local_internal_job_secret" },
+    });
+    assert.equal(unauthorized.status, 401);
+    const shutdown = await fetch(`http://127.0.0.1:${port}${CLOSURE_SHUTDOWN_PATH}`, {
+      method: "POST",
+      headers: { [CLOSURE_SHUTDOWN_HEADER]: closureSecret },
     });
     assert.equal(shutdown.status, 202);
     const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(

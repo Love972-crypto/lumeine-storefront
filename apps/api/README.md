@@ -41,9 +41,14 @@ expires unpaid stock reservations, claims/retries outbox messages with stale
 lease recovery, moves exhausted messages to `dead_letter`, and removes expired
 session/challenge/idempotency plus terminal webhook retention data. The worker
 health server binds only to `127.0.0.1`; `GET /health` and `GET /ready` use
-`WORKER_HEALTH_PORT` (4001 locally). A controlled `POST /shutdown` requires the
-`x-internal-secret` header and exists so Windows/local supervisors can request
-the same graceful drain used by POSIX `SIGINT`/`SIGTERM`.
+`WORKER_HEALTH_PORT` (4001 locally). For Day-10 verification only, a fresh
+`LUMEINE_CLOSURE_SHUTDOWN_SECRET` enables
+`POST /__lumeine/closure/shutdown` with the
+`x-lumeine-closure-secret` header on the loopback API and worker. The setting is
+empty in ordinary local use, forbidden in production, and deliberately separate
+from `INTERNAL_JOB_SECRET`; ordinary internal-job credentials cannot stop either
+process. The control requests the same resource/pool drain used by
+`SIGINT`/`SIGTERM` and is absent when the closure secret is unset.
 
 `npm run test:mailpit --workspace @lumeine/api` sends real branded HTML/text
 order, cancellation, payment, refund and return messages through the active
@@ -64,8 +69,9 @@ therefore stops startup with a configuration error instead of exposing runtime
 `501` responses.
 
 The API emits structured logs in a real server process and drains Fastify on
-`SIGINT`/`SIGTERM`. `SERVICE_VERSION`, `RELEASE_COMMIT`, and
-`DATABASE_MIGRATION_VERSION` identify the exact runtime in readiness evidence.
+`SIGINT`/`SIGTERM`. `SERVICE_VERSION`, `RELEASE_COMMIT`, `LUMEINE_BUILD_ID`, and
+`DATABASE_MIGRATION_VERSION` identify the release, exact Git commit, candidate source
+fingerprint, and expected migration in readiness evidence.
 See `docs/environment-contract.md` for the canonical variable contract.
 
 ## Money and payment safety

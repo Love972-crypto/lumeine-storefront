@@ -72,7 +72,6 @@ export function SiteMotion() {
       if (sameDocument && destination.hash) return;
 
       event.preventDefault();
-      event.stopImmediatePropagation();
       setOfflineMessage(
         "You are offline. This page is still available; reconnect before opening another page.",
       );

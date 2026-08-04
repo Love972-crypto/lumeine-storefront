@@ -44,7 +44,8 @@ export function observeBrowserIssues(page: Page, options: GuardOptions = {}) {
 
   page.on("console", (message) => {
     if (message.type() === "error") {
-      issues.push({ kind: "console", message: message.text(), url: page.url() });
+      const sourceUrl = message.location().url;
+      issues.push({ kind: "console", message: message.text(), url: sourceUrl || page.url() });
     }
   });
   page.on("pageerror", (error) => {

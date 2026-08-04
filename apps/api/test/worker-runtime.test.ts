@@ -191,6 +191,8 @@ describe("durable notification worker", () => {
     });
     const config = loadConfig({
       nodeEnv: "test",
+      releaseCommit: "worker-test-commit",
+      buildId: "worker-test-build",
       logLevel: "silent",
       outboxPollIntervalMs: 5 * 60_000,
       reservationPollIntervalMs: 60 * 60_000,
@@ -201,6 +203,8 @@ describe("durable notification worker", () => {
     const running = worker.snapshot();
     assert.equal(running.ready, true);
     assert.equal(running.status, "running");
+    assert.equal(running.releaseCommit, "worker-test-commit");
+    assert.equal(running.buildId, "worker-test-build");
     assert.equal(running.jobs.outbox.runs, 1);
     assert.equal(notifications.sent.length, 1);
     await worker.stop();

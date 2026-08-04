@@ -3,6 +3,37 @@ import { expect, test } from "@playwright/test";
 import { criticalStorefrontRoutes } from "./route-manifest";
 import { assertMinimumTouchTargets, assertNoHorizontalOverflow } from "./qa-helpers";
 
+const desktopNavigationProjects = new Set([
+  "chromium-1366x768",
+  "chrome-1440x900",
+  "edge-1440x900",
+  "firefox-1440x900",
+  "webkit-1440x900",
+  "chromium-1920x1080",
+]);
+
+const mobileNavigationProjects = new Set([
+  "chromium-320x568-touch",
+  "webkit-390x844-touch",
+  "chromium-412x915-touch",
+  "chromium-768x1024-tablet",
+  "webkit-820x1180-tablet",
+  "chromium-844x390-landscape",
+  "webkit-390x844-reduced-motion",
+]);
+
+const knownAccessibilityProjects = new Set([
+  ...desktopNavigationProjects,
+  ...mobileNavigationProjects,
+]);
+
+function assertKnownAccessibilityProject(projectName: string) {
+  expect(
+    knownAccessibilityProjects.has(projectName),
+    `Declare accessibility applicability for Playwright project ${projectName}`,
+  ).toBe(true);
+}
+
 test.describe("accessibility closure", () => {
   for (const route of criticalStorefrontRoutes) {
     test(`zero critical/serious axe violations: ${route}`, async ({ page }) => {
@@ -37,10 +68,16 @@ test.describe("accessibility closure", () => {
     ).toBe(true);
   });
 
-  test("mobile navigation traps focus and returns it to the opener", async ({ page }) => {
+  test("mobile navigation traps focus and returns it to the opener", async ({ page }, testInfo) => {
+    assertKnownAccessibilityProject(testInfo.project.name);
+    test.skip(
+      desktopNavigationProjects.has(testInfo.project.name),
+      "Desktop projects use the persistent navigation declared by the support matrix",
+    );
+
     await page.goto("/");
     const opener = page.getByRole("button", { name: "Open menu" });
-    test.skip(!(await opener.isVisible()), "Mobile navigation is not used at this viewport");
+    await expect(opener).toBeVisible();
 
     await opener.click();
     const dialog = page.getByRole("dialog", { name: "Navigation menu" });
@@ -59,10 +96,16 @@ test.describe("accessibility closure", () => {
     await assertMinimumTouchTargets(page, 44);
   });
 
-  test("200% equivalent reflow has no horizontal page overflow", async ({ page }) => {
+  test("200% equivalent reflow has no horizontal page overflow", async ({ page }, testInfo) => {
+    assertKnownAccessibilityProject(testInfo.project.name);
+    test.skip(
+      mobileNavigationProjects.has(testInfo.project.name),
+      "200% reflow is measured only from desktop layout projects declared by the support matrix",
+    );
+
     const viewport = page.viewportSize();
-    test.skip(!viewport || viewport.width < 1_280, "200% reflow is measured from a desktop layout viewport");
-    if (!viewport) return;
+    expect(viewport, "Desktop reflow projects must declare a viewport").not.toBeNull();
+    if (!viewport) throw new Error("Desktop reflow project has no configured viewport");
     await page.goto("/shop");
     await page.setViewportSize({
       width: Math.floor(viewport.width / 2),

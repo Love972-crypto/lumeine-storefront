@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
@@ -26,11 +26,13 @@ const apiKeys = [
   "NODE_ENV",
   "SERVICE_VERSION",
   "RELEASE_COMMIT",
+  "LUMEINE_BUILD_ID",
   "DATABASE_MIGRATION_VERSION",
   "LOG_LEVEL",
   "HOST",
   "PORT",
   "GRACEFUL_SHUTDOWN_TIMEOUT_MS",
+  "LUMEINE_CLOSURE_SHUTDOWN_SECRET",
   "STORE_DRIVER",
   "CORS_ORIGINS",
   "MEDIA_ORIGIN",
@@ -40,7 +42,6 @@ const apiKeys = [
   "DATABASE_URL",
   "DATABASE_SSL",
   "DATABASE_POOL_SIZE",
-  "SEED_INITIAL_STOCK",
   "ADMIN_BOOTSTRAP_EMAIL",
   "ADMIN_BOOTSTRAP_PASSWORD",
   "ADMIN_BOOTSTRAP_TOTP_SECRET",
@@ -80,14 +81,46 @@ const apiKeys = [
   "WORKER_HEALTH_PORT",
 ];
 
-const adminKeys = ["LUMEINE_API_INTERNAL_URL", "NEXT_PUBLIC_API_URL"];
+const adminKeys = ["RELEASE_COMMIT", "LUMEINE_BUILD_ID", "NEXT_PUBLIC_API_URL"];
+const storefrontKeys = ["RELEASE_COMMIT", "LUMEINE_BUILD_ID", "NEXT_PUBLIC_SITE_URL"];
 const databaseKeys = [
   "DATABASE_URL",
   "DATABASE_POOL_SIZE",
   "DATABASE_SSL",
   "SEED_INITIAL_STOCK",
-  "DATABASE_MIGRATION_VERSION",
 ];
+const embeddedBuildKeys = [
+  "LUMEINE_EMBEDDED_RELEASE_COMMIT",
+  "LUMEINE_EMBEDDED_BUILD_ID",
+];
+const embeddedBuildSources = new Map([
+  ["LUMEINE_EMBEDDED_RELEASE_COMMIT", "RELEASE_COMMIT"],
+  ["LUMEINE_EMBEDDED_BUILD_ID", "LUMEINE_BUILD_ID"],
+]);
+
+const canonicalRootKeys = [
+  ...new Set([...apiKeys, ...adminKeys, ...storefrontKeys, ...databaseKeys]),
+];
+
+const collectProcessEnvKeys = async (...relativeDirectories) => {
+  const keys = new Set();
+  const visit = async (relativeDirectory) => {
+    const entries = await readdir(resolve(root, relativeDirectory), { withFileTypes: true });
+    for (const entry of entries) {
+      const relative = `${relativeDirectory}/${entry.name}`;
+      if (entry.isDirectory()) {
+        await visit(relative);
+      } else if (entry.isFile() && /\.[cm]?[jt]sx?$/u.test(entry.name)) {
+        const source = await readFile(resolve(root, relative), "utf8");
+        for (const match of source.matchAll(/\bprocess\.env\.([A-Z][A-Z0-9_]*)/gu)) {
+          keys.add(match[1]);
+        }
+      }
+    }
+  };
+  for (const directory of relativeDirectories) await visit(directory);
+  return [...keys].sort();
+};
 
 const rootValues = await parseExample(".env.example");
 const apiValues = await parseExample("apps/api/.env.example");
@@ -95,6 +128,37 @@ const adminValues = await parseExample("apps/admin/.env.example");
 const databaseValues = await parseExample("packages/database/.env.example");
 
 const failures = [];
+for (const key of storefrontKeys) {
+  if (!rootValues.has(key)) failures.push(`root .env.example is missing ${key}`);
+}
+try {
+  const siteUrl = new URL(rootValues.get("NEXT_PUBLIC_SITE_URL"));
+  if (
+    !["http:", "https:"].includes(siteUrl.protocol) ||
+    siteUrl.username ||
+    siteUrl.password ||
+    siteUrl.origin !== siteUrl.href.replace(/\/$/u, "")
+  ) {
+    failures.push("NEXT_PUBLIC_SITE_URL must be an absolute origin without a path, query, or hash");
+  }
+} catch {
+  failures.push("NEXT_PUBLIC_SITE_URL must be an absolute URL origin");
+}
+try {
+  const apiUrl = new URL(rootValues.get("NEXT_PUBLIC_API_URL"));
+  if (
+    !["http:", "https:"].includes(apiUrl.protocol) ||
+    apiUrl.username ||
+    apiUrl.password ||
+    apiUrl.pathname !== "/v1" ||
+    apiUrl.search ||
+    apiUrl.hash
+  ) {
+    failures.push("NEXT_PUBLIC_API_URL must be an absolute HTTP(S) /v1 URL without credentials, query, or hash");
+  }
+} catch {
+  failures.push("NEXT_PUBLIC_API_URL must be an absolute HTTP(S) /v1 URL");
+}
 const compare = (keys, source, sourceName) => {
   for (const key of keys) {
     if (!rootValues.has(key)) failures.push(`root .env.example is missing ${key}`);
@@ -109,10 +173,40 @@ compare(apiKeys, apiValues, "apps/api/.env.example");
 compare(adminKeys, adminValues, "apps/admin/.env.example");
 compare(databaseKeys, databaseValues, "packages/database/.env.example");
 
-const unexpectedApiKeys = [...apiValues.keys()].filter((key) => !apiKeys.includes(key));
-if (unexpectedApiKeys.length > 0) {
-  failures.push(`apps/api/.env.example has undocumented keys: ${unexpectedApiKeys.join(", ")}`);
-}
+const requireExactKeys = (values, expected, name) => {
+  const unexpected = [...values.keys()].filter((key) => !expected.includes(key));
+  const missing = expected.filter((key) => !values.has(key));
+  if (unexpected.length > 0) failures.push(`${name} has undocumented keys: ${unexpected.join(", ")}`);
+  if (missing.length > 0) failures.push(`${name} is missing canonical keys: ${missing.join(", ")}`);
+};
+
+requireExactKeys(rootValues, canonicalRootKeys, "root .env.example");
+requireExactKeys(apiValues, apiKeys, "apps/api/.env.example");
+requireExactKeys(adminValues, adminKeys, "apps/admin/.env.example");
+requireExactKeys(databaseValues, databaseKeys, "packages/database/.env.example");
+
+const compareSourceUsage = async (expected, name, directories, derived = []) => {
+  const used = await collectProcessEnvKeys(...directories);
+  const effectiveUsed = new Set(used);
+  for (const derivedKey of derived) {
+    if (effectiveUsed.has(derivedKey)) effectiveUsed.add(embeddedBuildSources.get(derivedKey));
+  }
+  const missingFromContract = used.filter(
+    (key) => !expected.includes(key) && !derived.includes(key),
+  );
+  const unusedContractKeys = expected.filter((key) => !effectiveUsed.has(key));
+  if (missingFromContract.length > 0) {
+    failures.push(`${name} source uses unregistered keys: ${missingFromContract.join(", ")}`);
+  }
+  if (unusedContractKeys.length > 0) {
+    failures.push(`${name} contract has unused keys: ${unusedContractKeys.join(", ")}`);
+  }
+};
+
+await compareSourceUsage(apiKeys, "API", ["apps/api/src"]);
+await compareSourceUsage(adminKeys, "admin", ["apps/admin/app"], embeddedBuildKeys);
+await compareSourceUsage(databaseKeys, "database", ["packages/database/src"]);
+await compareSourceUsage(storefrontKeys, "storefront", ["app"], embeddedBuildKeys);
 
 const compose = await readFile(resolve(root, "compose.yaml"), "utf8");
 for (const expected of [
@@ -144,6 +238,7 @@ if (failures.length > 0) {
       ok: true,
       check: "environment-contract",
       canonicalApiKeys: apiKeys.length,
+      canonicalStorefrontKeys: storefrontKeys.length,
       canonicalAdminKeys: adminKeys.length,
       canonicalDatabaseKeys: databaseKeys.length,
       node: process.version,

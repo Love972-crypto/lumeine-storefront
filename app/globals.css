@@ -253,10 +253,10 @@ h3 {
   left: 0;
   height: var(--header-height);
   color: var(--ink);
-  transition:
-    background 280ms ease,
-    color 280ms ease,
-    border-color 280ms ease;
+  /* Text and surface switch atomically so the intermediate frame never
+     crosses through a low-contrast colour pair. The thread sweep below keeps
+     the header transition visibly animated without compromising legibility. */
+  transition: border-color 280ms ease;
 }
 
 .site-header.is-home:not(.is-scrolled) {

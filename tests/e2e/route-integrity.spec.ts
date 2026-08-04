@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { collections, products } from "../../lib/catalog";
 import {
+  adminUtilityRoutes,
   adminRoutes,
   expectedRouteCounts,
+  storefrontUtilityRoutes,
   storefrontRoutes,
 } from "./route-manifest";
 import {
@@ -25,6 +27,30 @@ test.describe("canonical route manifest", () => {
     const imageResponse = await request.get(expectedImageUrl);
     expect(imageResponse.status()).toBe(200);
     expect(imageResponse.headers()["content-type"]).toMatch(/^image\//u);
+
+    const icon = page.locator("link[rel~='icon']").first();
+    await expect(icon).toHaveAttribute("href", "/favicon.svg");
+    const iconResponse = await request.get(new URL("/favicon.svg", page.url()).toString());
+    expect(iconResponse.status()).toBe(200);
+    expect(iconResponse.headers()["content-type"]).toMatch(/^image\/svg\+xml/u);
+    const legacyIconResponse = await request.get(new URL("/favicon.ico", page.url()).toString());
+    expect(legacyIconResponse.status()).toBe(200);
+    expect(legacyIconResponse.headers()["content-type"]).toMatch(/^image\/svg\+xml/u);
+  });
+
+  test("document revalidation keeps static font caching intact", async ({ request }) => {
+    const documentResponse = await request.get("http://127.0.0.1:3000/shop");
+    expect(documentResponse.status()).toBe(200);
+    expect(documentResponse.headers()["cache-control"]).toBe(
+      "private, max-age=0, must-revalidate",
+    );
+
+    const fontResponse = await request.get(
+      "http://127.0.0.1:3000/fonts/manrope-latin.woff2",
+    );
+    expect(fontResponse.status()).toBe(200);
+    expect(fontResponse.headers()["cache-control"]).toMatch(/\bpublic\b/u);
+    expect(fontResponse.headers()["cache-control"]).not.toMatch(/\b(?:private|no-store)\b/u);
   });
 
   test("has the frozen Day 1–10 route counts and no duplicate paths", async () => {
@@ -32,15 +58,25 @@ test.describe("canonical route manifest", () => {
     expect(collections).toHaveLength(expectedRouteCounts.collections);
     expect(storefrontRoutes).toHaveLength(expectedRouteCounts.storefront);
     expect(adminRoutes).toHaveLength(expectedRouteCounts.admin);
+    expect(storefrontUtilityRoutes).toHaveLength(expectedRouteCounts.storefrontUtilities);
+    expect(adminUtilityRoutes).toHaveLength(expectedRouteCounts.adminUtilities);
     expect(new Set(storefrontRoutes.map((route) => route.path)).size).toBe(
       expectedRouteCounts.storefront,
     );
   });
 
+  for (const route of storefrontUtilityRoutes) {
+    test(`storefront utility: ${route.path}`, async ({ request }) => {
+      const response = await request.get(`http://127.0.0.1:3000${route.path}`);
+      expect(response.status()).toBe(200);
+      expect(response.headers()["content-type"]).toMatch(route.contentType);
+    });
+  }
+
   for (const route of storefrontRoutes) {
     test(`${route.kind}: ${route.path}`, async ({ page, request }) => {
       const browser = observeBrowserIssues(page);
-      const response = await page.goto(route.path, { waitUntil: "domcontentloaded" });
+      const response = await page.goto(route.path, { waitUntil: "networkidle" });
 
       expect(response, `No document response for ${route.path}`).not.toBeNull();
       expect(response?.status(), route.path).toBeLessThan(400);
@@ -62,7 +98,7 @@ test.describe("canonical route manifest", () => {
     const discovered = new Set<string>();
 
     for (const route of ["/", "/shop", "/story", "/help", "/cart", "/wishlist"]) {
-      const response = await page.goto(route, { waitUntil: "domcontentloaded" });
+      const response = await page.goto(route, { waitUntil: "networkidle" });
       expect(response?.status(), route).toBeLessThan(400);
       await waitForInteractivePage(page);
       await waitForStoreHydration(page);
@@ -92,11 +128,19 @@ test.describe("canonical route manifest", () => {
 });
 
 test.describe("admin route integrity", () => {
+  for (const route of adminUtilityRoutes) {
+    test(`admin utility: ${route.path}`, async ({ request }) => {
+      const response = await request.get(`http://127.0.0.1:3001${route.path}`);
+      expect(response.status()).toBe(200);
+      expect(response.headers()["content-type"]).toMatch(route.contentType);
+    });
+  }
+
   for (const route of adminRoutes) {
     test(`admin: ${route}`, async ({ page }) => {
       const browser = observeBrowserIssues(page);
       const response = await page.goto(`http://127.0.0.1:3001${route}`, {
-        waitUntil: "domcontentloaded",
+        waitUntil: "networkidle",
       });
       expect(response?.status(), route).toBeLessThan(400);
       await waitForInteractivePage(page);

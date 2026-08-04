@@ -5,6 +5,11 @@ export type RouteEntry = {
   kind: "home" | "catalogue" | "collection" | "product" | "commerce" | "editorial";
 };
 
+export type UtilityRouteEntry = {
+  path: string;
+  contentType: RegExp;
+};
+
 const fixedStorefrontRoutes: RouteEntry[] = [
   { path: "/", kind: "home" },
   { path: "/shop", kind: "catalogue" },
@@ -31,6 +36,14 @@ export const storefrontRoutes: RouteEntry[] = [
 
 export const adminRoutes = ["/", "/status"] as const;
 
+export const storefrontUtilityRoutes: UtilityRouteEntry[] = [
+  { path: "/favicon.ico", contentType: /^image\/svg\+xml/u },
+];
+
+export const adminUtilityRoutes: UtilityRouteEntry[] = [
+  { path: "/favicon.ico", contentType: /^image\/svg\+xml/u },
+];
+
 export const criticalStorefrontRoutes = [
   "/",
   "/shop?sort=newest",
@@ -50,4 +63,6 @@ export const expectedRouteCounts = {
   products: 48,
   collections: 11,
   admin: 2,
+  storefrontUtilities: 1,
+  adminUtilities: 1,
 } as const;

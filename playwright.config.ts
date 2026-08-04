@@ -3,9 +3,10 @@ import { defineConfig, devices } from "@playwright/test";
 const storefrontUrl = process.env.PLAYWRIGHT_STOREFRONT_URL ?? "http://127.0.0.1:3000";
 const adminUrl = process.env.PLAYWRIGHT_ADMIN_URL ?? "http://127.0.0.1:3001";
 const apiUrl = process.env.PLAYWRIGHT_API_URL ?? "http://127.0.0.1:4000";
+const servicesAreVerifierManaged = process.env.DAY10_BROWSER_SERVICES_MANAGED === "1";
 
 const localApiEnvironment = {
-  NODE_ENV: "development",
+  NODE_ENV: "test",
   HOST: "127.0.0.1",
   PORT: "4000",
   STORE_DRIVER: "memory",
@@ -45,16 +46,22 @@ export default defineConfig({
     contextOptions: { reducedMotion: "no-preference" },
     actionTimeout: 10_000,
     navigationTimeout: 30_000,
+    // Playwright disables Chromium BFCache by default for determinism. The
+    // closure matrix explicitly verifies real page freezing/restoration, so
+    // run browsers with their native back/forward cache behavior enabled.
+    launchOptions: { ignoreDefaultArgs: ["--disable-back-forward-cache"] },
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
     video: "retain-on-failure",
   },
-  webServer: [
+  webServer: servicesAreVerifierManaged ? undefined : [
     {
-      command: "npm run dev:storefront",
+      // Exercise the release build. This avoids dev/HMR-only resource races and
+      // verifies the exact static asset server used by the production probe.
+      command: "npm run test:serve:storefront",
       url: storefrontUrl,
-      reuseExistingServer: true,
-      timeout: 120_000,
+      reuseExistingServer: false,
+      timeout: 180_000,
       stdout: "pipe",
       stderr: "pipe",
     },
@@ -63,7 +70,7 @@ export default defineConfig({
       // This deliberately excludes dev-only HMR traffic from the console-error gate.
       command: "npm run test:serve --workspace @lumeine/admin",
       url: adminUrl,
-      reuseExistingServer: true,
+      reuseExistingServer: false,
       timeout: 180_000,
       stdout: "pipe",
       stderr: "pipe",
@@ -72,10 +79,11 @@ export default defineConfig({
       },
     },
     {
-      command: "npm run dev --workspace @lumeine/api",
+      // Start the compiled API so browser coverage never depends on tsx/watch mode.
+      command: "npm run test:serve:api",
       url: `${apiUrl}/v1/health`,
-      reuseExistingServer: true,
-      timeout: 120_000,
+      reuseExistingServer: false,
+      timeout: 180_000,
       stdout: "pipe",
       stderr: "pipe",
       env: localApiEnvironment,

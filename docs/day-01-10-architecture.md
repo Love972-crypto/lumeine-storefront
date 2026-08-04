@@ -104,7 +104,7 @@ names for local and hosted configuration.
 
 MySQL tooling additionally reads `DATABASE_URL`, `DATABASE_SSL`, and
 `DATABASE_POOL_SIZE`. Catalogue seeding optionally reads
-`LUMEINE_CATALOG_FIXTURE` and `SEED_INITIAL_STOCK`.
+an explicit `loadCatalogFixture(path)` input and `SEED_INITIAL_STOCK`.
 
 ## Current provider modes
 

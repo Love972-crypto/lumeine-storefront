@@ -12,6 +12,7 @@
   },
   "packageManager": "npm@10.9.8",
   "scripts": {
+    "postinstall": "node scripts/patch-vinext-static-stream.mjs",
     "dev": "cross-env WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext dev --hostname 0.0.0.0",
     "dev:storefront": "npm run dev",
     "dev:admin": "npm run dev --workspace @lumeine/admin",
@@ -24,6 +25,8 @@
     "build:api": "npm run build:contracts && npm run build:database && npm run build --workspace @lumeine/api",
     "build:all": "npm run build:contracts && npm run build:database && npm run build && npm run build:admin && npm run build --workspace @lumeine/api",
     "start": "cross-env WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext start",
+    "test:serve:storefront": "cross-env NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3000 npm run build && npm run start -- -p 3000 -H 127.0.0.1",
+    "test:serve:api": "npm run build:api && npm run start --workspace @lumeine/api",
     "demo:offline": "node scripts/build-offline-boss-demo.mjs",
     "demo:offline:check": "node scripts/validate-offline-demo.mjs",
     "images:optimize": "node scripts/optimize-images.mjs",
@@ -31,7 +34,7 @@
     "test:storefront": "npm run build && node --test tests/rendered-html.test.mjs",
     "test:e2e": "playwright test",
     "test:e2e:smoke": "playwright test --project=chromium-1366x768",
-    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next --max-warnings=0",
+    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next --ignore-pattern docs/evidence/day10 --max-warnings=0",
     "typecheck": "npm run typecheck:storefront && npm run typecheck:e2e && npm run typecheck --workspace @lumeine/contracts && npm run typecheck --workspace @lumeine/database && npm run typecheck --workspace @lumeine/api && npm run typecheck --workspace @lumeine/admin",
     "typecheck:storefront": "tsc --noEmit -p tsconfig.json",
     "typecheck:e2e": "tsc --noEmit -p tsconfig.e2e.json",
@@ -52,16 +55,20 @@
     "evidence:capture": "node scripts/day10-capture-evidence.mjs",
     "evidence:performance": "node scripts/day10-performance.mjs",
     "verify:environment": "node scripts/verify-environment-contract.mjs",
-    "verify:day10": "node scripts/verify-day10.mjs"
+    "verify:vinext-runtime": "node scripts/patch-vinext-static-stream.mjs --check",
+    "verify:day10": "node scripts/verify-day10.mjs",
+    "verify:day10:clean-room": "node scripts/run-day10-clean-room.mjs"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
+    "cross-env": "^7.0.3",
     "drizzle-orm": "0.45.2",
     "gsap": "^3.15.0",
     "lucide-react": "^0.468.0",
     "next": "^16.2.12",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "vinext": "0.2.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.12.1",
@@ -74,7 +81,6 @@
     "@vitejs/plugin-react": "6.0.2",
     "@vitejs/plugin-rsc": "0.5.26",
     "concurrently": "^9.2.1",
-    "cross-env": "^7.0.3",
     "drizzle-kit": "0.31.10",
     "eslint": "9.39.4",
     "eslint-config-next": "16.2.6",
@@ -85,7 +91,6 @@
     "smtp-server": "3.19.2",
     "tailwindcss": "4.2.1",
     "typescript": "5.9.3",
-    "vinext": "0.2.1",
     "vite": "8.0.16",
     "wrangler": "4.118.0"
   },

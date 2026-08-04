@@ -21,15 +21,45 @@ node scripts/verify-environment-contract.mjs --contract-only
 
 - `SERVICE_VERSION` identifies the application release.
 - `RELEASE_COMMIT` is the exact source commit used for the process.
+- `LUMEINE_BUILD_ID` is the SHA-256 candidate-source fingerprint. It distinguishes
+  dirty/local candidates that share the same base commit and binds browser evidence
+  to the exact bytes that were built.
 - `DATABASE_MIGRATION_VERSION` is the migration version the release expects.
 - `LOG_LEVEL` controls structured API logs; production secrets and auth headers
   must remain in the logger redaction list.
 - `GRACEFUL_SHUTDOWN_TIMEOUT_MS` bounds shutdown while Fastify drains traffic
   and the MySQL pool closes.
 
+### Closure-only process control
+
+`LUMEINE_CLOSURE_SHUTDOWN_SECRET` is not an application credential or a public
+API setting. It remains empty for normal development and deployment. The Day-10
+verifier generates a fresh 32–256 character printable non-space ASCII secret for
+one run and injects it only into verifier-owned compiled API and worker processes
+bound to loopback.
+It authenticates `POST /__lumeine/closure/shutdown` through the
+`x-lumeine-closure-secret` header so Windows verification can prove an orderly
+exit, provider/database-pool closure, and port release without force-killing a
+process.
+
+The closure secret is separate from `INTERNAL_JOB_SECRET`, must never be logged
+or copied into evidence, and must never be configured in production. When it is
+unset the closure route is absent; production startup rejects a configured
+value. Emergency tree termination is cleanup only and fails the graceful-
+shutdown proof rather than being reported as a pass.
+
 The readiness payload reports these release fields together with database
 reachability. A configured migration version is not proof that migrations ran;
 the clean MySQL verification gate records that proof separately.
+
+`NEXT_PUBLIC_SITE_URL` is the storefront's exact public origin. It keeps social
+metadata deterministic without reading request headers, which lets browsers use
+their native back/forward cache. Keep it on `http://localhost:3000` locally and
+set the final HTTPS domain during the later controlled cutover.
+
+`NEXT_PUBLIC_API_URL` is the admin browser's absolute `/v1` API base. Next.js embeds
+it during `next build`, so verification pins it at build time; changing only the
+runtime process environment cannot redirect an already-built admin bundle.
 
 ## Cookies and subdomains
 

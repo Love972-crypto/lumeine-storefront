@@ -77,6 +77,12 @@ import {
 import { CommerceService, type FinancialAuditContext } from "./service.js";
 import { AdminAuthService, permissionsFor } from "./auth.js";
 import { hashRequest, hmacSha256, randomToken, safeEqualHex, sha256 } from "./security.js";
+import {
+  CLOSURE_SHUTDOWN_HEADER,
+  CLOSURE_SHUTDOWN_PATH,
+  closureSecretMatches,
+  isLoopbackAddress,
+} from "./closure-control.js";
 
 export type BuildAppOptions = {
   config?: Partial<AppConfig>;
@@ -86,6 +92,7 @@ export type BuildAppOptions = {
   notificationProvider?: NotificationProvider;
   now?: () => Date;
   logger?: boolean;
+  requestShutdown?: () => void;
 };
 
 const toInteger = (value: unknown, fallback: number): number => {
@@ -709,6 +716,34 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
     };
   };
 
+  const closureShutdownSecret = config.closureShutdownSecret;
+  const requestShutdown = options.requestShutdown;
+  if (closureShutdownSecret && requestShutdown) {
+    app.post(CLOSURE_SHUTDOWN_PATH, async (request, reply) => {
+      if (!isLoopbackAddress(request.ip)) {
+        throw new DomainError(
+          403,
+          "CLOSURE_CONTROL_LOOPBACK_ONLY",
+          "Closure shutdown control is available only from loopback",
+        );
+      }
+      if (
+        !closureSecretMatches(
+          request.headers[CLOSURE_SHUTDOWN_HEADER],
+          closureShutdownSecret,
+        )
+      ) {
+        throw new DomainError(
+          401,
+          "CLOSURE_CONTROL_UNAUTHENTICATED",
+          "Closure shutdown secret is invalid",
+        );
+      }
+      setImmediate(requestShutdown);
+      return reply.code(202).send(success(request, { status: "stopping" }));
+    });
+  }
+
   app.get("/health", async (request) =>
     success(request, { status: "ok", service: "lumeine-api", storeDriver: repository.driver }),
   );
@@ -719,6 +754,7 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
       service: "lumeine-api",
       serviceVersion: config.serviceVersion,
       releaseCommit: config.releaseCommit,
+      buildId: config.buildId,
       database: {
         driver: repository.driver,
         reachable: true,
@@ -737,6 +773,7 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
       service: "lumeine-api",
       serviceVersion: config.serviceVersion,
       releaseCommit: config.releaseCommit,
+      buildId: config.buildId,
       database: {
         driver: repository.driver,
         reachable: true,

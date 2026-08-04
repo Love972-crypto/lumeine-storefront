@@ -1,9 +1,16 @@
 "use client";
 
-import Link from "next/link";
+import NextLink from "next/link";
 import { usePathname } from "next/navigation";
 import { Heart, Menu, Search, ShoppingBag, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useStore } from "@/lib/store";
 import { ShopMegaMenu } from "./shop-mega-menu";
 
@@ -15,6 +22,13 @@ const primaryLinks = [
   { href: "/collections/denim", label: "Denim" },
   { href: "/story", label: "Maison" },
 ];
+
+function Link(props: ComponentProps<typeof NextLink>) {
+  // Header links remain permanently in view. Automatic production prefetches
+  // can otherwise begin just as a device goes offline and surface a false
+  // network error after the app has already handled the attempted navigation.
+  return <NextLink prefetch={false} {...props} />;
+}
 
 function isCurrentPath(pathname: string, href: string) {
   const target = href.split("?")[0];

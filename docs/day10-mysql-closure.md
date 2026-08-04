@@ -31,6 +31,12 @@ The latest redacted machine evidence is written to
 it. The SQL dump remains outside the repository under the local Day 10 runtime
 directory.
 
+`latest.json` is a mutable convenience copy, not frozen-candidate closure
+evidence. Accept a MySQL result only when its timestamped artifact, checksum,
+candidate commit/build ID, and parent full-run report are entered in the
+release ledger. Existing MySQL artifacts without that identity remain
+historical targeted evidence.
+
 For a Docker-backed local MySQL instance, provide its root password only through
 the environment:
 

@@ -26,8 +26,9 @@ npm run test:database
 
 The default seed reads the existing `lib/catalog.ts` export and deterministically maps all
 48 products into products, colour/size variants, media, tags, collections, opening stock,
-roles, permissions, and safety-first store settings. A JSON fixture can be selected with
-`LUMEINE_CATALOG_FIXTURE`.
+roles, permissions, and safety-first store settings. Tests and tooling may pass an explicit
+JSON or TypeScript fixture path to `loadCatalogFixture`; runtime environment drift cannot
+silently replace the canonical seed.
 
 Production credentials must be supplied through the hosting secret store and must never be
 committed to source control.

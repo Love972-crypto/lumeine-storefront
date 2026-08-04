@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createConnection } from "node:net";
 import { createWriteStream } from "node:fs";
@@ -6,7 +6,10 @@ import {
   copyFile,
   mkdir,
   readFile,
+  readdir,
+  rename,
   stat,
+  unlink,
   writeFile,
 } from "node:fs/promises";
 import os from "node:os";
@@ -15,25 +18,69 @@ import process from "node:process";
 
 const root = path.resolve(import.meta.dirname, "..");
 const requestedMode = process.env.DAY10_VERIFY_MODE;
-const mode = requestedMode === undefined || requestedMode === "" ? "full" : requestedMode;
-if (!new Set(["full", "quick"]).has(mode)) {
-  throw new Error(
-    `DAY10_VERIFY_MODE must be "full" or the explicitly requested "quick"; received ${JSON.stringify(mode)}`,
+const requestedModeIsValid =
+  requestedMode === undefined || requestedMode === "" || new Set(["full", "quick"]).has(requestedMode);
+// Invalid invocation values are recorded as a fail-closed full attempt. The
+// actual validation error is raised only after the attempt report exists.
+const mode = requestedModeIsValid
+  ? requestedMode === undefined || requestedMode === ""
+    ? "full"
+    : requestedMode
+  : "full";
+const invocationValidationErrors = [];
+if (!requestedModeIsValid) {
+  invocationValidationErrors.push(
+    `DAY10_VERIFY_MODE must be "full" or the explicitly requested "quick"; received ${JSON.stringify(requestedMode)}`,
   );
 }
 
 const isFull = mode === "full";
+const cleanRoomValue = process.env.DAY10_CLEAN_ROOM;
+if (cleanRoomValue !== undefined && !new Set(["0", "1"]).has(cleanRoomValue)) {
+  invocationValidationErrors.push(
+    `DAY10_CLEAN_ROOM must be "0" or "1"; received ${JSON.stringify(cleanRoomValue)}`,
+  );
+}
+const cleanRoomRequested = cleanRoomValue === "1";
+if (cleanRoomRequested && !isFull) {
+  invocationValidationErrors.push(
+    "DAY10_CLEAN_ROOM=1 is valid only for the complete full verification mode",
+  );
+}
+if (process.env.DAY10_PREDECESSOR_REPORT !== undefined) {
+  invocationValidationErrors.push(
+    "DAY10_PREDECESSOR_REPORT is no longer accepted; the verifier selects the latest chronological full report so intervening failures cannot be bypassed",
+  );
+}
 const startedAt = new Date();
 const timestamp = startedAt.toISOString().replaceAll(":", "-").replaceAll(".", "-");
 const npmCli = process.env.npm_execpath;
 if (!npmCli) {
-  throw new Error("npm_execpath is unavailable. Run the canonical gate with `npm run verify:day10`.");
+  invocationValidationErrors.push(
+    "npm_execpath is unavailable. Run the canonical gate with `npm run verify:day10`.",
+  );
 }
 
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const normaliseLog = (value) => value.replaceAll("\r\n", "\n");
 const safeId = (value) => value.replaceAll(/[^a-z0-9-]+/giu, "-").replaceAll(/^-|-$/gu, "");
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+const childHasExited = (child) =>
+  !child || child.exitCode !== null || child.signalCode !== null;
+const withTimeout = (promise, milliseconds, message) =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), milliseconds);
+    Promise.resolve(promise).then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 
 const captured = [];
 const services = [];
@@ -42,19 +89,129 @@ let runRoot;
 let logsRoot;
 let reportPath;
 let latestPath;
+let terminalCommitPath;
 let interruptedSignal = null;
 let infrastructure = null;
 let mysqlAdminUrlForGate = null;
+let mysqlVersionForGate = null;
+let mysqlVersionCommentForGate = null;
+let browserReleaseCommit = null;
+let browserBuildId = null;
+let successfulResult = null;
+let automatedTwoRunQualified = false;
+let receivedSignalCount = 0;
+let terminalPublicationComplete = false;
+const runtimeSpoofReleaseCommit = "runtime-spoof-release-must-not-win";
+const runtimeSpoofBuildId = "runtime-spoof-build-must-not-win";
+const closureShutdownSecret = randomBytes(32).toString("base64url");
+
+const expectedTapTotals = Object.freeze({
+  contracts: 13,
+  database: 6,
+  api: 63,
+  storefront: 9,
+  "mail-capture-harness": 5,
+  mysql: 9,
+  mailpit: 1,
+  "compiled-processes": 2,
+});
+
+const expectedPlaywrightProjects = Object.freeze([
+  "chromium-1366x768",
+  "chrome-1440x900",
+  "edge-1440x900",
+  "firefox-1440x900",
+  "webkit-1440x900",
+  "chromium-1920x1080",
+  "chromium-320x568-touch",
+  "webkit-390x844-touch",
+  "chromium-412x915-touch",
+  "chromium-768x1024-tablet",
+  "webkit-820x1180-tablet",
+  "chromium-844x390-landscape",
+  "webkit-390x844-reduced-motion",
+]);
+const expectedPlaywrightTestsPerProject = 113;
+// SHA-256 of the sorted `<file>\u001f<title>\u001f<Playwright spec id>` tuples.
+// Update only when the declared closure matrix intentionally changes.
+const expectedPlaywrightTestManifestSha256 =
+  "7f752c4446a65d22c73a8f23f6f6446086d2876a5416760e79a82b2e69cae483";
+const expectedPlaywrightSkips = new Set([
+  ...[
+    "chromium-1366x768",
+    "chrome-1440x900",
+    "edge-1440x900",
+    "firefox-1440x900",
+    "webkit-1440x900",
+    "chromium-1920x1080",
+  ].map((project) => `${project}\u001fmobile navigation traps focus and returns it to the opener`),
+  ...[
+    "chromium-320x568-touch",
+    "webkit-390x844-touch",
+    "chromium-412x915-touch",
+    "chromium-768x1024-tablet",
+    "webkit-820x1180-tablet",
+    "chromium-844x390-landscape",
+    "webkit-390x844-reduced-motion",
+  ].map((project) => `${project}\u001f200% equivalent reflow has no horizontal page overflow`),
+]);
+
+const expectedVisualCaptures = Object.freeze([
+  ["storefront-desktop", "http://127.0.0.1:3000/", 1440, 900],
+  ["thread-03-desktop", "http://127.0.0.1:3000/", 1440, 900],
+  ["thread-05-desktop", "http://127.0.0.1:3000/", 1440, 900],
+  ["fashion-stage-06-desktop", "http://127.0.0.1:3000/", 1440, 900],
+  ["storefront-mobile", "http://127.0.0.1:3000/", 390, 844],
+  ["thread-05-mobile", "http://127.0.0.1:3000/", 390, 844],
+  ["fashion-stage-06-mobile", "http://127.0.0.1:3000/", 390, 844],
+  ["storefront-tablet", "http://127.0.0.1:3000/", 820, 1180],
+  ["storefront-short-landscape", "http://127.0.0.1:3000/", 844, 390],
+  ["shop-desktop", "http://127.0.0.1:3000/shop?sort=newest", 1440, 900],
+  ["shop-mobile", "http://127.0.0.1:3000/shop?sort=newest", 390, 844],
+  ["wishlist-mobile", "http://127.0.0.1:3000/wishlist", 390, 844],
+  ["bag-mobile", "http://127.0.0.1:3000/cart", 390, 844],
+  ["checkout-desktop", "http://127.0.0.1:3000/checkout", 1366, 768],
+  ["admin-overview", "http://127.0.0.1:3001/", 1120, 800],
+  ["admin-status", "http://127.0.0.1:3001/status", 1120, 800],
+].map(([id, url, width, height]) => ({
+  id,
+  url,
+  viewport: { width, height },
+  file: `docs/evidence/day10/screenshots/${id}.jpg`,
+})));
+
+const expectedPerformanceContract = Object.freeze({
+  target: "http://127.0.0.1:3100/",
+  profile: "390x844, touch, 4x CPU, emulated slow 4G",
+  thresholds: Object.freeze({ lcp: 2_500, cls: 0.1, inp: 200 }),
+  runs: 3,
+});
 
 const commandText = (args) => `npm ${args.join(" ")}`;
+const highConfidenceSecretPatterns = [
+  { name: "private-key", expression: /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/u },
+  { name: "aws-access-key", expression: /AKIA[0-9A-Z]{16}/u },
+  { name: "github-token", expression: /gh[psuro]_[A-Za-z0-9_]{36,}/u },
+  { name: "stripe-live-secret", expression: /sk_live_[A-Za-z0-9]{16,}/u },
+  { name: "razorpay-live-key", expression: /rzp_live_[A-Za-z0-9]{8,}/u },
+];
+
+const childEnvironment = (overrides = {}) => {
+  const environment = { ...process.env, ...overrides };
+  // Playwright enables FORCE_COLOR for workers. Removing the inherited
+  // NO_COLOR flag avoids Node's contradictory-colour warning in closure logs.
+  delete environment.NO_COLOR;
+  return environment;
+};
 
 async function runProcess(executable, args, options = {}) {
   const output = [];
   const errors = [];
   const child = spawn(executable, args, {
     cwd: options.cwd ?? root,
-    env: { ...process.env, ...(options.env ?? {}) },
+    env: childEnvironment(options.env),
     windowsHide: true,
+    detached: process.platform !== "win32",
     stdio: ["ignore", "pipe", "pipe"],
   });
   activeCommandChildren.add(child);
@@ -74,7 +231,9 @@ async function runProcess(executable, args, options = {}) {
   try {
     result = await new Promise((resolve, reject) => {
       child.once("error", reject);
-      child.once("exit", (code, signal) => resolve({ code, signal }));
+      // `close` fires only after stdout/stderr have closed; parsers and gate-log
+      // finalization must never race buffered terminal output.
+      child.once("close", (code, signal) => resolve({ code, signal }));
     });
   } finally {
     activeCommandChildren.delete(child);
@@ -132,32 +291,171 @@ function tapCounts(output, gateId) {
     const values = [...output.matchAll(new RegExp(`^# ${label}\\s+(\\d+)\\s*$`, "gmu"))];
     return values.length > 0 ? Number(values.at(-1)[1]) : 0;
   };
-  return {
+  const counts = {
     total: Number(matches.at(-1)[1]),
     passed: take("pass"),
     failed: take("fail"),
     skipped: take("skipped"),
     todo: take("todo"),
   };
+  if (
+    counts.failed !== 0 ||
+    counts.skipped !== 0 ||
+    counts.todo !== 0 ||
+    counts.passed !== counts.total
+  ) {
+    throw new Error(`${gateId} emitted a non-closure TAP summary: ${JSON.stringify(counts)}`);
+  }
+  const expectedTotal = expectedTapTotals[gateId];
+  if (!Number.isInteger(expectedTotal)) {
+    throw new Error(`${gateId} has no frozen expected TAP cardinality`);
+  }
+  if (counts.total !== expectedTotal) {
+    throw new Error(
+      `${gateId} TAP cardinality drifted: expected ${expectedTotal}, received ${counts.total}`,
+    );
+  }
+  return counts;
 }
 
 function playwrightCounts(report) {
-  const counts = { total: 0, passed: 0, failed: 0, skipped: 0, flaky: 0 };
+  const counts = {
+    total: 0,
+    passed: 0,
+    failed: 0,
+    skipped: 0,
+    flaky: 0,
+    skippedTests: [],
+    byProject: {},
+    testManifestByProject: {},
+  };
   const visit = (suite) => {
     for (const spec of suite.specs ?? []) {
       for (const test of spec.tests ?? []) {
+        const project = test.projectName;
+        if (typeof project !== "string" || project.length === 0) {
+          throw new Error(`Playwright result has no project name for ${JSON.stringify(spec.title)}`);
+        }
+        const projectCounts = counts.byProject[project] ?? {
+          total: 0,
+          passed: 0,
+          failed: 0,
+          skipped: 0,
+          flaky: 0,
+        };
+        counts.byProject[project] = projectCounts;
+        if (
+          typeof spec.file !== "string" ||
+          typeof spec.title !== "string" ||
+          typeof spec.id !== "string" ||
+          spec.id.length === 0
+        ) {
+          throw new Error(`Playwright result has an incomplete test identity: ${JSON.stringify(spec)}`);
+        }
+        const manifest = counts.testManifestByProject[project] ?? [];
+        counts.testManifestByProject[project] = manifest;
+        manifest.push(`${spec.file}\u001f${spec.title}\u001f${spec.id}`);
         counts.total += 1;
+        projectCounts.total += 1;
         const status = test.status ?? test.outcome;
-        if (status === "expected" || status === "passed") counts.passed += 1;
-        else if (status === "skipped") counts.skipped += 1;
-        else if (status === "flaky") counts.flaky += 1;
-        else counts.failed += 1;
+        const expectedStatus = test.expectedStatus ?? null;
+        if (
+          (status === "expected" || status === "passed") &&
+          expectedStatus === "passed"
+        ) {
+          counts.passed += 1;
+          projectCounts.passed += 1;
+        } else if (status === "skipped" && expectedStatus === "skipped") {
+          const annotationTypes = (test.annotations ?? []).map((annotation) => annotation.type);
+          if (
+            !annotationTypes.includes("skip") ||
+            annotationTypes.includes("fixme") ||
+            annotationTypes.includes("fail")
+          ) {
+            throw new Error(
+              `Playwright has a non-approved skip annotation for ${project}/${spec.title}: ` +
+              JSON.stringify(annotationTypes),
+            );
+          }
+          counts.skipped += 1;
+          projectCounts.skipped += 1;
+          counts.skippedTests.push({ project, title: spec.title, annotationTypes });
+        } else if (status === "flaky") {
+          counts.flaky += 1;
+          projectCounts.flaky += 1;
+        } else {
+          counts.failed += 1;
+          projectCounts.failed += 1;
+        }
       }
     }
     for (const child of suite.suites ?? []) visit(child);
   };
   for (const suite of report.suites ?? []) visit(suite);
   return counts;
+}
+
+function assertPlaywrightCoverage(counts) {
+  const requiredProjects = isFull
+    ? expectedPlaywrightProjects
+    : ["chromium-1366x768"];
+  const actualProjects = Object.keys(counts.byProject).sort();
+  const expectedProjects = [...requiredProjects].sort();
+  if (JSON.stringify(actualProjects) !== JSON.stringify(expectedProjects)) {
+    throw new Error(
+      `Playwright project coverage drifted: expected ${JSON.stringify(expectedProjects)}, ` +
+      `received ${JSON.stringify(actualProjects)}`,
+    );
+  }
+  for (const project of requiredProjects) {
+    const projectCounts = counts.byProject[project];
+    if (projectCounts.total !== expectedPlaywrightTestsPerProject) {
+      throw new Error(
+        `${project} Playwright cardinality drifted: expected ` +
+        `${expectedPlaywrightTestsPerProject}, received ${projectCounts.total}`,
+      );
+    }
+    const tuples = counts.testManifestByProject[project] ?? [];
+    if (new Set(tuples).size !== tuples.length) {
+      throw new Error(`${project} Playwright test manifest contains duplicate identities`);
+    }
+    const manifestSha256 = sha256([...tuples].sort().join("\n"));
+    if (manifestSha256 !== expectedPlaywrightTestManifestSha256) {
+      throw new Error(
+        `${project} Playwright test manifest drifted: expected ` +
+        `${expectedPlaywrightTestManifestSha256}, received ${manifestSha256}`,
+      );
+    }
+    projectCounts.testManifestSha256 = manifestSha256;
+  }
+
+  const actualSkips = new Set(
+    counts.skippedTests.map(({ project, title }) => `${project}\u001f${title}`),
+  );
+  const requiredSkips = new Set(
+    [...expectedPlaywrightSkips].filter((entry) =>
+      requiredProjects.some((project) => entry.startsWith(`${project}\u001f`)),
+    ),
+  );
+  const unexpected = [...actualSkips].filter((entry) => !requiredSkips.has(entry));
+  const missing = [...requiredSkips].filter((entry) => !actualSkips.has(entry));
+  if (unexpected.length > 0 || missing.length > 0 || actualSkips.size !== counts.skipped) {
+    const details = {
+      unexpected,
+      missing,
+      reported: counts.skipped,
+      unique: actualSkips.size,
+    };
+    throw new Error(
+      `Playwright skip matrix drifted: ${JSON.stringify(details)}`,
+    );
+  }
+  return {
+    requiredProjects,
+    testsPerProject: expectedPlaywrightTestsPerProject,
+    expectedTotal: requiredProjects.length * expectedPlaywrightTestsPerProject,
+    expectedSkips: requiredSkips.size,
+  };
 }
 
 async function runGate(definition) {
@@ -183,7 +481,7 @@ async function runGate(definition) {
     if (result.code !== 0) {
       throw new Error(`${gate.command} failed (${result.signal ?? `exit ${result.code}`})`);
     }
-    if (definition.after) gate.summary = await definition.after(result);
+    if (definition.after) gate.summary = await definition.after(result, gate);
     gate.status = "passed";
     gate.exitCode = 0;
     return gate;
@@ -277,7 +575,8 @@ async function mailCaptureInfo({ restartDurabilityProven = false } = {}) {
         : nativeMailpit
           ? "mailpit-v1.30.6"
           : "unknown-compatible-provider",
-      engine: fallback ? body.Name : nativeMailpit ? "Mailpit" : "unreported-local-provider",
+      engine: fallback ? "node-fallback" : nativeMailpit ? "mailpit-v1.30.6" : "unknown",
+      implementation: fallback ? body.Name : nativeMailpit ? "Mailpit" : "unreported-local-provider",
       version,
       runtime,
       compatibility: fallback ? compatibility : nativeMailpit ? "Mailpit API v1 (validated)" : null,
@@ -467,9 +766,32 @@ async function resolveLocalMysqlAdminUrl() {
         database: "mysql",
         connectTimeout: 1_500,
       });
-      await connection.query("SELECT 1 AS ready");
+      const [rows] = await connection.query(
+        "SELECT VERSION() AS version, @@version_comment AS versionComment",
+      );
+      const first = Array.isArray(rows) ? rows[0] : null;
+      const version = typeof first?.version === "string" ? first.version.trim() : "";
+      const versionComment = typeof first?.versionComment === "string"
+        ? first.versionComment.trim()
+        : "";
+      const vendorIdentity = `${version} ${versionComment}`;
+      if (
+        !/^8\.4\.\d+(?:[-+].*)?$/u.test(version) ||
+        !/mysql/iu.test(versionComment) ||
+        /mariadb|percona/iu.test(vendorIdentity)
+      ) {
+        throw new Error(
+          `INCOMPATIBLE_MYSQL: expected Oracle MySQL 8.4.x, received ` +
+          `${JSON.stringify({ version, versionComment })}`,
+        );
+      }
+      mysqlVersionForGate = version;
+      mysqlVersionCommentForGate = versionComment;
       return candidate;
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("INCOMPATIBLE_MYSQL:")) {
+        throw error;
+      }
       // The next guarded local credential profile may be the selected runtime.
     } finally {
       await connection?.end().catch(() => undefined);
@@ -506,6 +828,7 @@ async function ensureInfrastructure(log) {
   const deadline = Date.now() + 45_000;
   let after;
   do {
+    if (interruptedSignal) throw new Error(`Verification interrupted by ${interruptedSignal}`);
     mysqlAdminUrlForGate = await resolveLocalMysqlAdminUrl();
     after = {
       mysql: Boolean(mysqlAdminUrlForGate) && await tcpReachable(3307),
@@ -537,73 +860,109 @@ async function ensureInfrastructure(log) {
     mailCapturePersistence,
     lifecycle: "persistent local dependency; verifier never stops a service it did not exclusively own",
     mysqlAdminAuthentication: mysqlAdminUrlForGate ? "verified-and-redacted" : "unavailable",
+    mysqlServer: {
+      version: mysqlVersionForGate,
+      versionComment: mysqlVersionCommentForGate,
+      required: "Oracle MySQL 8.4.x",
+    },
   };
   return { code: 0, stdout: JSON.stringify(infrastructure), stderr: "" };
 }
+
+const browserBackendEnvironment = Object.freeze({
+  NODE_ENV: "test",
+  HOST: "127.0.0.1",
+  PORT: "4000",
+  WORKER_HEALTH_PORT: "4001",
+  STORE_DRIVER: "memory",
+  CORS_ORIGINS: "http://127.0.0.1:3000,http://127.0.0.1:3001",
+  MEDIA_ORIGIN: "http://127.0.0.1:3000",
+  COOKIE_SECRET: "day10-browser-cookie-secret-32-characters",
+  ADMIN_DATA_ENCRYPTION_KEY: "day10-browser-encryption-key-32-characters",
+  INTERNAL_JOB_SECRET: "day10-browser-internal-secret-32-characters",
+  ADMIN_BOOTSTRAP_PASSWORD: "Day10Browser!123",
+  PAYMENT_DRIVER: "mock",
+  SHIPPING_DRIVER: "mock",
+  EMAIL_DRIVER: "memory",
+  SHIPMENT_CREATION_ENABLED: "false",
+  LOG_LEVEL: "info",
+  LUMEINE_CLOSURE_SHUTDOWN_SECRET: closureShutdownSecret,
+});
 
 const browserServiceDefinitions = [
   {
     id: "storefront",
     url: "http://127.0.0.1:3000/",
     port: 3000,
-    args: ["run", "dev:storefront"],
+    args: ["run", "start", "--", "-p", "3000", "-H", "127.0.0.1"],
   },
   {
     id: "admin",
     url: "http://127.0.0.1:3001/",
     port: 3001,
-    args: ["run", "dev", "--workspace", "@lumeine/admin"],
+    args: ["run", "start", "--workspace", "@lumeine/admin", "--", "-H", "127.0.0.1"],
     env: { NEXT_PUBLIC_API_URL: "http://127.0.0.1:4000/v1" },
   },
   {
     id: "api",
     url: "http://127.0.0.1:4000/v1/health",
     port: 4000,
-    args: ["run", "dev", "--workspace", "@lumeine/api"],
-    env: {
-      NODE_ENV: "development",
-      HOST: "127.0.0.1",
-      PORT: "4000",
-      STORE_DRIVER: "memory",
-      CORS_ORIGINS: "http://127.0.0.1:3000,http://127.0.0.1:3001",
-      MEDIA_ORIGIN: "http://127.0.0.1:3000",
-      COOKIE_SECRET: "day10-browser-cookie-secret-32-characters",
-      ADMIN_DATA_ENCRYPTION_KEY: "day10-browser-encryption-key-32-characters",
-      INTERNAL_JOB_SECRET: "day10-browser-internal-secret-32-characters",
-      ADMIN_BOOTSTRAP_PASSWORD: "Day10Browser!123",
-      PAYMENT_DRIVER: "mock",
-      SHIPPING_DRIVER: "mock",
-      EMAIL_DRIVER: "memory",
-      SHIPMENT_CREATION_ENABLED: "false",
-      LOG_LEVEL: "error",
-    },
+    args: ["run", "start", "--workspace", "@lumeine/api"],
+    env: browserBackendEnvironment,
+    identityUrl: "http://127.0.0.1:4000/v1/ready",
+    identityKind: "json",
+    shutdownUrl: "http://127.0.0.1:4000/__lumeine/closure/shutdown",
+    gracefulShutdownRequired: true,
+    requiredCompletionEvent: "api.shutdown.completed",
+  },
+  {
+    id: "worker",
+    url: "http://127.0.0.1:4001/ready",
+    port: 4001,
+    args: ["run", "worker", "--workspace", "@lumeine/api"],
+    env: browserBackendEnvironment,
+    identityUrl: "http://127.0.0.1:4001/ready",
+    identityKind: "json",
+    shutdownUrl: "http://127.0.0.1:4001/__lumeine/closure/shutdown",
+    gracefulShutdownRequired: true,
+    requiredCompletionEvent: "worker.shutdown.completed",
   },
 ];
 
 async function startBrowserServices(log) {
   for (const definition of browserServiceDefinitions) {
-    if (await httpReachable(definition.url)) {
-      services.push({
-        id: definition.id,
-        url: definition.url,
-        port: definition.port,
-        ownership: "external-reused",
-        status: "running-external",
-        process: null,
-      });
-      continue;
+    if (await tcpReachable(definition.port)) {
+      throw new Error(
+        `${definition.id} browser-test port ${definition.port} is already occupied; ` +
+        "refusing to test an unowned or stale service",
+      );
     }
+  }
+  for (const definition of browserServiceDefinitions) {
     const serviceLogPath = path.join(logsRoot, `service-${definition.id}.log`);
     const serviceLog = createWriteStream(serviceLogPath, { encoding: "utf8" });
+    let serviceLogError = null;
+    serviceLog.on("error", (error) => {
+      serviceLogError = error;
+    });
     const child = spawn(process.execPath, [npmCli, ...definition.args], {
       cwd: root,
-      env: { ...process.env, ...(definition.env ?? {}) },
+      env: childEnvironment({
+        ...(definition.env ?? {}),
+        RELEASE_COMMIT: runtimeSpoofReleaseCommit,
+        LUMEINE_BUILD_ID: runtimeSpoofBuildId,
+        LUMEINE_EMBEDDED_RELEASE_COMMIT: runtimeSpoofReleaseCommit,
+        LUMEINE_EMBEDDED_BUILD_ID: runtimeSpoofBuildId,
+      }),
       windowsHide: true,
       detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });
-    child.stdout.pipe(serviceLog);
-    child.stderr.pipe(serviceLog);
+    child.stdout.pipe(serviceLog, { end: false });
+    child.stderr.pipe(serviceLog, { end: false });
+    const processClosePromise = new Promise((resolve) => {
+      child.once("close", (code, signal) => resolve({ code, signal }));
+    });
     const record = {
       id: definition.id,
       url: definition.url,
@@ -613,13 +972,27 @@ async function startBrowserServices(log) {
       pid: child.pid,
       process: child,
       logStream: serviceLog,
+      logError: () => serviceLogError,
+      processClosePromise,
       log: path.relative(root, serviceLogPath).replaceAll(path.sep, "/"),
+      shutdownUrl: definition.shutdownUrl ?? null,
+      gracefulShutdownRequired: definition.gracefulShutdownRequired === true,
+      requiredCompletionEvent: definition.requiredCompletionEvent ?? null,
     };
     services.push(record);
-    const deadline = Date.now() + 120_000;
+    child.once("exit", (code, signal) => {
+      record.exitCode = code;
+      record.exitSignal = signal;
+      if (record.status === "running") record.status = "exited";
+    });
+    const deadline = Date.now() + 180_000;
     while (Date.now() < deadline) {
-      if (child.exitCode !== null) {
-        throw new Error(`${definition.id} exited before readiness (exit ${child.exitCode})`);
+      if (interruptedSignal) throw new Error(`Verification interrupted by ${interruptedSignal}`);
+      if (childHasExited(child)) {
+        throw new Error(
+          `${definition.id} exited before readiness ` +
+          `(exit ${child.exitCode ?? "null"}, signal ${child.signalCode ?? "null"})`,
+        );
       }
       if (await httpReachable(definition.url, 2_000)) break;
       await wait(500);
@@ -627,15 +1000,103 @@ async function startBrowserServices(log) {
     if (!(await httpReachable(definition.url, 2_000))) {
       throw new Error(`${definition.id} did not become ready at ${definition.url}`);
     }
-    log.write(`${definition.id} ready at ${definition.url} (pid ${child.pid})\n`);
+    const identityUrl = definition.identityUrl ?? `${definition.url}favicon.ico`;
+    const identityResponse = await fetch(identityUrl, { signal: AbortSignal.timeout(10_000) });
+    if (!identityResponse.ok) {
+      throw new Error(`${definition.id} identity probe returned HTTP ${identityResponse.status}`);
+    }
+    const identity = definition.identityKind === "json"
+      ? (await identityResponse.json())?.data
+      : {
+          releaseCommit: identityResponse.headers.get("x-lumeine-release-commit"),
+          buildId: identityResponse.headers.get("x-lumeine-build-id"),
+        };
+    if (definition.identityKind !== "json") await identityResponse.arrayBuffer();
+    const observedReleaseCommit = identity?.releaseCommit ?? null;
+    const observedBuildId = identity?.buildId ?? null;
+    if (
+      !browserReleaseCommit ||
+      !browserBuildId ||
+      observedReleaseCommit !== browserReleaseCommit ||
+      observedBuildId !== browserBuildId
+    ) {
+      throw new Error(
+        `${definition.id} identity mismatch; expected commit/build ` +
+        `${browserReleaseCommit}/${browserBuildId}, received ` +
+        `${observedReleaseCommit}/${observedBuildId}`,
+      );
+    }
+    record.releaseCommit = observedReleaseCommit;
+    record.buildId = observedBuildId;
+    record.runtimeIdentitySpoofRejected = true;
+    log.write(
+      `${definition.id} ready at ${definition.url} (pid ${child.pid}); ` +
+      `commit ${observedReleaseCommit}; build ${observedBuildId}\n`,
+    );
   }
   return {
     code: 0,
     stdout: JSON.stringify(
-      services.map(({ id, url, ownership, pid }) => ({ id, url, ownership, pid: pid ?? null })),
+      services.map(({ id, url, ownership, pid, releaseCommit, buildId }) => ({
+        id,
+        url,
+        ownership,
+        pid: pid ?? null,
+        releaseCommit: releaseCommit ?? null,
+        buildId: buildId ?? null,
+      })),
     ),
     stderr: "",
   };
+}
+
+async function probeRunningServiceIdentities(log, expectedIds) {
+  const selected = services.filter(
+    (service) => service.status === "running" && expectedIds.includes(service.id),
+  );
+  if (selected.length !== expectedIds.length) {
+    throw new Error(
+      `Identity postflight expected ${expectedIds.join(", ")}, found ` +
+      selected.map((service) => service.id).join(", "),
+    );
+  }
+  const verified = [];
+  for (const service of selected) {
+    const backendIdentity = service.id === "api" || service.id === "worker";
+    const identityUrl = service.id === "api"
+      ? "http://127.0.0.1:4000/v1/ready"
+      : service.id === "worker"
+        ? "http://127.0.0.1:4001/ready"
+        : `${service.url}favicon.ico`;
+    const response = await fetch(identityUrl, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error(`${service.id} postflight returned HTTP ${response.status}`);
+    const identity = backendIdentity
+      ? (await response.json())?.data
+      : {
+          releaseCommit: response.headers.get("x-lumeine-release-commit"),
+          buildId: response.headers.get("x-lumeine-build-id"),
+        };
+    if (!backendIdentity) await response.arrayBuffer();
+    if (
+      identity?.releaseCommit !== browserReleaseCommit ||
+      identity?.buildId !== browserBuildId
+    ) {
+      throw new Error(
+        `${service.id} postflight identity mismatch: ` +
+        `${identity?.releaseCommit ?? null}/${identity?.buildId ?? null}`,
+      );
+    }
+    verified.push({
+      id: service.id,
+      releaseCommit: identity.releaseCommit,
+      buildId: identity.buildId,
+    });
+  }
+  log.write(`${JSON.stringify({ verified }, null, 2)}\n`);
+  return { code: 0, stdout: JSON.stringify({ verified }), stderr: "", summary: { verified } };
 }
 
 async function startProductionStorefront(log) {
@@ -652,15 +1113,27 @@ async function startProductionStorefront(log) {
   }
   const serviceLogPath = path.join(logsRoot, "service-storefront-production.log");
   const serviceLog = createWriteStream(serviceLogPath, { encoding: "utf8" });
+  let serviceLogError = null;
+  serviceLog.on("error", (error) => {
+    serviceLogError = error;
+  });
   const child = spawn(process.execPath, [npmCli, ...definition.args], {
     cwd: root,
-    env: process.env,
+    env: childEnvironment({
+      RELEASE_COMMIT: runtimeSpoofReleaseCommit,
+      LUMEINE_BUILD_ID: runtimeSpoofBuildId,
+      LUMEINE_EMBEDDED_RELEASE_COMMIT: runtimeSpoofReleaseCommit,
+      LUMEINE_EMBEDDED_BUILD_ID: runtimeSpoofBuildId,
+    }),
     windowsHide: true,
     detached: process.platform !== "win32",
     stdio: ["ignore", "pipe", "pipe"],
   });
-  child.stdout.pipe(serviceLog);
-  child.stderr.pipe(serviceLog);
+  child.stdout.pipe(serviceLog, { end: false });
+  child.stderr.pipe(serviceLog, { end: false });
+  const processClosePromise = new Promise((resolve) => {
+    child.once("close", (code, signal) => resolve({ code, signal }));
+  });
   const record = {
     id: definition.id,
     url: definition.url,
@@ -670,14 +1143,25 @@ async function startProductionStorefront(log) {
     pid: child.pid,
     process: child,
     logStream: serviceLog,
+    logError: () => serviceLogError,
+    processClosePromise,
     log: path.relative(root, serviceLogPath).replaceAll(path.sep, "/"),
     profile: "production-build-performance",
   };
   services.push(record);
+  child.once("exit", (code, signal) => {
+    record.exitCode = code;
+    record.exitSignal = signal;
+    if (record.status === "running") record.status = "exited";
+  });
   const deadline = Date.now() + 90_000;
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      throw new Error(`Production storefront exited before readiness (exit ${child.exitCode})`);
+    if (interruptedSignal) throw new Error(`Verification interrupted by ${interruptedSignal}`);
+    if (childHasExited(child)) {
+      throw new Error(
+        `Production storefront exited before readiness ` +
+        `(exit ${child.exitCode ?? "null"}, signal ${child.signalCode ?? "null"})`,
+      );
     }
     if (await httpReachable(definition.url, 2_000)) break;
     await wait(400);
@@ -685,6 +1169,31 @@ async function startProductionStorefront(log) {
   if (!(await httpReachable(definition.url, 2_000))) {
     throw new Error(`Production storefront did not become ready at ${definition.url}`);
   }
+  const identityResponse = await fetch(`${definition.url}favicon.ico`, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!identityResponse.ok) {
+    throw new Error(`Production storefront identity probe returned HTTP ${identityResponse.status}`);
+  }
+  const observedReleaseCommit = identityResponse.headers.get("x-lumeine-release-commit");
+  const observedBuildId = identityResponse.headers.get("x-lumeine-build-id");
+  await identityResponse.arrayBuffer();
+  if (
+    !browserReleaseCommit ||
+    !browserBuildId ||
+    observedReleaseCommit !== browserReleaseCommit ||
+    observedBuildId !== browserBuildId
+  ) {
+    throw new Error(
+      "Production storefront identity mismatch; expected commit/build " +
+      `${browserReleaseCommit}/${browserBuildId}, received ` +
+      `${observedReleaseCommit}/${observedBuildId}`,
+    );
+  }
+  record.releaseCommit = observedReleaseCommit;
+  record.buildId = observedBuildId;
+  record.runtimeIdentitySpoofRejected = true;
   const shellResponse = await fetch(definition.url, { signal: AbortSignal.timeout(10_000) });
   if (!shellResponse.ok) {
     throw new Error(`Production storefront shell returned HTTP ${shellResponse.status}`);
@@ -711,7 +1220,9 @@ async function startProductionStorefront(log) {
     await assetResponse.arrayBuffer();
   }
   log.write(
-    `Owned production storefront ready at ${definition.url} (pid ${child.pid}); ${assetPaths.length} compiled assets returned HTTP 2xx\n`,
+    `Owned production storefront ready at ${definition.url} (pid ${child.pid}); ` +
+    `commit ${observedReleaseCommit}; build ${observedBuildId}; ` +
+    `${assetPaths.length} compiled assets returned HTTP 2xx\n`,
   );
   return {
     code: 0,
@@ -722,79 +1233,337 @@ async function startProductionStorefront(log) {
       url: definition.url,
       pid: child.pid,
       ownership: "verifier",
+      releaseCommit: observedReleaseCommit,
+      buildId: observedBuildId,
       assetCount: assetPaths.length,
     },
   };
 }
 
 async function stopProcessTree(child) {
-  if (!child || child.exitCode !== null || !child.pid) return;
+  if (childHasExited(child) || !child?.pid) {
+    return {
+      attempted: false,
+      code: child?.exitCode ?? null,
+      signal: child?.signalCode ?? null,
+    };
+  }
   if (process.platform === "win32") {
-    await runProcess("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { echo: false });
+    const result = await runProcess("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], {
+      echo: false,
+    });
+    return { attempted: true, code: result.code, signal: result.signal ?? null };
   } else {
     try {
       process.kill(-child.pid, "SIGTERM");
     } catch {
       child.kill("SIGTERM");
     }
+    return { attempted: true, code: 0, signal: "SIGTERM" };
   }
+}
+
+async function forceStopProcessTree(child) {
+  if (!child?.pid) return { attempted: false, code: null, signal: null };
+  if (process.platform === "win32") {
+    const result = await runProcess("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], {
+      echo: false,
+    });
+    return {
+      attempted: true,
+      code: result.code,
+      signal: result.signal ?? null,
+      method: "taskkill-tree-force",
+    };
+  }
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch (error) {
+    if (!(error && typeof error === "object" && "code" in error && error.code === "ESRCH")) {
+      try {
+        child.kill("SIGKILL");
+      } catch (fallbackError) {
+        if (
+          !(
+            fallbackError &&
+            typeof fallbackError === "object" &&
+            "code" in fallbackError &&
+            fallbackError.code === "ESRCH"
+          )
+        ) {
+          throw fallbackError;
+        }
+      }
+    }
+  }
+  return { attempted: true, code: 0, signal: "SIGKILL", method: "process-group-force" };
+}
+
+async function finishServiceLogStream(stream, serviceId, milliseconds) {
+  if (stream.writableEnded || stream.destroyed) return;
+  await new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      stream.off("finish", onFinish);
+      stream.off("error", onError);
+    };
+    const onFinish = () => {
+      cleanup();
+      resolve();
+    };
+    const onError = (error) => {
+      cleanup();
+      reject(error);
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error(`${serviceId} log stream did not flush within ${milliseconds} ms`));
+    }, milliseconds);
+    stream.once("finish", onFinish);
+    stream.once("error", onError);
+    stream.end();
+  });
 }
 
 async function closeServiceLog(service) {
   if (!service.logStream) return;
   const stream = service.logStream;
-  service.logStream = null;
-  if (!stream.writableEnded && !stream.destroyed) {
-    await new Promise((resolve) => stream.end(resolve));
+  try {
+    if (service.processClosePromise) {
+      await withTimeout(
+        service.processClosePromise,
+        5_000,
+        `${service.id} process stdio did not close within 5 seconds`,
+      );
+    }
+    const priorError = service.logError?.();
+    if (priorError) throw priorError;
+    service.process?.stdout?.unpipe(stream);
+    service.process?.stderr?.unpipe(stream);
+    await finishServiceLogStream(stream, service.id, 5_000);
+    const terminalError = service.logError?.();
+    if (terminalError) throw terminalError;
+  } catch (error) {
+    service.process?.stdout?.unpipe(stream);
+    service.process?.stderr?.unpipe(stream);
+    // A descendant may keep inherited stdio handles open even after the npm
+    // wrapper exits. Destroy the readable sources on this failed path so the
+    // verifier cannot hang after recording the cleanup failure.
+    service.process?.stdout?.destroy();
+    service.process?.stderr?.destroy();
+    let fallbackError = null;
+    try {
+      await finishServiceLogStream(stream, service.id, 1_000);
+    } catch (drainError) {
+      fallbackError = drainError;
+    }
+    if (!stream.destroyed) stream.destroy();
+    if (fallbackError) {
+      throw new AggregateError(
+        [error, fallbackError],
+        `${service.id} log stream could not be closed safely`,
+      );
+    }
+    throw error;
+  } finally {
+    service.logStream = null;
   }
 }
 
-async function stopOwnedDevelopmentBrowserServices(log) {
+async function abandonConflictedServiceLog(service) {
+  if (!service.logStream) return;
+  const stream = service.logStream;
+  service.logStream = null;
+  service.process?.stdout?.unpipe(stream);
+  service.process?.stderr?.unpipe(stream);
+  service.process?.stdout?.destroy();
+  service.process?.stderr?.destroy();
+  if (!stream.writableEnded && !stream.destroyed) {
+    stream.end();
+    await Promise.race([new Promise((resolve) => stream.once("finish", resolve)), wait(1_000)]);
+  }
+  if (!stream.destroyed) stream.destroy();
+}
+
+async function requestGracefulServiceShutdown(service) {
+  if (!service.gracefulShutdownRequired) return null;
+  if (!service.shutdownUrl) {
+    throw new Error(`${service.id} has no guarded graceful-shutdown control URL`);
+  }
+  const requestedAt = new Date().toISOString();
+  const response = await fetch(service.shutdownUrl, {
+    method: "POST",
+    headers: { "x-lumeine-closure-secret": closureShutdownSecret },
+    signal: AbortSignal.timeout(5_000),
+  });
+  const body = await response.text();
+  if (response.status !== 202) {
+    throw new Error(
+      `${service.id} graceful shutdown returned HTTP ${response.status}: ${body.slice(0, 300)}`,
+    );
+  }
+  return {
+    requestedAt,
+    method: "authenticated-loopback-control",
+    status: response.status,
+  };
+}
+
+async function stopOwnedServices({ includeProduction }) {
   const stopped = [];
+  const conflicts = [];
+  const gracefulFailures = [];
+  const unexpectedExitFailures = [];
   for (const service of services.toReversed()) {
-    if (service.ownership !== "verifier" || service.id === "storefront-production" || service.status === "stopped") {
+    if (
+      service.ownership !== "verifier" ||
+      (!includeProduction && service.id === "storefront-production") ||
+      service.status === "stopped"
+    ) {
       continue;
     }
-    await stopProcessTree(service.process);
-    await closeServiceLog(service);
+    let graceful = null;
+    let termination = {
+      attempted: false,
+      code: service.process?.exitCode ?? null,
+      signal: service.process?.signalCode ?? null,
+    };
+    if (service.gracefulShutdownRequired) {
+      try {
+        graceful = await requestGracefulServiceShutdown(service);
+      } catch (error) {
+        gracefulFailures.push({
+          id: service.id,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    } else {
+      // Give browser clients time to close sockets and complete static streams
+      // before an owned frontend process is terminated on Windows.
+      await wait(1_500);
+      if (childHasExited(service.process)) {
+        unexpectedExitFailures.push({
+          id: service.id,
+          message:
+            `owned frontend exited before verifier termination ` +
+            `(exit ${service.process?.exitCode ?? "null"}, ` +
+            `signal ${service.process?.signalCode ?? "null"})`,
+        });
+      } else {
+        termination = await stopProcessTree(service.process);
+        if (!termination.attempted) {
+          unexpectedExitFailures.push({
+            id: service.id,
+            message: "owned frontend was not terminated by the verifier",
+          });
+        }
+      }
+    }
     const deadline = Date.now() + 15_000;
-    while (service.port && (await tcpReachable(service.port)) && Date.now() < deadline) await wait(200);
-    if (service.port && (await tcpReachable(service.port))) {
-      throw new Error(`${service.id} still owns or conflicts on port ${service.port} after verifier shutdown`);
+    let portOpen = service.port ? await tcpReachable(service.port) : false;
+    let processRunning = !childHasExited(service.process);
+    while ((portOpen || processRunning) && Date.now() < deadline) {
+      await wait(200);
+      portOpen = service.port ? await tcpReachable(service.port) : false;
+      processRunning = !childHasExited(service.process);
+    }
+    if (portOpen || processRunning) {
+      const priorTermination = termination;
+      const emergencyTermination = await forceStopProcessTree(service.process);
+      termination = {
+        ...emergencyTermination,
+        emergency: true,
+        prior: priorTermination,
+      };
+      const emergencyFailure = {
+        id: service.id,
+        message:
+          `${service.gracefulShutdownRequired ? "graceful shutdown" : "frontend termination"} ` +
+          "exceeded 15 seconds; emergency tree termination was required",
+      };
+      if (service.gracefulShutdownRequired) gracefulFailures.push(emergencyFailure);
+      else unexpectedExitFailures.push(emergencyFailure);
+      const forcedDeadline = Date.now() + 10_000;
+      while ((portOpen || processRunning) && Date.now() < forcedDeadline) {
+        await wait(200);
+        portOpen = service.port ? await tcpReachable(service.port) : false;
+        processRunning = !childHasExited(service.process);
+      }
+    }
+    if (portOpen || processRunning) {
+      await abandonConflictedServiceLog(service);
+      conflicts.push({
+        id: service.id,
+        port: service.port,
+        pid: service.pid,
+        termination,
+        portOpen,
+        processRunning,
+      });
+      continue;
+    }
+    await closeServiceLog(service);
+    if (
+      service.gracefulShutdownRequired &&
+      (service.process?.exitCode !== 0 || service.process?.signalCode !== null)
+    ) {
+      gracefulFailures.push({
+        id: service.id,
+        message:
+          `graceful process exit was ${service.process?.exitCode ?? "unknown"} ` +
+          `(signal ${service.process?.signalCode ?? "none"}), expected exit 0 without a signal`,
+      });
     }
     service.status = "stopped";
     service.stoppedAt = new Date().toISOString();
-    stopped.push({ id: service.id, port: service.port, pid: service.pid });
+    service.gracefulShutdownPassed = service.gracefulShutdownRequired
+      ? graceful !== null && service.process?.exitCode === 0 && !termination.attempted
+      : null;
+    stopped.push({
+      id: service.id,
+      port: service.port,
+      pid: service.pid,
+      termination,
+      processExitCode: service.process?.exitCode ?? null,
+      processExitSignal: service.process?.signalCode ?? null,
+      portReleased: true,
+      graceful,
+      gracefulShutdownRequired: service.gracefulShutdownRequired,
+      gracefulShutdownPassed: service.gracefulShutdownPassed,
+    });
   }
+  if (conflicts.length > 0) {
+    throw new Error(`Verifier service cleanup failed: ${JSON.stringify(conflicts)}`);
+  }
+  if (gracefulFailures.length > 0) {
+    throw new Error(
+      `Verifier graceful-shutdown proof failed after emergency cleanup: ` +
+      JSON.stringify(gracefulFailures),
+    );
+  }
+  if (unexpectedExitFailures.length > 0) {
+    throw new Error(
+      `Verifier-owned frontend exit provenance failed: ${JSON.stringify(unexpectedExitFailures)}`,
+    );
+  }
+  return stopped;
+}
+
+async function stopOwnedBrowserTestServices(log) {
+  const stopped = await stopOwnedServices({ includeProduction: false });
   log.write(`${JSON.stringify({ stopped }, null, 2)}\n`);
   return { code: 0, stdout: JSON.stringify({ stopped }), stderr: "", summary: { stopped } };
 }
 
 async function stopOwnedBrowserServices() {
-  for (const service of services.toReversed()) {
-    if (service.ownership === "verifier" && service.status !== "stopped") {
-      await stopProcessTree(service.process);
-      service.status = "stopped";
-      service.stoppedAt = new Date().toISOString();
-    }
-    await closeServiceLog(service);
-  }
+  return { stopped: await stopOwnedServices({ includeProduction: true }) };
 }
 
 async function secretScan() {
-  const trackedRaw = await runProcess("git", ["ls-files", "-co", "--exclude-standard", "-z"], { echo: false });
-  if (trackedRaw.code !== 0) throw new Error("Unable to enumerate tracked files for secret scan");
-  const tracked = trackedRaw.stdout.split("\0").filter(Boolean);
-  const patterns = [
-    { name: "private-key", expression: /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/u },
-    { name: "aws-access-key", expression: /AKIA[0-9A-Z]{16}/u },
-    { name: "github-token", expression: /gh[psuro]_[A-Za-z0-9_]{36,}/u },
-    { name: "stripe-live-secret", expression: /sk_live_[A-Za-z0-9]{16,}/u },
-    { name: "razorpay-live-key", expression: /rzp_live_[A-Za-z0-9]{8,}/u },
-  ];
+  const candidateFiles = await candidateSourceFiles();
   const findings = [];
   let scannedFiles = 0;
-  for (const relative of tracked.filter((entry) => !isGeneratedEvidence(entry))) {
+  for (const relative of candidateFiles) {
     const absolute = path.join(root, relative);
     let detail;
     try {
@@ -811,12 +1580,145 @@ async function secretScan() {
     }
     if (source.includes("\u0000")) continue;
     scannedFiles += 1;
-    for (const pattern of patterns) {
+    for (const pattern of highConfidenceSecretPatterns) {
       if (pattern.expression.test(source)) findings.push({ file: relative.replaceAll(path.sep, "/"), type: pattern.name });
     }
   }
   if (findings.length > 0) throw new Error(`High-confidence secret scan findings: ${JSON.stringify(findings)}`);
-  return { scannedFiles, findingCount: 0, patterns: patterns.map(({ name }) => name) };
+  return {
+    scannedFiles,
+    findingCount: 0,
+    patterns: highConfidenceSecretPatterns.map(({ name }) => name),
+  };
+}
+
+async function listEvidenceFiles(absoluteDirectory) {
+  const files = [];
+  const visit = async (directory) => {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const absolute = path.join(directory, entry.name);
+      if (entry.isDirectory()) await visit(absolute);
+      else if (entry.isFile()) files.push(absolute);
+    }
+  };
+  await visit(absoluteDirectory);
+  return files;
+}
+
+async function evidenceSecretScan({ pendingReport = null } = {}) {
+  const files = await listEvidenceFiles(runRoot);
+  const findings = [];
+  let scannedFiles = 0;
+  let scannedBytes = 0;
+  let binaryFiles = 0;
+  for (const absolute of files) {
+    const detail = await stat(absolute);
+    if (detail.size > 50_000_000) {
+      throw new Error(
+        `Runtime evidence file exceeds the auditable 50 MB ceiling: ` +
+        path.relative(root, absolute).replaceAll(path.sep, "/"),
+      );
+    }
+    const bytes = await readFile(absolute);
+    if (bytes.includes(0)) {
+      binaryFiles += 1;
+      continue;
+    }
+    const source = bytes.toString("utf8");
+    scannedFiles += 1;
+    scannedBytes += bytes.length;
+    for (const pattern of highConfidenceSecretPatterns) {
+      if (pattern.expression.test(source)) {
+        findings.push({
+          file: path.relative(root, absolute).replaceAll(path.sep, "/"),
+          type: pattern.name,
+        });
+      }
+    }
+  }
+  if (pendingReport !== null) {
+    if (typeof pendingReport !== "string") {
+      throw new Error("Pending terminal report must be serialized text before secret scanning");
+    }
+    scannedFiles += 1;
+    scannedBytes += Buffer.byteLength(pendingReport);
+    for (const pattern of highConfidenceSecretPatterns) {
+      if (pattern.expression.test(pendingReport)) {
+        findings.push({ file: "<pending-terminal-verification.json>", type: pattern.name });
+      }
+    }
+  }
+  if (findings.length > 0) {
+    throw new Error(`High-confidence runtime-evidence secret findings: ${JSON.stringify(findings)}`);
+  }
+  return {
+    scannedFiles,
+    scannedBytes,
+    binaryFiles,
+    pendingTerminalReportScanned: pendingReport !== null,
+    findingCount: 0,
+    patterns: highConfidenceSecretPatterns.map(({ name }) => name),
+  };
+}
+
+async function scanClosedServiceLogs() {
+  const findings = [];
+  const verified = [];
+  for (const service of services) {
+    if (service.logStream) {
+      throw new Error(`${service.id} log stream was still open during terminal validation`);
+    }
+    if (!service.log) throw new Error(`${service.id} has no retained service log`);
+    const absolute = path.join(root, service.log);
+    const bytes = await readFile(absolute);
+    const text = bytes.toString("utf8");
+    if (service.requiredCompletionEvent && !text.includes(service.requiredCompletionEvent)) {
+      findings.push({
+        service: service.id,
+        log: service.log,
+        line: null,
+        excerpt: `missing required completion event ${service.requiredCompletionEvent}`,
+      });
+    }
+    for (const [index, line] of normaliseLog(text).split("\n").entries()) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      let parsed = null;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        // Non-JSON output from Next/Vinext is checked by the text patterns below.
+      }
+      const structuredError =
+        parsed &&
+        typeof parsed === "object" &&
+        (parsed.level === "error" ||
+          parsed.level === "fatal" ||
+          (Number.isFinite(parsed.level) && Number(parsed.level) >= 50));
+      const textError =
+        /(?:\b(?:uncaught|unhandled|fatal)\b|\bpremature close\b|static file stream error|^\s*error\b|\berror:|\b(?:type|reference|range|syntax|uri|aggregate|eval)error\s*:|\bexception\s*:|\bERR_[A-Z0-9_]+\b)/iu.test(
+          trimmed,
+        );
+      if (structuredError || textError) {
+        findings.push({
+          service: service.id,
+          log: service.log,
+          line: index + 1,
+          excerpt: trimmed.slice(0, 500),
+        });
+      }
+    }
+    verified.push({
+      service: service.id,
+      log: service.log,
+      bytes: bytes.length,
+      sha256: sha256(bytes),
+    });
+  }
+  if (findings.length > 0) {
+    throw new Error(`Unexpected service-log errors: ${JSON.stringify(findings.slice(0, 20))}`);
+  }
+  return { verified, findingCount: 0 };
 }
 
 function isGeneratedEvidence(relative) {
@@ -833,17 +1735,7 @@ function isGeneratedEvidence(relative) {
 }
 
 async function candidateSourceFingerprint() {
-  const listed = await runProcess(
-    "git",
-    ["ls-files", "-co", "--exclude-standard", "-z"],
-    { echo: false },
-  );
-  if (listed.code !== 0) throw new Error("Unable to enumerate candidate source files");
-  const files = listed.stdout
-    .split("\0")
-    .filter(Boolean)
-    .filter((relative) => !isGeneratedEvidence(relative))
-    .sort();
+  const files = await candidateSourceFiles();
   const hash = createHash("sha256");
   for (const relative of files) {
     const absolute = path.join(root, relative);
@@ -860,6 +1752,63 @@ async function candidateSourceFingerprint() {
     hash.update("\0");
   }
   return { fileCount: files.length, sha256: hash.digest("hex") };
+}
+
+async function candidateSourceFiles() {
+  const listed = await runProcess(
+    "git",
+    ["ls-files", "-co", "--exclude-standard", "-z"],
+    { echo: false },
+  );
+  if (listed.code !== 0) throw new Error("Unable to enumerate candidate source files");
+  return [
+    ...new Set(
+      listed.stdout
+        .split("\0")
+        .filter(Boolean)
+        .filter((relative) => !isGeneratedEvidence(relative)),
+    ),
+  ].sort();
+}
+
+async function sourceWhitespaceCheck() {
+  const diff = await runProcess("git", ["diff", "--check", "HEAD", "--"], { echo: false });
+  if (diff.code !== 0) {
+    throw new Error(`Tracked/staged candidate whitespace check failed:\n${diff.stdout}${diff.stderr}`);
+  }
+  const files = await candidateSourceFiles();
+  const violations = [];
+  let scannedFiles = 0;
+  for (const relative of files) {
+    const absolute = path.join(root, relative);
+    let detail;
+    try {
+      detail = await stat(absolute);
+    } catch {
+      continue;
+    }
+    if (!detail.isFile() || detail.size > 2_000_000) continue;
+    const bytes = await readFile(absolute);
+    if (bytes.includes(0)) continue;
+    const source = bytes.toString("utf8");
+    scannedFiles += 1;
+    for (const [index, rawLine] of source.split("\n").entries()) {
+      const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+      if (/[ \t]+$/u.test(line)) {
+        violations.push({ file: relative.replaceAll(path.sep, "/"), line: index + 1, type: "trailing-whitespace" });
+      }
+      if (/^ +\t/u.test(line)) {
+        violations.push({ file: relative.replaceAll(path.sep, "/"), line: index + 1, type: "space-before-tab" });
+      }
+      if (/^(?:<{7}|={7}|>{7})(?: |$)/u.test(line)) {
+        violations.push({ file: relative.replaceAll(path.sep, "/"), line: index + 1, type: "conflict-marker" });
+      }
+    }
+  }
+  if (violations.length > 0) {
+    throw new Error(`Candidate source integrity violations: ${JSON.stringify(violations.slice(0, 50))}`);
+  }
+  return { scannedFiles, violationCount: 0, trackedAndStagedDiffChecked: true };
 }
 
 async function collectGitState() {
@@ -897,29 +1846,651 @@ async function collectGitState() {
   };
 }
 
-async function readJson(relative) {
-  return JSON.parse(await readFile(path.join(root, relative), "utf8"));
+async function readFreshJson(relative, gate) {
+  const absolute = path.join(root, relative);
+  const detail = await stat(absolute);
+  const gateStartedMs = new Date(gate.startedAt).getTime();
+  if (detail.mtimeMs < gateStartedMs) {
+    throw new Error(
+      `${relative} is stale: modified ${new Date(detail.mtimeMs).toISOString()} ` +
+      `before gate ${gate.startedAt}`,
+    );
+  }
+  const bytes = await readFile(absolute);
+  return {
+    data: JSON.parse(bytes.toString("utf8")),
+    artifact: {
+      path: relative,
+      modifiedAt: new Date(detail.mtimeMs).toISOString(),
+      sha256: sha256(bytes),
+    },
+  };
+}
+
+async function assertVisualEvidence(manifest, gate) {
+  if (
+    manifest.issueCount !== 0 ||
+    !Array.isArray(manifest.issues) ||
+    manifest.issues.length !== 0 ||
+    !Array.isArray(manifest.captures)
+  ) {
+    throw new Error("Screenshot manifest does not declare an exact zero-issue capture set");
+  }
+  if (manifest.captures.length !== expectedVisualCaptures.length) {
+    throw new Error(
+      `Screenshot capture cardinality drifted: expected ${expectedVisualCaptures.length}, ` +
+      `received ${manifest.captures.length}`,
+    );
+  }
+  const actualById = new Map();
+  for (const capture of manifest.captures) {
+    if (typeof capture?.id !== "string" || actualById.has(capture.id)) {
+      throw new Error(`Screenshot manifest contains a missing/duplicate capture id: ${capture?.id}`);
+    }
+    actualById.set(capture.id, capture);
+  }
+  const { default: sharp } = await import("sharp");
+  const gateStartedMs = new Date(gate.startedAt).getTime();
+  const verified = [];
+  for (const expected of expectedVisualCaptures) {
+    const actual = actualById.get(expected.id);
+    if (!actual) throw new Error(`Screenshot manifest is missing ${expected.id}`);
+    if (
+      actual.url !== expected.url ||
+      actual.file !== expected.file ||
+      JSON.stringify(actual.viewport) !== JSON.stringify(expected.viewport) ||
+      !Array.isArray(actual.issues) ||
+      actual.issues.length !== 0
+    ) {
+      throw new Error(
+        `Screenshot contract drifted for ${expected.id}: ${JSON.stringify(actual)}`,
+      );
+    }
+    const absolute = path.join(root, expected.file);
+    const detail = await stat(absolute);
+    if (!detail.isFile() || detail.size === 0 || detail.mtimeMs < gateStartedMs) {
+      throw new Error(`${expected.file} is missing, empty, or stale`);
+    }
+    const bytes = await readFile(absolute);
+    const metadata = await sharp(bytes).metadata();
+    if (
+      metadata.format !== "jpeg" ||
+      metadata.width !== expected.viewport.width ||
+      metadata.height !== expected.viewport.height
+    ) {
+      throw new Error(
+        `${expected.file} dimensions/format drifted: ${JSON.stringify({
+          format: metadata.format,
+          width: metadata.width,
+          height: metadata.height,
+        })}`,
+      );
+    }
+    verified.push({
+      id: expected.id,
+      file: expected.file,
+      width: metadata.width,
+      height: metadata.height,
+      sha256: sha256(bytes),
+    });
+  }
+  if (actualById.size !== expectedVisualCaptures.length) {
+    throw new Error("Screenshot manifest contains an unexpected capture id");
+  }
+  return verified;
+}
+
+function assertPerformanceEvidence(performance) {
+  if (
+    performance.target !== expectedPerformanceContract.target ||
+    performance.profile !== expectedPerformanceContract.profile ||
+    JSON.stringify(performance.thresholds) !==
+      JSON.stringify(expectedPerformanceContract.thresholds) ||
+    !Array.isArray(performance.runs) ||
+    performance.runs.length !== expectedPerformanceContract.runs
+  ) {
+    throw new Error(`Performance contract drifted: ${JSON.stringify(performance)}`);
+  }
+  const expectedIndexes = [1, 2, 3];
+  for (const [index, run] of performance.runs.entries()) {
+    const valid =
+      run?.run === expectedIndexes[index] &&
+      Number.isFinite(run.lcp) && run.lcp > 0 &&
+      Number.isFinite(run.cls) && run.cls >= 0 &&
+      Number.isFinite(run.inp) && run.inp >= 0 &&
+      Number.isFinite(run.interactions) && run.interactions > 0 &&
+      Number.isFinite(run.elapsedMs) && run.elapsedMs > 0 &&
+      run.observerError === null;
+    if (!valid) throw new Error(`Performance run ${index + 1} is incomplete: ${JSON.stringify(run)}`);
+  }
+  const median = (values) => {
+    const ordered = [...values].sort((left, right) => left - right);
+    return ordered[Math.floor(ordered.length / 2)];
+  };
+  const medians = {
+    lcp: median(performance.runs.map((run) => run.lcp)),
+    cls: median(performance.runs.map((run) => run.cls)),
+    inp: median(performance.runs.map((run) => run.inp)),
+  };
+  const gates = {
+    lcp: medians.lcp <= expectedPerformanceContract.thresholds.lcp,
+    cls: medians.cls <= expectedPerformanceContract.thresholds.cls,
+    inp: medians.inp <= expectedPerformanceContract.thresholds.inp,
+  };
+  if (
+    JSON.stringify(performance.medians) !== JSON.stringify(medians) ||
+    JSON.stringify(performance.gates) !== JSON.stringify(gates) ||
+    performance.passed !== Object.values(gates).every(Boolean) ||
+    !performance.passed
+  ) {
+    throw new Error(
+      `Performance report failed independent recomputation: ${JSON.stringify({ medians, gates })}`,
+    );
+  }
+  return { medians, gates, thresholds: expectedPerformanceContract.thresholds };
+}
+
+async function assertNoUncontrolledEnvFiles() {
+  const bases = ["", "apps/admin", "apps/api", "packages/database"];
+  const names = [
+    ".env",
+    ".env.local",
+    ".env.development",
+    ".env.development.local",
+    ".env.test",
+    ".env.test.local",
+    ".env.production",
+    ".env.production.local",
+  ];
+  const found = [];
+  for (const base of bases) {
+    for (const name of names) {
+      const relative = base ? `${base}/${name}` : name;
+      try {
+        if ((await stat(path.join(root, relative))).isFile()) found.push(relative);
+      } catch (error) {
+        if (!(error && typeof error === "object" && "code" in error && error.code === "ENOENT")) {
+          throw error;
+        }
+      }
+    }
+  }
+  if (found.length > 0) {
+    throw new Error(
+      `Uncontrolled ignored environment files would alter the candidate build: ${found.join(", ")}`,
+    );
+  }
+  return { checkedPaths: bases.length * names.length, found: [] };
+}
+
+async function cleanRoomInstallProof(gitState) {
+  if (!cleanRoomRequested) return { requested: false, verified: false };
+  if (gitState.dirty) {
+    throw new Error("DAY10_CLEAN_ROOM=1 requires a clean Git worktree before evidence is created");
+  }
+  const provenanceVariable = process.env.DAY10_CLEAN_ROOM_PROVENANCE;
+  if (!provenanceVariable) {
+    throw new Error(
+      "DAY10_CLEAN_ROOM=1 requires verifier-owned provenance from `npm run verify:day10:clean-room`",
+    );
+  }
+  const provenancePath = path.resolve(provenanceVariable);
+  const provenanceBytes = await readFile(provenancePath);
+  const provenance = JSON.parse(provenanceBytes.toString("utf8"));
+  if (provenance?.schemaVersion !== 1 || provenance?.preparedBy !== "scripts/run-day10-clean-room.mjs") {
+    throw new Error("Clean-room provenance has an unsupported schema or producer");
+  }
+  const comparablePath = (value) => {
+    const resolved = path.resolve(String(value));
+    return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+  };
+  if (comparablePath(provenance.cloneRoot) !== comparablePath(root)) {
+    throw new Error("Clean-room provenance cloneRoot does not identify the running repository");
+  }
+  if (comparablePath(provenance.sourceRoot) === comparablePath(root)) {
+    throw new Error("Clean-room provenance must identify a separate clone directory");
+  }
+  if (provenance.commit !== gitState.commit) {
+    throw new Error("Clean-room provenance commit does not match the running candidate");
+  }
+  const origin = await git(["remote", "get-url", "origin"]);
+  if (comparablePath(origin) !== comparablePath(provenance.sourceRoot)) {
+    throw new Error("Clean-room clone origin does not match the recorded source repository");
+  }
+  const gitMetadata = await stat(path.join(root, ".git"));
+  if (!gitMetadata.isDirectory() && !gitMetadata.isFile()) {
+    throw new Error("Clean-room repository has no usable Git metadata");
+  }
+
+  const validatePreparationStep = async (name, expectedCommand) => {
+    const step = provenance[name];
+    if (
+      !step ||
+      step.command !== expectedCommand ||
+      step.exitCode !== 0 ||
+      !step.startedAt ||
+      !step.completedAt ||
+      !step.logPath ||
+      !step.logSha256
+    ) {
+      throw new Error(`Clean-room provenance has no successful ${name} record`);
+    }
+    const stepStarted = new Date(step.startedAt).getTime();
+    const stepCompleted = new Date(step.completedAt).getTime();
+    if (
+      !Number.isFinite(stepStarted) ||
+      !Number.isFinite(stepCompleted) ||
+      stepCompleted < stepStarted ||
+      stepCompleted > startedAt.getTime()
+    ) {
+      throw new Error(`Clean-room ${name} timestamps are invalid or newer than verification`);
+    }
+    const logPath = path.resolve(step.logPath);
+    const logBytes = await readFile(logPath);
+    if (sha256(logBytes) !== step.logSha256) {
+      throw new Error(`Clean-room ${name} log hash does not match provenance`);
+    }
+    return { step, logPath };
+  };
+  const cloneProof = await validatePreparationStep(
+    "clone",
+    "git clone --no-hardlinks --no-checkout <source> <clone>",
+  );
+  const checkoutProof = await validatePreparationStep(
+    "checkout",
+    "git checkout --detach <commit>",
+  );
+  if (
+    new Date(checkoutProof.step.startedAt).getTime() <
+    new Date(cloneProof.step.completedAt).getTime()
+  ) {
+    throw new Error("Clean-room checkout began before the clone completed");
+  }
+
+  const lockPath = path.join(root, "package-lock.json");
+  const installedLockPath = path.join(root, "node_modules", ".package-lock.json");
+  const [lockBytes, installedLockBytes, lockStat, installedLockStat] = await Promise.all([
+    readFile(lockPath),
+    readFile(installedLockPath),
+    stat(lockPath),
+    stat(installedLockPath),
+  ]);
+  if (sha256(lockBytes) !== provenance.packageLockSha256) {
+    throw new Error("Clean-room package-lock hash does not match provenance");
+  }
+  const npmCi = provenance.npmCi;
+  if (
+    !npmCi ||
+    npmCi.command !== "npm ci" ||
+    npmCi.exitCode !== 0 ||
+    !npmCi.startedAt ||
+    !npmCi.completedAt ||
+    !npmCi.logPath ||
+    !npmCi.logSha256
+  ) {
+    throw new Error("Clean-room provenance does not contain a successful npm ci record");
+  }
+  const npmCiStarted = new Date(npmCi.startedAt).getTime();
+  const npmCiCompleted = new Date(npmCi.completedAt).getTime();
+  if (
+    !Number.isFinite(npmCiStarted) ||
+    !Number.isFinite(npmCiCompleted) ||
+    npmCiCompleted < npmCiStarted ||
+    npmCiCompleted > startedAt.getTime()
+  ) {
+    throw new Error("Clean-room npm ci timestamps are invalid or newer than verification");
+  }
+  if (npmCiStarted < new Date(checkoutProof.step.completedAt).getTime()) {
+    throw new Error("Clean-room npm ci began before checkout completed");
+  }
+  if (installedLockStat.mtimeMs < npmCiStarted || installedLockStat.mtimeMs < lockStat.mtimeMs) {
+    throw new Error("Clean-room installed lock predates checkout or recorded npm ci");
+  }
+  const npmCiLogPath = path.resolve(npmCi.logPath);
+  const npmCiLogBytes = await readFile(npmCiLogPath);
+  if (sha256(npmCiLogBytes) !== npmCi.logSha256) {
+    throw new Error("Clean-room npm ci log hash does not match provenance");
+  }
+
+  const proof = {
+    requested: true,
+    verified: true,
+    method: "verifier-owned-separate-clone-and-npm-ci",
+    gitCleanAtStart: true,
+    cloneRoot: path.resolve(provenance.cloneRoot),
+    sourceRoot: path.resolve(provenance.sourceRoot),
+    checkoutCommit: provenance.commit,
+    packageLockSha256: sha256(lockBytes),
+    installedLockSha256: sha256(installedLockBytes),
+    installedAfterCheckoutLock: true,
+    npmCi: {
+      command: npmCi.command,
+      startedAt: npmCi.startedAt,
+      completedAt: npmCi.completedAt,
+      exitCode: npmCi.exitCode,
+      logSha256: npmCi.logSha256,
+    },
+    preparation: {
+      clone: {
+        command: cloneProof.step.command,
+        startedAt: cloneProof.step.startedAt,
+        completedAt: cloneProof.step.completedAt,
+        logSha256: cloneProof.step.logSha256,
+      },
+      checkout: {
+        command: checkoutProof.step.command,
+        startedAt: checkoutProof.step.startedAt,
+        completedAt: checkoutProof.step.completedAt,
+        logSha256: checkoutProof.step.logSha256,
+      },
+    },
+  };
+  Object.defineProperty(proof, "sourceEvidence", {
+    enumerable: false,
+    value: {
+      provenancePath,
+      cloneLogPath: cloneProof.logPath,
+      checkoutLogPath: checkoutProof.logPath,
+      npmCiLogPath,
+    },
+  });
+  return proof;
+}
+
+async function materializeCleanRoomEvidence(cleanRoom) {
+  if (!cleanRoom.verified || !cleanRoom.sourceEvidence) return;
+  const sources = [
+    [cleanRoom.sourceEvidence.provenancePath, "clean-room-provenance.json"],
+    [cleanRoom.sourceEvidence.cloneLogPath, "clean-room-clone.log"],
+    [cleanRoom.sourceEvidence.checkoutLogPath, "clean-room-checkout.log"],
+    [cleanRoom.sourceEvidence.npmCiLogPath, "clean-room-npm-ci.log"],
+  ];
+  const evidence = [];
+  for (const [source, name] of sources) {
+    const destination = path.join(runRoot, name);
+    await copyFile(source, destination);
+    const bytes = await readFile(destination);
+    evidence.push({
+      path: path.relative(root, destination).replaceAll(path.sep, "/"),
+      sha256: sha256(bytes),
+    });
+  }
+  cleanRoom.evidence = evidence;
+}
+
+async function inspectTerminalCommit(directory, reportBytes, report) {
+  const absolute = path.join(directory, "terminal-commit.json");
+  const relative = path.relative(root, absolute).replaceAll(path.sep, "/");
+  if (report.status !== "passed") {
+    return { required: false, valid: null, path: relative, reason: "report-not-passed" };
+  }
+  let bytes;
+  try {
+    bytes = await readFile(absolute);
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+      return { required: true, valid: false, path: relative, reason: "missing-terminal-commit" };
+    }
+    throw error;
+  }
+  let commit;
+  try {
+    commit = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    return {
+      required: true,
+      valid: false,
+      path: relative,
+      sha256: sha256(bytes),
+      reason: "unreadable-terminal-commit",
+    };
+  }
+  const expectedReportSha256 = sha256(reportBytes);
+  const valid =
+    commit?.schemaVersion === 1 &&
+    commit?.gate === "lumeine-day10" &&
+    commit?.status === "committed" &&
+    commit?.report === "verification.json" &&
+    commit?.reportSha256 === expectedReportSha256 &&
+    commit?.startedAt === report.startedAt &&
+    commit?.completedAt === report.completedAt;
+  return {
+    required: true,
+    valid,
+    path: relative,
+    sha256: sha256(bytes),
+    reportSha256: expectedReportSha256,
+    reason: valid ? null : "terminal-commit-mismatch",
+  };
+}
+
+async function latestFullPredecessor() {
+  const runsDirectory = path.join(root, "docs", "evidence", "day10", "runs");
+  let entries;
+  try {
+    entries = await readdir(runsDirectory, { withFileTypes: true });
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+  const candidates = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const directory = path.join(runsDirectory, entry.name);
+    const absolute = path.join(runsDirectory, entry.name, "verification.json");
+    let bytes;
+    try {
+      bytes = await readFile(absolute);
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+        const detail = await stat(directory);
+        if (detail.mtimeMs < startedAt.getTime()) {
+          candidates.push({
+            absolute,
+            report: {
+              mode: "full",
+              status: "malformed",
+              startedAt: new Date(detail.mtimeMs).toISOString(),
+              completedAt: null,
+              malformedReason: "missing-verification-report",
+            },
+            startedAtMs: detail.mtimeMs,
+            sha256: null,
+          });
+        }
+        continue;
+      }
+      throw error;
+    }
+    let report;
+    try {
+      report = JSON.parse(bytes.toString("utf8"));
+    } catch {
+      const detail = await stat(absolute);
+      if (detail.mtimeMs < startedAt.getTime()) {
+        candidates.push({
+          absolute,
+          report: {
+            mode: "full",
+            status: "malformed",
+            startedAt: new Date(detail.mtimeMs).toISOString(),
+            completedAt: null,
+            malformedReason: "unreadable-verification-report",
+          },
+          startedAtMs: detail.mtimeMs,
+          sha256: sha256(bytes),
+        });
+      }
+      continue;
+    }
+    const startedAtMs = new Date(report.startedAt).getTime();
+    if (!Number.isFinite(startedAtMs)) {
+      const detail = await stat(absolute);
+      if (detail.mtimeMs < startedAt.getTime()) {
+        candidates.push({
+          absolute,
+          report: {
+            mode: "full",
+            status: "malformed",
+            startedAt: new Date(detail.mtimeMs).toISOString(),
+            completedAt: null,
+            malformedReason: "invalid-start-time",
+          },
+          startedAtMs: detail.mtimeMs,
+          sha256: sha256(bytes),
+        });
+      }
+    } else if (report.mode === "full" && startedAtMs < startedAt.getTime()) {
+      const terminalCommit = await inspectTerminalCommit(directory, bytes, report);
+      candidates.push({
+        absolute,
+        report,
+        startedAtMs,
+        sha256: sha256(bytes),
+        terminalCommit,
+      });
+    }
+  }
+  // Select the latest attempt, not merely the latest completed pass. A failed,
+  // interrupted, or abruptly terminated full attempt therefore resets the
+  // sequence instead of letting an older green report bypass it.
+  candidates.sort((left, right) => right.startedAtMs - left.startedAtMs);
+  return candidates[0] ?? null;
 }
 
 async function writeReport(report) {
-  await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-  await copyFile(reportPath, latestPath);
+  const serialized = `${JSON.stringify(report, null, 2)}\n`;
+  const atomicWrite = async (destination) => {
+    await mkdir(path.dirname(destination), { recursive: true });
+    const temporary = `${destination}.${process.pid}.${Date.now()}.tmp`;
+    await writeFile(temporary, serialized, "utf8");
+    await rename(temporary, destination);
+  };
+  if (terminalCommitPath) {
+    await unlink(terminalCommitPath).catch((error) => {
+      if (!(error && typeof error === "object" && "code" in error && error.code === "ENOENT")) {
+        throw error;
+      }
+    });
+  }
+  await atomicWrite(reportPath);
+  await atomicWrite(latestPath);
+}
+
+async function commitTerminalReport() {
+  if (!reportPath || !latestPath || !terminalCommitPath) {
+    throw new Error("Terminal report paths are unavailable");
+  }
+  if (interruptedSignal || !successfulResult) {
+    throw new Error("Terminal commit is forbidden for an interrupted or unsuccessful run");
+  }
+  const [reportBytes, latestBytes, terminalRepositoryState] = await Promise.all([
+    readFile(reportPath),
+    readFile(latestPath),
+    collectGitState(),
+  ]);
+  if (sha256(reportBytes) !== sha256(latestBytes)) {
+    throw new Error("Per-run and latest verification reports differ at terminal commit");
+  }
+  const report = JSON.parse(reportBytes.toString("utf8"));
+  if (report.status !== "passed" || report.cleanup?.status !== "passed") {
+    throw new Error("Only a terminal passed report with passed cleanup can be committed");
+  }
+  const terminalCandidateStable =
+    terminalRepositoryState.commit === report.repository?.commit &&
+    terminalRepositoryState.sourceFingerprint?.sha256 ===
+      report.repository?.sourceFingerprint?.sha256;
+  if (!terminalCandidateStable) {
+    throw new Error("Candidate source changed before the terminal commit sentinel was published");
+  }
+  const commit = {
+    schemaVersion: 1,
+    gate: "lumeine-day10",
+    status: "committed",
+    report: "verification.json",
+    reportSha256: sha256(reportBytes),
+    latestSha256: sha256(latestBytes),
+    startedAt: report.startedAt,
+    completedAt: report.completedAt,
+    committedAt: new Date().toISOString(),
+    repository: {
+      commit: terminalRepositoryState.commit,
+      sourceFingerprintSha256: terminalRepositoryState.sourceFingerprint.sha256,
+    },
+  };
+  const temporary = `${terminalCommitPath}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(commit, null, 2)}\n`, "utf8");
+  await rename(temporary, terminalCommitPath);
+  return {
+    path: path.relative(root, terminalCommitPath).replaceAll(path.sep, "/"),
+    reportSha256: commit.reportSha256,
+    committedAt: commit.committedAt,
+  };
 }
 
 async function main() {
-  const tools = await preflight();
-  const gitState = await collectGitState();
-  runRoot = path.join(root, "docs", "evidence", "day10", "runs", `${timestamp}-${gitState.shortCommit}`);
+  runRoot = path.join(root, "docs", "evidence", "day10", "runs", `${timestamp}-attempt`);
   logsRoot = path.join(runRoot, "logs");
   reportPath = path.join(runRoot, "verification.json");
   latestPath = path.join(root, "docs", "evidence", "day10", "verification-latest.json");
+  terminalCommitPath = path.join(runRoot, "terminal-commit.json");
   await mkdir(logsRoot, { recursive: true });
+  // Persist the attempt before any tool/env/Git preflight. A failed or killed
+  // preflight therefore resets the two-pass sequence instead of disappearing.
+  await writeReport({
+    schemaVersion: 1,
+    gate: "lumeine-day10",
+    mode,
+    requestedMode: requestedMode ?? null,
+    invocationValidationErrors,
+    status: "starting",
+    automatedTwoRunQualified: false,
+    automatedCandidatePassed: false,
+    finalClosureEligible: false,
+    startedAt: startedAt.toISOString(),
+    evidencePath: path.relative(root, reportPath).replaceAll(path.sep, "/"),
+  });
+  // Scan only after the current attempt is durably present. Its identical
+  // startedAt timestamp excludes it, while any earlier malformed attempt
+  // remains a fail-closed predecessor candidate.
+  const predecessorRecord = await latestFullPredecessor();
+  if (invocationValidationErrors.length > 0) {
+    throw new Error(`Invalid Day-10 verifier invocation: ${invocationValidationErrors.join("; ")}`);
+  }
+  const tools = await preflight();
+  const environmentFileProof = await assertNoUncontrolledEnvFiles();
+  const gitState = await collectGitState();
+  const cleanRoom = await cleanRoomInstallProof(gitState);
+  browserReleaseCommit = gitState.commit;
+  browserBuildId = gitState.sourceFingerprint.sha256;
+  const predecessorPath = predecessorRecord?.absolute ?? null;
+  const predecessor = predecessorRecord?.report ?? null;
+  const predecessorQualified = Boolean(
+    isFull &&
+    predecessor?.mode === "full" &&
+    predecessor?.status === "passed" &&
+    predecessor?.cleanup?.status === "passed" &&
+    predecessorRecord?.terminalCommit?.valid === true &&
+    predecessor?.repository?.commit === gitState.commit &&
+    predecessor?.repository?.sourceFingerprint?.sha256 === gitState.sourceFingerprint.sha256 &&
+    new Date(predecessor.completedAt).getTime() < startedAt.getTime(),
+  );
+  const cleanRoomCovered = Boolean(
+    cleanRoom.verified || predecessor?.runEnvironment?.cleanRoom?.verified,
+  );
+  automatedTwoRunQualified = isFull && predecessorQualified && cleanRoomCovered;
+  await materializeCleanRoomEvidence(cleanRoom);
 
   const report = {
     schemaVersion: 1,
     gate: "lumeine-day10",
     mode,
+    requestedMode: requestedMode ?? null,
+    invocationValidationErrors,
     status: "running",
+    automatedTwoRunQualified: false,
     automatedCandidatePassed: false,
     finalClosureEligible: false,
     physicalIphoneProof: {
@@ -930,6 +2501,39 @@ async function main() {
     },
     startedAt: startedAt.toISOString(),
     repository: gitState,
+    runEnvironment: {
+      cleanRoom,
+      uncontrolledEnvironmentFiles: environmentFileProof,
+    },
+    consecutiveFullRuns: {
+      required: 2,
+      currentRunOrdinal: predecessorQualified ? 2 : 1,
+      predecessorQualified,
+      selection: "latest-chronological-full-attempt",
+      latestAttemptEvidence: predecessorRecord
+        ? {
+            path: predecessorPath,
+            reportSha256: predecessorRecord.sha256,
+            terminalCommit: predecessorRecord.terminalCommit ?? null,
+            status: predecessor.status,
+            startedAt: predecessor.startedAt,
+            completedAt: predecessor.completedAt ?? null,
+          }
+        : null,
+      predecessorEvidence: predecessorQualified
+        ? {
+            path: predecessorPath,
+            reportSha256: predecessorRecord.sha256,
+            terminalCommit: predecessorRecord.terminalCommit,
+            completedAt: predecessor.completedAt,
+            commit: predecessor.repository.commit,
+            buildId: predecessor.repository.sourceFingerprint.sha256,
+            cleanRoom: predecessor.runEnvironment?.cleanRoom?.verified === true,
+          }
+        : null,
+      cleanRoomCovered,
+      satisfiedPendingCurrentRun: automatedTwoRunQualified,
+    },
     tools: {
       ...tools,
       platform: process.platform,
@@ -949,15 +2553,25 @@ async function main() {
   const staticGates = [
     { id: "environment", label: "canonical environment contract", args: ["run", "verify:environment"] },
     {
+      id: "vinext-runtime",
+      label: "pinned production static-stream disconnect guard",
+      args: ["run", "verify:vinext-runtime"],
+    },
+    {
       id: "diff-check",
-      label: "patch whitespace integrity",
-      display: "git diff --check",
-      custom: async (log) => runProcess("git", ["diff", "--check"], { log }),
+      label: "tracked, staged and untracked candidate source integrity",
+      display: "git diff HEAD --check plus binary-safe candidate scan",
+      custom: async (log) => {
+        const summary = await sourceWhitespaceCheck();
+        log.write(`${JSON.stringify(summary, null, 2)}\n`);
+        return { code: 0, stdout: JSON.stringify(summary), stderr: "", summary };
+      },
+      after: async (result) => result.summary,
     },
     {
       id: "secret-scan",
-      label: "tracked high-confidence secret scan",
-      display: "internal tracked-file secret scan",
+      label: "candidate-source high-confidence secret scan",
+      display: "internal tracked and untracked candidate-file secret scan",
       custom: async (log) => {
         const summary = await secretScan();
         log.write(`${JSON.stringify(summary, null, 2)}\n`);
@@ -967,11 +2581,37 @@ async function main() {
     },
     { id: "lint", label: "zero-warning lint", args: ["run", "lint"] },
     { id: "typecheck", label: "all TypeScript projects", args: ["run", "typecheck"] },
-    { id: "build", label: "contracts, database, storefront, admin and API builds", args: ["run", "build:all"] },
+    {
+      id: "build",
+      label: "contracts, database, storefront, admin and API builds",
+      args: ["run", "build:all"],
+      env: {
+        RELEASE_COMMIT: browserReleaseCommit,
+        LUMEINE_BUILD_ID: browserBuildId,
+        NEXT_PUBLIC_SITE_URL: "http://127.0.0.1:3000",
+        NEXT_PUBLIC_API_URL: "http://127.0.0.1:4000/v1",
+      },
+    },
     { id: "contracts", label: "contract/OpenAPI/RBAC tests", args: ["run", "test:contracts"], after: tapAfter("contracts") },
     { id: "database", label: "database schema and seed-plan tests", args: ["run", "test:database"], after: tapAfter("database") },
     { id: "api", label: "API domain/security/provider/worker tests", args: ["run", "test:api"], after: tapAfter("api") },
-    { id: "storefront", label: "rendered storefront route tests", args: ["run", "test:storefront"], after: tapAfter("storefront") },
+    {
+      id: "compiled-processes",
+      label: "compiled API and worker readiness, build identity and graceful shutdown",
+      args: ["run", "test:compiled-processes", "--workspace", "@lumeine/api"],
+      after: tapAfter("compiled-processes"),
+    },
+    {
+      id: "storefront",
+      label: "rendered storefront route tests",
+      args: ["run", "test:storefront"],
+      env: {
+        RELEASE_COMMIT: browserReleaseCommit,
+        LUMEINE_BUILD_ID: browserBuildId,
+        NEXT_PUBLIC_SITE_URL: "http://127.0.0.1:3000",
+      },
+      after: tapAfter("storefront"),
+    },
     {
       id: "mail-capture-harness",
       label: "policy-safe local SMTP capture persistence and Mailpit API compatibility",
@@ -982,9 +2622,16 @@ async function main() {
       id: "catalogue-media",
       label: "catalogue, media mapping and contact sheets",
       args: ["run", "evidence:catalogue"],
-      after: async () => {
-        const evidence = await readJson("docs/evidence/day10/generated/catalogue-media-report.json");
-        return { counts: evidence.counts, catalogueSourceSha256: evidence.catalogueSourceSha256 };
+      after: async (_result, gate) => {
+        const { data: evidence, artifact } = await readFreshJson(
+          "docs/evidence/day10/generated/catalogue-media-report.json",
+          gate,
+        );
+        return {
+          counts: evidence.counts,
+          catalogueSourceSha256: evidence.catalogueSourceSha256,
+          artifact,
+        };
       },
     },
     {
@@ -1037,30 +2684,12 @@ async function main() {
 
   await runGate({
     id: "browser-services",
-    label: "storefront, admin and API readiness",
+    label: "storefront, admin, compiled API and compiled worker readiness",
     display: "managed browser-test service readiness",
     custom: startBrowserServices,
-    after: async () => ({
-      services: services.map(({ id, url, port, ownership, pid, log, status }) => ({
-        id,
-        url,
-        port: port ?? null,
-        ownership,
-        pid: pid ?? null,
-        log: log ?? null,
-        status: status ?? null,
-      })),
-    }),
+    after: async () => ({ services: browserServiceSnapshot() }),
   });
-  report.browserServices = services.map(({ id, url, port, ownership, pid, log, status }) => ({
-    id,
-    url,
-    port: port ?? null,
-    ownership,
-    pid: pid ?? null,
-    log: log ?? null,
-    status: status ?? null,
-  }));
+  report.browserServices = browserServiceSnapshot();
   await writeReport(report);
 
   const playwrightArgs = isFull ? ["run", "test:e2e"] : ["run", "test:e2e:smoke"];
@@ -1068,52 +2697,95 @@ async function main() {
     id: isFull ? "browser-matrix" : "browser-smoke",
     label: isFull ? "complete Playwright browser/device matrix" : "explicit quick-mode Chromium smoke",
     args: playwrightArgs,
-    after: async () => {
-      const browserReport = await readJson("docs/evidence/day10/playwright-report/results.json");
+    env: {
+      DAY10_BROWSER_SERVICES_MANAGED: "1",
+      PLAYWRIGHT_STOREFRONT_URL: "http://127.0.0.1:3000",
+      PLAYWRIGHT_ADMIN_URL: "http://127.0.0.1:3001",
+      PLAYWRIGHT_API_URL: "http://127.0.0.1:4000",
+    },
+    after: async (_result, gate) => {
+      const { data: browserReport, artifact } = await readFreshJson(
+        "docs/evidence/day10/playwright-report/results.json",
+        gate,
+      );
       const counts = playwrightCounts(browserReport);
       if (counts.total === 0) throw new Error("Playwright emitted zero test results");
       if (counts.failed > 0 || counts.flaky > 0) {
         throw new Error(`Playwright result is not stable: ${JSON.stringify(counts)}`);
       }
-      return counts;
+      if (counts.total !== counts.passed + counts.failed + counts.skipped + counts.flaky) {
+        throw new Error(`Playwright totals are inconsistent: ${JSON.stringify(counts)}`);
+      }
+      const coverage = assertPlaywrightCoverage(counts);
+      delete counts.testManifestByProject;
+      return { ...counts, coverage, artifact };
     },
   });
   await writeReport(report);
+
+  if (!isFull) {
+    await runGate({
+      id: "browser-services-postflight",
+      label: "browser-test services remain live on the exact candidate after smoke",
+      display: "storefront/admin/API/worker identity postflight",
+      custom: (log) => probeRunningServiceIdentities(log, ["storefront", "admin", "api", "worker"]),
+      after: async (result) => result.summary,
+    });
+    report.browserServices = browserServiceSnapshot();
+    await writeReport(report);
+  }
 
   if (isFull) {
     await runGate({
       id: "visual-evidence",
       label: "desktop/mobile/tablet/admin screenshot evidence",
       args: ["run", "evidence:capture"],
-      after: async () => {
-        const manifest = await readJson("docs/evidence/day10/screenshots/manifest.json");
-        if (manifest.issueCount !== 0) throw new Error(`Screenshot manifest contains ${manifest.issueCount} issues`);
-        return { captures: manifest.captures?.length ?? 0, issueCount: manifest.issueCount };
+      env: {
+        PLAYWRIGHT_STOREFRONT_URL: "http://127.0.0.1:3000",
+        PLAYWRIGHT_ADMIN_URL: "http://127.0.0.1:3001",
+      },
+      after: async (_result, gate) => {
+        const { data: manifest, artifact } = await readFreshJson(
+          "docs/evidence/day10/screenshots/manifest.json",
+          gate,
+        );
+        const verified = await assertVisualEvidence(manifest, gate);
+        return {
+          captures: verified.length,
+          issueCount: 0,
+          verified,
+          artifact,
+        };
       },
     });
     await writeReport(report);
     await runGate({
-      id: "browser-services-shutdown",
-      label: "verifier-owned development services stopped before production benchmarking",
-      display: "managed development service shutdown and port release",
-      custom: stopOwnedDevelopmentBrowserServices,
+      id: "browser-services-postflight",
+      label: "browser-test services remain live on the exact candidate after matrix and capture",
+      display: "storefront/admin/API/worker identity postflight",
+      custom: (log) => probeRunningServiceIdentities(log, ["storefront", "admin", "api", "worker"]),
       after: async (result) => result.summary,
     });
-    report.browserServices = services.map(({ id, url, port, ownership, pid, log, status, stoppedAt }) => ({
-      id,
-      url,
-      port: port ?? null,
-      ownership,
-      pid: pid ?? null,
-      log: log ?? null,
-      status: status ?? null,
-      stoppedAt: stoppedAt ?? null,
-    }));
+    report.browserServices = browserServiceSnapshot();
+    await writeReport(report);
+    await runGate({
+      id: "browser-services-shutdown",
+      label: "verifier-owned browser services stopped before production benchmarking",
+      display: "managed browser service shutdown and port release",
+      custom: stopOwnedBrowserTestServices,
+      after: async (result) => result.summary,
+    });
+    report.browserServices = browserServiceSnapshot();
     await writeReport(report);
     await runGate({
       id: "production-fresh-build",
       label: "fresh storefront production build after browser-service shutdown",
       args: ["run", "build"],
+      env: {
+        RELEASE_COMMIT: browserReleaseCommit,
+        LUMEINE_BUILD_ID: browserBuildId,
+        NEXT_PUBLIC_SITE_URL: "http://127.0.0.1:3100",
+      },
     });
     await writeReport(report);
     await runGate({
@@ -1123,34 +2795,53 @@ async function main() {
       custom: startProductionStorefront,
       after: async (result) => result.summary,
     });
-    report.browserServices = services.map(({ id, url, port, ownership, pid, log, profile, status, stoppedAt }) => ({
-      id,
-      url,
-      port: port ?? null,
-      ownership,
-      pid: pid ?? null,
-      log: log ?? null,
-      profile: profile ?? null,
-      status: status ?? null,
-      stoppedAt: stoppedAt ?? null,
-    }));
+    report.browserServices = browserServiceSnapshot();
     await writeReport(report);
     await runGate({
       id: "performance",
       label: "production-build median-of-three mobile LCP/CLS/INP gate",
       args: ["run", "evidence:performance"],
       env: { PLAYWRIGHT_STOREFRONT_URL: "http://127.0.0.1:3100" },
-      after: async () => {
-        const performance = await readJson("docs/evidence/day10/generated/mobile-performance.json");
-        if (performance.target !== "http://127.0.0.1:3100/") {
-          throw new Error(`Performance report used the wrong target: ${performance.target}`);
-        }
-        if (!performance.passed) throw new Error(`Performance thresholds failed: ${JSON.stringify(performance.gates)}`);
-        return { profile: performance.profile, medians: performance.medians, thresholds: performance.thresholds };
+      after: async (_result, gate) => {
+        const { data: performance, artifact } = await readFreshJson(
+          "docs/evidence/day10/generated/mobile-performance.json",
+          gate,
+        );
+        const independentlyVerified = assertPerformanceEvidence(performance);
+        return {
+          profile: performance.profile,
+          runs: performance.runs.length,
+          medians: independentlyVerified.medians,
+          gates: independentlyVerified.gates,
+          thresholds: independentlyVerified.thresholds,
+          artifact,
+        };
       },
     });
     await writeReport(report);
+    await runGate({
+      id: "production-service-postflight",
+      label: "performance storefront remains live on the exact candidate after measurement",
+      display: "production storefront identity postflight",
+      custom: (log) => probeRunningServiceIdentities(log, ["storefront-production"]),
+      after: async (result) => result.summary,
+    });
+    report.browserServices = browserServiceSnapshot();
+    await writeReport(report);
   }
+
+  await runGate({
+    id: "evidence-secret-scan",
+    label: "generated run logs and evidence contain no high-confidence secrets",
+    display: "internal current-run evidence secret scan",
+    custom: async (log) => {
+      const summary = await evidenceSecretScan();
+      log.write(`${JSON.stringify(summary, null, 2)}\n`);
+      return { code: 0, stdout: JSON.stringify(summary), stderr: "", summary };
+    },
+    after: async (result) => result.summary,
+  });
+  await writeReport(report);
 
   await runGate({
     id: "candidate-stability",
@@ -1191,36 +2882,70 @@ async function main() {
     }),
     { total: 0, passed: 0, failed: 0, skipped: 0, flaky: 0, todo: 0 },
   );
-  report.status = "passed";
-  report.automatedCandidatePassed = isFull;
+  report.status = "awaiting-cleanup";
+  report.automatedCandidatePassed = false;
   report.finalClosureEligible = false;
-  report.completedAt = new Date().toISOString();
-  report.durationMs = new Date(report.completedAt).getTime() - startedAt.getTime();
   report.totals = {
     gates: { total: captured.length, passed: captured.filter((gate) => gate.status === "passed").length, failed: 0 },
     tests: testTotals,
     byTestGate: testSummaries,
     note: isFull
-      ? "All automated gates passed. Physical iPhone acceptance remains manual and is not included in these counts."
+      ? automatedTwoRunQualified
+        ? "This is the second consecutive full pass and clean-room coverage is present. Physical iPhone acceptance remains manual."
+        : "This full run passed, but two consecutive full passes with clean-room coverage are still required. Physical iPhone acceptance remains manual."
       : "Explicit quick mode passed; MySQL/Mailpit/full browser/evidence/performance closure gates were not run.",
   };
   await writeReport(report);
-  process.stdout.write(
-    `\n${JSON.stringify(
-      {
-        ok: true,
-        mode,
-        automatedCandidatePassed: report.automatedCandidatePassed,
-        finalClosureEligible: false,
-        gates: report.totals.gates,
-        tests: report.totals.tests,
-        evidence: report.evidencePath,
-        physicalIphoneProof: "manual-user-acceptance-required",
-      },
-      null,
-      2,
-    )}\n`,
-  );
+  if (interruptedSignal) throw new Error(`Verification interrupted by ${interruptedSignal}`);
+  successfulResult = {
+    ok: true,
+    mode,
+    automatedTwoRunQualified,
+    automatedCandidatePassed: false,
+    finalClosureEligible: false,
+    gates: report.totals.gates,
+    tests: report.totals.tests,
+    evidence: report.evidencePath,
+    physicalIphoneProof: "manual-user-acceptance-required",
+  };
+}
+
+function browserServiceSnapshot() {
+  return services.map(({
+    id,
+    url,
+    port,
+    ownership,
+    pid,
+    log,
+    profile,
+    status,
+    stoppedAt,
+    releaseCommit,
+    buildId,
+    runtimeIdentitySpoofRejected,
+    gracefulShutdownRequired,
+    gracefulShutdownPassed,
+    exitCode,
+    exitSignal,
+  }) => ({
+    id,
+    url,
+    port: port ?? null,
+    ownership,
+    pid: pid ?? null,
+    log: log ?? null,
+    profile: profile ?? null,
+    status: status ?? null,
+    stoppedAt: stoppedAt ?? null,
+    releaseCommit: releaseCommit ?? null,
+    buildId: buildId ?? null,
+    runtimeIdentitySpoofRejected: runtimeIdentitySpoofRejected ?? null,
+    gracefulShutdownRequired: gracefulShutdownRequired ?? false,
+    gracefulShutdownPassed: gracefulShutdownPassed ?? null,
+    exitCode: exitCode ?? null,
+    exitSignal: exitSignal ?? null,
+  }));
 }
 
 async function handleFailure(error) {
@@ -1232,15 +2957,10 @@ async function handleFailure(error) {
   existing.completedAt = new Date().toISOString();
   existing.durationMs = new Date(existing.completedAt).getTime() - startedAt.getTime();
   existing.infrastructure = infrastructure;
-  existing.browserServices = services.map(({ id, url, port, ownership, pid, log, status, stoppedAt }) => ({
-    id,
-    url,
-    port: port ?? null,
-    ownership,
-    pid: pid ?? null,
-    log: log ?? null,
-    status: status ?? null,
-    stoppedAt: stoppedAt ?? null,
+  existing.browserServices = browserServiceSnapshot();
+  existing.repositoryAtFailure = await collectGitState().catch((stateError) => ({
+    unavailable: true,
+    message: stateError instanceof Error ? stateError.message : String(stateError),
   }));
   existing.failure = {
     signal: interruptedSignal,
@@ -1257,11 +2977,99 @@ async function handleFailure(error) {
   await writeReport(existing);
 }
 
+async function persistCleanupEvidence(cleanup, error = null) {
+  if (!reportPath) return;
+  const existing = JSON.parse(await readFile(reportPath, "utf8"));
+  existing.browserServices = browserServiceSnapshot();
+  if (error) {
+    existing.cleanup = {
+      status: "failed",
+      message: error instanceof Error ? error.message : String(error),
+    };
+    existing.status = "failed";
+    existing.automatedTwoRunQualified = false;
+    existing.automatedCandidatePassed = false;
+    existing.finalClosureEligible = false;
+    existing.cleanupFailure = error instanceof Error ? error.message : String(error);
+    existing.completedAt = new Date().toISOString();
+    existing.durationMs = new Date(existing.completedAt).getTime() - startedAt.getTime();
+  } else if (interruptedSignal) {
+    existing.cleanup = { status: "passed", ...cleanup };
+    existing.status = "interrupted";
+    existing.automatedTwoRunQualified = false;
+    existing.automatedCandidatePassed = false;
+    existing.finalClosureEligible = false;
+    existing.interruption = { signal: interruptedSignal, signalCount: receivedSignalCount };
+    existing.completedAt = new Date().toISOString();
+    existing.durationMs = new Date(existing.completedAt).getTime() - startedAt.getTime();
+  } else if (successfulResult) {
+    const serviceLogValidation = await scanClosedServiceLogs();
+    existing.cleanup = {
+      status: "passed",
+      ...cleanup,
+      serviceLogValidation,
+    };
+    existing.status = "passed";
+    existing.automatedTwoRunQualified = automatedTwoRunQualified;
+    existing.automatedCandidatePassed = false;
+    existing.consecutiveFullRuns.currentRunPassed = isFull;
+    existing.consecutiveFullRuns.satisfied = automatedTwoRunQualified;
+    existing.completedAt = new Date().toISOString();
+    existing.durationMs = new Date(existing.completedAt).getTime() - startedAt.getTime();
+    const pendingTerminalReport = `${JSON.stringify(existing, null, 2)}\n`;
+    existing.cleanup.terminalEvidenceSecretScan = await evidenceSecretScan({
+      pendingReport: pendingTerminalReport,
+    });
+    const terminalRepositoryState = await collectGitState();
+    const terminalCandidateStable =
+      terminalRepositoryState.commit === existing.repository?.commit &&
+      terminalRepositoryState.sourceFingerprint?.sha256 ===
+        existing.repository?.sourceFingerprint?.sha256;
+    existing.cleanup.terminalCandidateStability = {
+      stable: terminalCandidateStable,
+      commit: terminalRepositoryState.commit,
+      sourceFingerprint: terminalRepositoryState.sourceFingerprint,
+      checkedAt: new Date().toISOString(),
+    };
+    if (!terminalCandidateStable) {
+      throw new Error(
+        "Candidate source changed after the main stability gate or during cleanup; " +
+        "terminal pass publication is forbidden",
+      );
+    }
+  } else {
+    existing.cleanup = { status: "passed", ...cleanup };
+  }
+  await writeReport(existing);
+}
+
+const verifierSignalHandlers = new Map();
+const restoreDefaultVerifierSignalHandling = () => {
+  for (const [signal, handler] of verifierSignalHandlers) process.off(signal, handler);
+};
+
 for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, () => {
+  const handler = () => {
+    if (terminalPublicationComplete) return;
+    receivedSignalCount += 1;
     interruptedSignal = signal;
-    for (const child of activeCommandChildren) child.kill("SIGTERM");
-  });
+    successfulResult = null;
+    process.exitCode = 1;
+    process.stderr.write(
+      `Verification received ${signal} (signal ${receivedSignalCount}); cleaning owned processes\n`,
+    );
+    for (const child of [...activeCommandChildren]) {
+      const stop = receivedSignalCount > 1 ? forceStopProcessTree : stopProcessTree;
+      void stop(child).catch((error) => {
+        process.stderr.write(
+          `Unable to stop interrupted command tree ${child.pid ?? "unknown"}: ` +
+          `${error instanceof Error ? error.message : String(error)}\n`,
+        );
+      });
+    }
+  };
+  verifierSignalHandlers.set(signal, handler);
+  process.on(signal, handler);
 }
 
 try {
@@ -1273,5 +3081,52 @@ try {
   process.stderr.write(`${error instanceof Error ? error.stack : String(error)}\n`);
   process.exitCode = 1;
 } finally {
-  await stopOwnedBrowserServices();
+  try {
+    const cleanup = await stopOwnedBrowserServices();
+    await persistCleanupEvidence(cleanup);
+    // Give an already-queued signal one event-loop turn to revoke success
+    // before the final commit sentinel is created.
+    await new Promise((resolve) => setImmediate(resolve));
+    if (interruptedSignal) {
+      // A signal may arrive after main's last gate or while evidence is being
+      // persisted. Re-write the terminal state after cleanup so it can never
+      // publish a green report or success summary.
+      successfulResult = null;
+      await persistCleanupEvidence(cleanup);
+      restoreDefaultVerifierSignalHandling();
+      process.stderr.write(`Verification interrupted by ${interruptedSignal}\n`);
+      process.exitCode = 1;
+    } else if (successfulResult) {
+      const terminalCommit = await commitTerminalReport();
+      successfulResult.terminalCommit = terminalCommit;
+      // Signals through this turn still invalidate the report and remove the
+      // sentinel via writeReport(). After the synchronous boundary below,
+      // terminal publication is complete and late signals are ignored.
+      await new Promise((resolve) => setImmediate(resolve));
+      if (interruptedSignal) {
+        successfulResult = null;
+        await persistCleanupEvidence(cleanup);
+        restoreDefaultVerifierSignalHandling();
+        process.stderr.write(`Verification interrupted by ${interruptedSignal}\n`);
+        process.exitCode = 1;
+      } else {
+        terminalPublicationComplete = true;
+        process.stdout.write(`\n${JSON.stringify(successfulResult, null, 2)}\n`);
+      }
+    } else {
+      restoreDefaultVerifierSignalHandling();
+    }
+  } catch (cleanupError) {
+    successfulResult = null;
+    await persistCleanupEvidence(null, cleanupError).catch((reportError) => {
+      process.stderr.write(
+        `Unable to write cleanup failure evidence: ${reportError instanceof Error ? reportError.stack : String(reportError)}\n`,
+      );
+    });
+    process.stderr.write(
+      `${cleanupError instanceof Error ? cleanupError.stack : String(cleanupError)}\n`,
+    );
+    process.exitCode = 1;
+    restoreDefaultVerifierSignalHandling();
+  }
 }

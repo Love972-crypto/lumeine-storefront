@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 
+import { loadBuildIdentity } from "../src/build-identity.js";
 import { loadConfig, type AppConfig } from "../src/config.js";
 import { DomainError } from "../src/domain.js";
 
@@ -178,12 +183,16 @@ describe("production configuration safety", () => {
     );
   });
 
-  it("validates cross-subdomain cookie scope and closure runtime metadata", () => {
+  it("validates cross-subdomain cookie scope and build-bound closure metadata", async () => {
+    assert.equal(loadConfig({ nodeEnv: "test" }).closureShutdownSecret, null);
+
     const configured = loadConfig({
       nodeEnv: "development",
       cookieDomain: ".lumeine.in",
       serviceVersion: "1.0.0-rc.1",
       releaseCommit: "abcdef123456",
+      buildId: "candidate-sha256",
+      closureShutdownSecret: "closure-test-secret-1234567890abcdef",
       expectedMigration: "0006",
       loginChallengeMinutes: 5,
       adminSessionIdleMinutes: 30,
@@ -193,6 +202,9 @@ describe("production configuration safety", () => {
     assert.equal(configured.cookieDomain, ".lumeine.in");
     assert.equal(configured.loginChallengeMinutes, 5);
     assert.equal(configured.adminSessionIdleMinutes, 30);
+    assert.equal(configured.releaseCommit, "abcdef123456");
+    assert.equal(configured.buildId, "candidate-sha256");
+    assert.equal(configured.closureShutdownSecret, "closure-test-secret-1234567890abcdef");
 
     assert.throws(
       () => loadConfig({ nodeEnv: "development", cookieDomain: "https://lumeine.in/path" }),
@@ -202,6 +214,72 @@ describe("production configuration safety", () => {
       () => loadConfig({ nodeEnv: "development", serviceVersion: " " }),
       /SERVICE_VERSION/u,
     );
+    assert.throws(
+      () => loadConfig({ nodeEnv: "development", buildId: " " }),
+      /LUMEINE_BUILD_ID/u,
+    );
+    assert.throws(
+      () => loadConfig({ nodeEnv: "test", closureShutdownSecret: "too-short" }),
+      /LUMEINE_CLOSURE_SHUTDOWN_SECRET/u,
+    );
+    assert.throws(
+      () =>
+        loadConfig({
+          nodeEnv: "production",
+          closureShutdownSecret: "closure-test-secret-1234567890abcdef",
+        }),
+      /forbidden in production/u,
+    );
+
+    const directory = await mkdtemp(join(tmpdir(), "lumeine-api-build-identity-"));
+    try {
+      const artifactUrl = pathToFileURL(join(directory, "build-identity.json"));
+      await writeFile(
+        artifactUrl,
+        `${JSON.stringify({
+          schemaVersion: 1,
+          releaseCommit: "artifact-commit",
+          buildId: "artifact-build",
+        })}\n`,
+        "utf8",
+      );
+      assert.deepEqual(
+        await loadBuildIdentity({
+          artifactUrl,
+          environment: {
+            RELEASE_COMMIT: "runtime-spoof-commit",
+            LUMEINE_BUILD_ID: "runtime-spoof-build",
+          },
+          requireArtifact: true,
+        }),
+        { releaseCommit: "artifact-commit", buildId: "artifact-build" },
+      );
+
+      const missingArtifactUrl = pathToFileURL(join(directory, "missing-build-identity.json"));
+      await assert.rejects(
+        loadBuildIdentity({ artifactUrl: missingArtifactUrl, requireArtifact: true }),
+        /Required API build identity artifact is missing/u,
+      );
+      assert.deepEqual(
+        await loadBuildIdentity({
+          artifactUrl: missingArtifactUrl,
+          environment: {
+            RELEASE_COMMIT: "development-commit",
+            LUMEINE_BUILD_ID: "development-build",
+          },
+          requireArtifact: false,
+        }),
+        { releaseCommit: "development-commit", buildId: "development-build" },
+      );
+
+      await writeFile(artifactUrl, '{"schemaVersion":2}\n', "utf8");
+      await assert.rejects(
+        loadBuildIdentity({ artifactUrl, requireArtifact: true }),
+        /schemaVersion must be 1/u,
+      );
+    } finally {
+      await rm(directory, { force: true, recursive: true });
+    }
   });
 
   it("derives silent test logging from the effective override environment", () => {

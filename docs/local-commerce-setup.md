@@ -18,6 +18,11 @@ placeholders. Never place live provider credentials in a committed file.
 `COOKIE_SECRET`, `ADMIN_DATA_ENCRYPTION_KEY`, and `INTERNAL_JOB_SECRET` must be
 different random values in production.
 
+Keep `LUMEINE_CLOSURE_SHUTDOWN_SECRET` empty during normal local work and in
+production. It is a closure-verifier-only, loopback process-control secret; the
+Day-10 harness generates and injects a fresh value only into processes it owns.
+It is not interchangeable with `INTERNAL_JOB_SECRET`.
+
 The root scripts inherit environment variables from their process; they do not
 load `.env` implicitly. With Node 22.13 or newer, the simplest portable command
 is `node --env-file=.env --run <script>`.
