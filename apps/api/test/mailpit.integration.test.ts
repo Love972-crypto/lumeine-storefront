@@ -7,7 +7,7 @@ import type { OutboxMessage } from "../src/domain.js";
 const mailpitOrigin = process.env.MAILPIT_HTTP_ORIGIN ?? "http://127.0.0.1:8025";
 
 it(
-  "renders real order, cancellation, payment, refund, and return email in Mailpit",
+  "renders real order, cancellation, payment, refund, and return email through the active Mailpit-compatible capture provider",
   async () => {
     const recipient = `day10-${Date.now()}@example.test`;
     const provider = new SmtpNotificationProvider({

@@ -216,10 +216,217 @@ async function tcpReachable(port) {
 async function httpReachable(url, timeoutMs = 1_500) {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
-    return response.status < 500;
+    await response.body?.cancel();
+    return response.ok;
   } catch {
     return false;
   }
+}
+
+const day10RuntimeRoot = path.resolve(root, "..", "lumeine-day10-runtime");
+const expectedNativeMailpitDatabases = new Set([
+  "/data/mailpit.db",
+  path.join(day10RuntimeRoot, "mailpit.db").replaceAll("\\", "/").toLowerCase(),
+]);
+
+async function mailCaptureInfo({ restartDurabilityProven = false } = {}) {
+  try {
+    const response = await fetch("http://127.0.0.1:8025/api/v1/info", {
+      signal: AbortSignal.timeout(1_500),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return null;
+    }
+    const body = await response.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+    const fallback = body.Name === "LUMEINE local mail capture";
+    const version = body.Version ?? body.version ?? null;
+    const runtime = body.Runtime ?? body.runtime ?? null;
+    const compatibility = body.Compatibility ?? body.compatibility ?? null;
+    const persistenceConfigured = body.PersistenceConfigured ?? body.persistenceConfigured ?? null;
+    const persistent = body.Persistent ?? body.persistent ?? null;
+    const reportedDatabase = typeof body.Database === "string"
+      ? body.Database.trim().replaceAll("\\", "/").toLowerCase()
+      : "";
+    const nativePersistenceConfigured = expectedNativeMailpitDatabases.has(reportedDatabase);
+    const nativeMailpit =
+      !fallback &&
+      /^v?1\.30\.6(?:[-+].*)?$/u.test(String(version)) &&
+      nativePersistenceConfigured &&
+      Number.isInteger(body.DatabaseSize) &&
+      body.DatabaseSize >= 0 &&
+      Number.isInteger(body.Messages) &&
+      Number.isInteger(body.Unread) &&
+      body.RuntimeStats &&
+      typeof body.RuntimeStats === "object" &&
+      Number.isInteger(body.RuntimeStats.Uptime) &&
+      Number.isInteger(body.RuntimeStats.SMTPAccepted) &&
+      body.Tags &&
+      typeof body.Tags === "object";
+    const fallbackHealthy =
+      runtime === "node" &&
+      compatibility === "Mailpit API v1 subset" &&
+      persistenceConfigured === true &&
+      persistent === true;
+    const valid = fallback ? fallbackHealthy : nativeMailpit;
+    return {
+      valid,
+      providerKind: fallback
+        ? "node-mailpit-api-compatible"
+        : nativeMailpit
+          ? "mailpit-v1.30.6"
+          : "unknown-compatible-provider",
+      engine: fallback ? body.Name : nativeMailpit ? "Mailpit" : "unreported-local-provider",
+      version,
+      runtime,
+      compatibility: fallback ? compatibility : nativeMailpit ? "Mailpit API v1 (validated)" : null,
+      persistenceConfigured: fallback ? persistenceConfigured : nativeMailpit ? nativePersistenceConfigured : null,
+      persistent: fallback
+        ? fallbackHealthy && restartDurabilityProven
+        : nativeMailpit
+          ? restartDurabilityProven
+          : null,
+      currentWritesDurable: fallback ? persistent === true : nativeMailpit ? nativePersistenceConfigured : null,
+      restartDurabilityProven,
+      database: fallback ? null : nativeMailpit ? body.Database : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function waitForMailCapture(expectedReady, timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs;
+  do {
+    const info = await mailCaptureInfo();
+    const smtpReady = await tcpReachable(1025);
+    const httpReady = await httpReachable("http://127.0.0.1:8025/api/v1/info");
+    const ready =
+      smtpReady && httpReady && info?.valid === true;
+    if ((expectedReady && ready) || (!expectedReady && !smtpReady && !httpReady)) return info;
+    await wait(150);
+  } while (Date.now() < deadline);
+  throw new Error(`Mail capture did not become ${expectedReady ? "ready" : "stopped"} in time`);
+}
+
+async function listMailCaptureMessages() {
+  const response = await fetch("http://127.0.0.1:8025/api/v1/messages", {
+    signal: AbortSignal.timeout(2_000),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`Mail capture list returned ${response.status}`);
+  }
+  const body = await response.json();
+  if (!body || typeof body !== "object" || !Array.isArray(body.messages)) {
+    throw new Error("Mail capture list returned an invalid envelope");
+  }
+  return body.messages;
+}
+
+async function waitForMailCaptureMessage(predicate, timeoutMs = 5_000) {
+  const deadline = Date.now() + timeoutMs;
+  do {
+    const match = (await listMailCaptureMessages()).find(predicate);
+    if (match) return match;
+    await wait(100);
+  } while (Date.now() < deadline);
+  throw new Error("Mail capture persistence probe was not observable through the API");
+}
+
+async function proveMailCaptureRestartPersistence(provider, log) {
+  const nonce = `${Date.now()}-${process.pid}`;
+  const recipient = `day10-restart-${nonce}@example.test`;
+  const subject = `LUMEINE mail persistence ${nonce}`;
+  const { default: nodemailer } = await import("nodemailer");
+  const transport = nodemailer.createTransport({
+    host: "127.0.0.1",
+    port: 1025,
+    secure: false,
+    connectionTimeout: 3_000,
+  });
+  try {
+    await transport.sendMail({
+      from: "LUMEINE Verification <verification@lumeine.local>",
+      to: recipient,
+      subject,
+      text: "This local-only message proves Mailpit-compatible restart durability.",
+    });
+  } finally {
+    transport.close();
+  }
+  const beforeRestart = await waitForMailCaptureMessage((message) =>
+    message?.Subject === subject &&
+    message.To?.some((address) => address?.Address === recipient),
+  );
+  if (typeof beforeRestart.ID !== "string" || beforeRestart.ID.length === 0) {
+    throw new Error("Mail capture persistence probe has no stable message ID");
+  }
+
+  let restartMechanism;
+  if (process.platform === "win32") {
+    const serviceScript = path.join(root, "scripts", "day10-native-services.ps1");
+    if (provider.providerKind === "node-mailpit-api-compatible") {
+      const token = (await readFile(path.join(day10RuntimeRoot, "mailpit.shutdown-token"), "utf8")).trim();
+      if (!token) throw new Error("Owned local mail-capture shutdown token is unavailable");
+      const shutdown = await fetch("http://127.0.0.1:8025/api/v1/shutdown", {
+        method: "POST",
+        headers: { "x-day10-shutdown-token": token },
+        signal: AbortSignal.timeout(3_000),
+      });
+      if (shutdown.status !== 202) {
+        await shutdown.body?.cancel();
+        throw new Error(`Owned local mail-capture shutdown returned ${shutdown.status}`);
+      }
+      await shutdown.body?.cancel();
+      await waitForMailCapture(false);
+      restartMechanism = "authenticated-fallback-restart";
+    } else if (provider.providerKind === "mailpit-v1.30.6") {
+      const stopped = await runProcess(
+        "powershell.exe",
+        ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", serviceScript, "StopMailCapture"],
+        { log },
+      );
+      if (stopped.code !== 0) throw new Error("Tracked native Mailpit shutdown failed");
+      await waitForMailCapture(false);
+      restartMechanism = "tracked-native-restart";
+    } else {
+      throw new Error(`Unsupported Windows mail-capture provider ${provider.providerKind}`);
+    }
+    const started = await runProcess(
+      "powershell.exe",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", serviceScript, "Start"],
+      { log, env: { DAY10_NODE_EXECUTABLE: process.execPath } },
+    );
+    if (started.code !== 0) throw new Error("Mail capture restart failed");
+  } else {
+    const composeState = await runProcess(
+      "docker",
+      ["compose", "ps", "--status", "running", "--services"],
+      { echo: false, log },
+    );
+    if (composeState.code !== 0 || !composeState.stdout.split(/\r?\n/u).includes("mailpit")) {
+      throw new Error("The validated Mailpit provider is not the owned Compose service");
+    }
+    const restarted = await runProcess("docker", ["compose", "restart", "mailpit"], { log });
+    if (restarted.code !== 0) throw new Error("Compose Mailpit restart failed");
+    restartMechanism = "compose-volume-restart";
+  }
+
+  const restartedProvider = await waitForMailCapture(true);
+  if (restartedProvider?.providerKind !== provider.providerKind) {
+    throw new Error(
+      `Mail capture provider changed across restart (${provider.providerKind} -> ${restartedProvider?.providerKind ?? "unknown"})`,
+    );
+  }
+  await waitForMailCaptureMessage((message) => message?.ID === beforeRestart.ID);
+  return {
+    messageId: beforeRestart.ID,
+    providerKind: provider.providerKind,
+    restartMechanism,
+    survivedRestart: true,
+  };
 }
 
 async function resolveLocalMysqlAdminUrl() {
@@ -276,15 +483,18 @@ async function ensureInfrastructure(log) {
     mysql: await tcpReachable(3307),
     mailpitSmtp: await tcpReachable(1025),
     mailpitHttp: await httpReachable("http://127.0.0.1:8025/api/v1/info"),
+    mailCapture: await mailCaptureInfo(),
   };
+  const ready = (state) =>
+    state.mysql && state.mailpitSmtp && state.mailpitHttp && state.mailCapture?.valid === true;
   let bootstrap = "not-needed";
-  if (!Object.values(before).every(Boolean)) {
+  if (!ready(before)) {
     if (process.platform === "win32") {
       bootstrap = "native-windows-fallback";
       const result = await runProcess(
         "powershell.exe",
         ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(root, "scripts", "day10-native-services.ps1"), "Start"],
-        { log },
+        { log, env: { DAY10_NODE_EXECUTABLE: process.execPath } },
       );
       if (result.code !== 0) throw new Error("Native MySQL/Mailpit bootstrap failed");
     } else {
@@ -301,17 +511,30 @@ async function ensureInfrastructure(log) {
       mysql: Boolean(mysqlAdminUrlForGate) && await tcpReachable(3307),
       mailpitSmtp: await tcpReachable(1025),
       mailpitHttp: await httpReachable("http://127.0.0.1:8025/api/v1/info"),
+      mailCapture: await mailCaptureInfo(),
     };
-    if (Object.values(after).every(Boolean)) break;
+    if (ready(after)) break;
     await wait(350);
   } while (Date.now() < deadline);
-  if (!Object.values(after).every(Boolean)) {
+  if (!ready(after)) {
     throw new Error(`Local infrastructure is not ready: ${JSON.stringify(after)}`);
+  }
+  const mailCapturePersistence = await proveMailCaptureRestartPersistence(after.mailCapture, log);
+  mysqlAdminUrlForGate = await resolveLocalMysqlAdminUrl();
+  after = {
+    mysql: Boolean(mysqlAdminUrlForGate) && await tcpReachable(3307),
+    mailpitSmtp: await tcpReachable(1025),
+    mailpitHttp: await httpReachable("http://127.0.0.1:8025/api/v1/info"),
+    mailCapture: await mailCaptureInfo({ restartDurabilityProven: true }),
+  };
+  if (!ready(after) || after.mailCapture?.persistent !== true) {
+    throw new Error(`Local infrastructure lost persistence/readiness after restart: ${JSON.stringify(after)}`);
   }
   infrastructure = {
     before,
     after,
     bootstrap,
+    mailCapturePersistence,
     lifecycle: "persistent local dependency; verifier never stops a service it did not exclusively own",
     mysqlAdminAuthentication: mysqlAdminUrlForGate ? "verified-and-redacted" : "unavailable",
   };
@@ -750,6 +973,12 @@ async function main() {
     { id: "api", label: "API domain/security/provider/worker tests", args: ["run", "test:api"], after: tapAfter("api") },
     { id: "storefront", label: "rendered storefront route tests", args: ["run", "test:storefront"], after: tapAfter("storefront") },
     {
+      id: "mail-capture-harness",
+      label: "policy-safe local SMTP capture persistence and Mailpit API compatibility",
+      args: ["run", "test:mail-capture"],
+      after: tapAfter("mail-capture-harness"),
+    },
+    {
       id: "catalogue-media",
       label: "catalogue, media mapping and contact sheets",
       args: ["run", "evidence:catalogue"],
@@ -781,7 +1010,7 @@ async function main() {
   if (isFull) {
     await runGate({
       id: "local-infrastructure",
-      label: "guarded MySQL 8.4 and Mailpit readiness",
+      label: "guarded MySQL 8.4 and disclosed Mailpit-compatible inbox readiness",
       display: "guarded local infrastructure readiness",
       custom: ensureInfrastructure,
       after: async () => infrastructure,
@@ -799,7 +1028,7 @@ async function main() {
     await writeReport(report);
     await runGate({
       id: "mailpit",
-      label: "real local notification rendering",
+      label: "real local SMTP notification rendering through the active capture provider",
       args: ["run", "test:mailpit"],
       after: tapAfter("mailpit"),
     });

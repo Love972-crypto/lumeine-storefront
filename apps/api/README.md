@@ -46,8 +46,12 @@ health server binds only to `127.0.0.1`; `GET /health` and `GET /ready` use
 the same graceful drain used by POSIX `SIGINT`/`SIGTERM`.
 
 `npm run test:mailpit --workspace @lumeine/api` sends real branded HTML/text
-order, cancellation, payment, refund and return messages through local Mailpit
-and reads them back through its HTTP API. No hosted SMTP account is needed.
+order, cancellation, payment, refund and return messages through the active
+local Mailpit-compatible capture provider and reads them back through its HTTP
+API. Native Mailpit is preferred; the guarded Windows launcher discloses when a
+native launch/readiness failure requires the loopback-only persistent Node
+fallback (the observed host cause is Smart App Control). No hosted SMTP account
+is needed.
 
 `CHECKOUT_ENABLED` and `SHIPMENT_CREATION_ENABLED` are explicit operational
 kill switches. They default on outside production and off in production.

@@ -53,10 +53,14 @@ already an independently runnable and deployable application.
 | Admin | `http://localhost:3001` |
 | API | `http://localhost:4000` |
 | MySQL | `127.0.0.1:3307` |
-| Mailpit preview | `http://localhost:8025` |
+| Local Mailpit-compatible preview | `http://localhost:8025` |
 
-Mailpit receives local messages over SMTP on `127.0.0.1:1025`. Live SMTP
-credentials remain deferred until production cutover.
+The preview receives local messages over SMTP on `127.0.0.1:1025`. The official
+Mailpit container/binary is preferred. On guarded Windows native
+launch/readiness failure, the launcher uses a disclosed Node-hosted Mailpit API
+subset on the same loopback ports and records that provider identity in
+verification evidence; enforced application control is the observed host cause.
+Live SMTP credentials remain deferred until production cutover.
 
 ## Runtime configuration contract
 

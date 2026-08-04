@@ -47,7 +47,27 @@ docker compose up -d mailpit
 ```
 
 Mailpit listens on `127.0.0.1:1025` with no username or password. The matching
-`SMTP_*` defaults are already present in `.env.example`.
+`SMTP_*` defaults are already present in `.env.example`. Compose sets
+`MP_DATABASE=/data/mailpit.db` and mounts the `lumeine_mailpit` named volume;
+the default temporary Mailpit database is not used.
+
+On the guarded Windows fallback stack, run the following from the repository
+root instead:
+
+```powershell
+.\scripts\day10-native-services.ps1 Start
+```
+
+The launcher tries native Mailpit first. On any guarded native launch/readiness
+failure it starts the disclosed loopback-only Node capture service on the same
+ports; the observed host failure is Windows Smart App Control/WDAC blocking the
+authentic but unsigned executable. The fallback persists
+messages locally and exposes the Mailpit v1 list/detail endpoints used by the
+verification suite; `Status` reports `MailCaptureProvider` so it is never
+misrepresented as native Mailpit. Installing WSL2 plus signed Docker Desktop
+later restores the exact container path without changing application settings.
+The full verifier sends a unique probe, restarts the exact tracked fallback or
+owned Compose service, and requires the same message ID to remain queryable.
 
 ## Optional local MySQL
 
@@ -106,8 +126,9 @@ on a trusted private network.
 3. Keep `SHIPPING_DRIVER=mock` in Day 1–10. The live Shiprocket HTTP mapping is
    deliberately unavailable; selecting it while shipment creation is enabled
    fails at startup. It is enabled only after the next-phase provider pilot.
-4. Use `EMAIL_DRIVER=mailpit` for the local preview inbox, `console` for
-   log-only delivery, and `memory` in automated tests.
+4. Use `EMAIL_DRIVER=mailpit` for the local preview inbox (native Mailpit or the
+   explicitly reported policy-safe fallback), `console` for log-only delivery,
+   and `memory` in isolated automated tests.
 5. Use `EMAIL_DRIVER=smtp` only when production SMTP host, port, security,
    username, password, and sender values are available.
 6. Use `razorpay_live` and production Shiprocket credentials only during the

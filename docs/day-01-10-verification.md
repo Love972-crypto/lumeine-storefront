@@ -1,6 +1,6 @@
 # LUMEINE Day 1–10 verification record
 
-Recorded on 3 August 2026.
+Updated on 4 August 2026.
 
 ## Verification verdict
 
@@ -9,26 +9,29 @@ verification gate. This proves the shared contracts, deterministic catalogue,
 API domain behavior, mock-provider flows, database package, separate admin
 shell, and application builds within the boundaries below.
 
-It is not evidence of a production launch, a live MySQL migration, or a real
-transaction with Razorpay, Shiprocket, or hosted SMTP.
+It is not evidence of a production launch or a real transaction with Razorpay,
+Shiprocket, or hosted SMTP. Real local MySQL 8.4 is covered; external provider
+and physical-iPhone acceptance boundaries remain explicit below.
 
 ## Exact automated evidence
 
 | Check | Result | Verified boundary |
 | --- | --- | --- |
-| `npm run test:day10` — contracts | 9/9 passing | Shared API schemas, envelopes, paths, return-QC contracts, and validation behavior |
-| `npm run test:day10` — database | 5/5 passing | Schema, deterministic seed plan, generated migration shape, and database package invariants without a live MySQL server |
-| `npm run test:day10` — API | 49/49 passing | Fastify routes, security rules, provider normalization, concurrency fences, operational returns, failed-refund recovery, atomic financial auditing, and commerce behavior using the in-memory repository and local/mock adapters |
-| Storefront rendered-HTML suite | 8/8 passing | Existing storefront routes, cinematic markup, mobile catalogue, and short-landscape safeguards render successfully |
+| `npm run test:day10` — contracts | 13/13 passing | Shared API schemas, route/OpenAPI parity, envelopes, RBAC, return-QC contracts, and validation behavior |
+| `npm run test:day10` — database | 6/6 passing | Schema, deterministic seed plan, generated migration shape, derived RBAC seed, and connection safeguards |
+| `npm run test:day10` — API | 63/63 passing | Fastify routes, security rules, provider normalization, concurrency fences, operational returns, worker recovery, failed-refund recovery, atomic financial auditing, and commerce behavior |
+| Storefront rendered-HTML suite | 9/9 passing | Existing storefront routes, cinematic markup, mobile/tablet motion, catalogue, and short-landscape safeguards render successfully |
+| Local SMTP/process-safety harness | 5/5 passing | SMTP/API persistence, disk-failure recovery, shutdown-drain recovery, malformed input, authenticated shutdown, stale-PID protection and mail-only lifecycle isolation |
 | Storefront production build | Passing | Root Next.js/Vinext storefront compiles |
 | Admin production build | Passing | Separate admin shell compiles |
 | API build | Passing | Separate Fastify API compiles |
 | Database build | Passing | MySQL/Drizzle database package compiles |
-| ESLint | 0 errors | 50 non-blocking warnings remain, mainly deliberate native-image usage in cinematic layouts and unused live-provider scaffolding parameters |
-| `npm audit --omit=dev` | 0 vulnerabilities | Production dependency tree |
+| ESLint | 0 errors, 0 warnings | Repository-wide zero-warning policy |
+| `npm audit --audit-level=low` | 0 vulnerabilities | Complete production/development dependency tree |
 
-The combined Day 1–10 contract/database/API gate is 63/63 passing. Including
-the storefront rendered-HTML and responsive-CSS suite, 71 automated checks pass.
+The stable non-browser suites above total 96/96 passing. Browser, real-MySQL,
+shared-inbox and performance counts are recorded directly by each timestamped
+`verify:day10` report so this document cannot silently drift from the candidate.
 
 ## Hardening regressions covered
 
@@ -76,9 +79,10 @@ durable workflow state:
   one `stale_provider_result_ignored` audit without duplicating it on replay;
 - invalid or non-JSON provider responses converted to structured 502 errors.
 
-These regressions run against the in-memory repository. MySQL parity was
-reviewed statically in its transaction implementations and generated
-migrations; a real-database concurrency suite is still a production gate.
+The common suite runs against both memory and MySQL repositories. The guarded
+real-MySQL gate additionally exercises clean/repeat migration, double seed,
+restart persistence, transaction rollback, concurrent no-oversell/deadlock
+recovery, and backup/restore checksum comparison.
 
 ## Runtime smoke evidence
 
@@ -117,8 +121,9 @@ mockups:
 - storefront desktop/mobile, short landscape, admin, and backend-status tabs
   reported zero browser console errors during the capture pass.
 
-Saved proof images are in `docs/screenshots/`: storefront desktop, storefront
-mobile Quick Add, short landscape, admin dashboard, and live backend status.
+The full gate writes current proof images and their issue manifest to
+`docs/evidence/day10/screenshots/`; until that gate succeeds, `.gitkeep` is not
+evidence.
 
 ## Security and authority boundaries verified
 
@@ -135,15 +140,17 @@ mobile Quick Add, short landscape, admin dashboard, and live backend status.
 - Payment credentials never pass through or persist in LUMEINE.
 - Provider webhook signatures and unique external event IDs protect replay.
 
-## External checks not yet possible
+## Local proof and external checks not yet possible
 
 ### Docker and MySQL
 
-Docker, Podman, and a local MySQL client/server are unavailable on this PC.
-Therefore migrations `0000–0006` and the seed have not been executed against a
-running MySQL 8.4 instance. Live migration, seed, transaction concurrency,
-restart persistence, backup, and restore rehearsal remain mandatory before
-launch.
+Docker and Podman remain unavailable on this PC, but the guarded native fallback
+runs MySQL 8.4 on loopback port 3307. Migrations `0000–0006`, repeat migration,
+double seed, repository parity, concurrent stock claims, restart persistence,
+transaction rollback, and backup/restore checksum comparison have passed on
+that real local server. The Compose path itself remains unexecuted until an
+administrator enables WSL2 plus signed Docker Desktop; that does not invalidate
+the native MySQL proof.
 
 ### Razorpay
 
@@ -162,9 +169,18 @@ merchant account and pickup-location request mapping are configured and tested.
 ### SMTP and Mailpit
 
 No hosted SMTP credentials are present. Notification delivery is verified with
-injectable local/test transports, but production sender-domain authentication,
-retry observation, and inbox deliverability remain cutover checks. Mailpit is
-defined in Compose but could not be started because Docker is unavailable.
+injectable transports and a real loopback SMTP capture, but production
+sender-domain authentication, retry observation, and inbox deliverability
+remain cutover checks. Docker/WSL are unavailable and the observed native
+Mailpit launch fails because Smart App Control blocks the authentic but unsigned
+executable, so the current Windows proof uses the explicitly reported
+persistent Node Mailpit-API-compatible fallback. The launcher uses that fallback
+for any guarded native launch/readiness failure, not only WDAC. Native Mailpit
+remains the first choice and the exact container remains defined in Compose for
+the later administrator-enabled path. That container uses the
+`lumeine_mailpit` volume and an explicit `/data/mailpit.db`; the full gate marks
+mail persistence true only after a unique message survives an owned provider
+restart with the same API message ID.
 
 ### Hosting and domain
 
