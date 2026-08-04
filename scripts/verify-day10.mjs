@@ -15,6 +15,11 @@ import {
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import {
+  inspectCleanRoomImportCommit,
+  isGeneratedDay10Evidence as isGeneratedEvidence,
+  partitionCandidateFiles,
+} from "./day10-evidence-contract.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const requestedMode = process.env.DAY10_VERIFY_MODE;
@@ -111,6 +116,7 @@ const expectedTapTotals = Object.freeze({
   api: 63,
   storefront: 9,
   "mail-capture-harness": 5,
+  "closure-harness": 14,
   mysql: 9,
   mailpit: 1,
   "compiled-processes": 2,
@@ -1721,19 +1727,6 @@ async function scanClosedServiceLogs() {
   return { verified, findingCount: 0 };
 }
 
-function isGeneratedEvidence(relative) {
-  const normalized = relative.replaceAll(path.sep, "/");
-  return (
-    normalized.startsWith("docs/evidence/day10/runs/") ||
-    normalized === "docs/evidence/day10/verification-latest.json" ||
-    normalized.startsWith("docs/evidence/day10/playwright-artifacts/") ||
-    normalized.startsWith("docs/evidence/day10/playwright-report/") ||
-    normalized.startsWith("docs/evidence/day10/mysql/") ||
-    (normalized.startsWith("docs/evidence/day10/generated/") && !normalized.endsWith("/.gitkeep")) ||
-    (normalized.startsWith("docs/evidence/day10/screenshots/") && !normalized.endsWith("/.gitkeep"))
-  );
-}
-
 async function candidateSourceFingerprint() {
   const files = await candidateSourceFiles();
   const hash = createHash("sha256");
@@ -1814,7 +1807,8 @@ async function sourceWhitespaceCheck() {
 async function collectGitState() {
   const commit = await git(["rev-parse", "HEAD"]);
   const branch = await git(["branch", "--show-current"], { optional: true });
-  const status = await git(["status", "--porcelain=v1", "--untracked-files=all"]);
+  const worktreeStatus = await git(["status", "--porcelain=v1", "--untracked-files=all"]);
+  const trackedStatus = await git(["status", "--porcelain=v1", "--untracked-files=no"]);
   const diff = await git(["diff", "--binary", "HEAD"], { optional: true });
   const untrackedRaw = await runProcess(
     "git",
@@ -1823,25 +1817,43 @@ async function collectGitState() {
   );
   if (untrackedRaw.code !== 0) throw new Error("Unable to enumerate untracked files");
   const untrackedFiles = untrackedRaw.stdout.split("\0").filter(Boolean).sort();
-  const untrackedDigest = createHash("sha256");
-  for (const relative of untrackedFiles) {
-    const bytes = await readFile(path.join(root, relative));
-    untrackedDigest.update(relative.replaceAll(path.sep, "/"));
-    untrackedDigest.update("\0");
-    untrackedDigest.update(sha256(bytes));
-    untrackedDigest.update("\0");
-  }
+  const partitioned = partitionCandidateFiles(untrackedFiles);
+  const digestFiles = async (files) => {
+    const digest = createHash("sha256");
+    for (const relative of files) {
+      const bytes = await readFile(path.join(root, relative));
+      digest.update(relative.replaceAll(path.sep, "/"));
+      digest.update("\0");
+      digest.update(sha256(bytes));
+      digest.update("\0");
+    }
+    return digest.digest("hex");
+  };
+  const sourceStatus = [
+    trackedStatus,
+    ...partitioned.source.map((relative) => `?? ${relative.replaceAll(path.sep, "/")}`),
+  ]
+    .filter(Boolean)
+    .join("\n");
   const sourceFingerprint = await candidateSourceFingerprint();
   return {
     commit,
     shortCommit: commit.slice(0, 12),
     branch: branch || "detached",
-    dirty: status.length > 0,
-    changedPathCount: status ? status.split(/\r?\n/u).length : 0,
-    statusSha256: sha256(status),
+    dirty: sourceStatus.length > 0,
+    worktreeDirty: worktreeStatus.length > 0,
+    changedPathCount: sourceStatus ? sourceStatus.split(/\r?\n/u).length : 0,
+    worktreeChangedPathCount: worktreeStatus
+      ? worktreeStatus.split(/\r?\n/u).length
+      : 0,
+    statusSha256: sha256(sourceStatus),
+    worktreeStatusSha256: sha256(worktreeStatus),
     trackedDiffSha256: sha256(diff),
     untrackedFileCount: untrackedFiles.length,
-    untrackedContentSha256: untrackedDigest.digest("hex"),
+    untrackedSourceFileCount: partitioned.source.length,
+    generatedEvidenceFileCount: partitioned.generatedEvidence.length,
+    untrackedContentSha256: await digestFiles(partitioned.source),
+    generatedEvidenceContentSha256: await digestFiles(partitioned.generatedEvidence),
     sourceFingerprint,
   };
 }
@@ -2026,7 +2038,10 @@ async function assertNoUncontrolledEnvFiles() {
 async function cleanRoomInstallProof(gitState) {
   if (!cleanRoomRequested) return { requested: false, verified: false };
   if (gitState.dirty) {
-    throw new Error("DAY10_CLEAN_ROOM=1 requires a clean Git worktree before evidence is created");
+    throw new Error(
+      "DAY10_CLEAN_ROOM=1 requires no tracked or untracked source changes; " +
+        "verifier-owned generated evidence is recorded separately",
+    );
   }
   const provenanceVariable = process.env.DAY10_CLEAN_ROOM_PROVENANCE;
   if (!provenanceVariable) {
@@ -2344,12 +2359,20 @@ async function latestFullPredecessor() {
       }
     } else if (report.mode === "full" && startedAtMs < startedAt.getTime()) {
       const terminalCommit = await inspectTerminalCommit(directory, bytes, report);
+      const cleanRoomImportCommit = await inspectCleanRoomImportCommit({
+        repositoryRoot: root,
+        runDirectory: directory,
+        report,
+        reportBytes: bytes,
+        terminalCommit,
+      });
       candidates.push({
         absolute,
         report,
         startedAtMs,
         sha256: sha256(bytes),
         terminalCommit,
+        cleanRoomImportCommit,
       });
     }
   }
@@ -2467,18 +2490,26 @@ async function main() {
   browserBuildId = gitState.sourceFingerprint.sha256;
   const predecessorPath = predecessorRecord?.absolute ?? null;
   const predecessor = predecessorRecord?.report ?? null;
+  const predecessorWasCleanRoom =
+    predecessor?.runEnvironment?.cleanRoom?.verified === true;
+  const predecessorImportQualified =
+    !predecessorWasCleanRoom ||
+    predecessorRecord?.cleanRoomImportCommit?.valid === true;
   const predecessorQualified = Boolean(
     isFull &&
     predecessor?.mode === "full" &&
     predecessor?.status === "passed" &&
     predecessor?.cleanup?.status === "passed" &&
     predecessorRecord?.terminalCommit?.valid === true &&
+    predecessorImportQualified &&
     predecessor?.repository?.commit === gitState.commit &&
     predecessor?.repository?.sourceFingerprint?.sha256 === gitState.sourceFingerprint.sha256 &&
     new Date(predecessor.completedAt).getTime() < startedAt.getTime(),
   );
   const cleanRoomCovered = Boolean(
-    cleanRoom.verified || predecessor?.runEnvironment?.cleanRoom?.verified,
+    cleanRoom.verified ||
+      (predecessorWasCleanRoom &&
+        predecessorRecord?.cleanRoomImportCommit?.valid === true),
   );
   automatedTwoRunQualified = isFull && predecessorQualified && cleanRoomCovered;
   await materializeCleanRoomEvidence(cleanRoom);
@@ -2515,6 +2546,7 @@ async function main() {
             path: predecessorPath,
             reportSha256: predecessorRecord.sha256,
             terminalCommit: predecessorRecord.terminalCommit ?? null,
+            cleanRoomImportCommit: predecessorRecord.cleanRoomImportCommit ?? null,
             status: predecessor.status,
             startedAt: predecessor.startedAt,
             completedAt: predecessor.completedAt ?? null,
@@ -2525,6 +2557,7 @@ async function main() {
             path: predecessorPath,
             reportSha256: predecessorRecord.sha256,
             terminalCommit: predecessorRecord.terminalCommit,
+            cleanRoomImportCommit: predecessorRecord.cleanRoomImportCommit,
             completedAt: predecessor.completedAt,
             commit: predecessor.repository.commit,
             buildId: predecessor.repository.sourceFingerprint.sha256,
@@ -2617,6 +2650,12 @@ async function main() {
       label: "policy-safe local SMTP capture persistence and Mailpit API compatibility",
       args: ["run", "test:mail-capture"],
       after: tapAfter("mail-capture-harness"),
+    },
+    {
+      id: "closure-harness",
+      label: "generated-evidence partition and clean-room import-commit regressions",
+      args: ["run", "test:closure-harness"],
+      after: tapAfter("closure-harness"),
     },
     {
       id: "catalogue-media",

@@ -50,6 +50,7 @@
     "test:mysql": "npm run test:mysql --workspace @lumeine/api",
     "test:mailpit": "npm run test:mailpit --workspace @lumeine/api",
     "test:mail-capture": "node --test tests/day10-mail-capture.test.mjs tests/day10-native-process-guard.test.mjs",
+    "test:closure-harness": "node --test tests/day10-evidence-contract.test.mjs",
     "test:day10": "npm run test:contracts && npm run test:database && npm run test:api && npm run test:storefront && npm run test:mail-capture",
     "evidence:catalogue": "node scripts/day10-catalogue-media.mjs",
     "evidence:capture": "node scripts/day10-capture-evidence.mjs",

@@ -6,11 +6,23 @@ import {
   mkdtemp,
   readFile,
   rename,
-  stat,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import {
+  assertSafeEvidencePath,
+  buildEvidenceManifest,
+  evidenceManifestSha256,
+  expectedCleanRoomImportRoots,
+  expectedCleanRoomSharedRoots,
+  finalizeCleanRoomImportCommit,
+  isGeneratedDay10Evidence as isGeneratedEvidence,
+  parseNullDelimitedGitPaths,
+  prepareCleanRoomImportCommit,
+  remapEvidenceArtifacts,
+  verifyEvidenceManifest,
+} from "./day10-evidence-contract.mjs";
 
 const sourceRoot = path.resolve(import.meta.dirname, "..");
 const npmCli = process.env.npm_execpath;
@@ -29,6 +41,7 @@ let activeChild;
 let finalPayload;
 let terminalError;
 let terminalComplete = false;
+let pendingImportCommit;
 
 const lifecycle = {
   phase: "initializing",
@@ -250,33 +263,23 @@ const run = async (executable, args, options = {}) => {
   };
 };
 
-const gitOutput = async (args, cwd = sourceRoot) => {
+const gitRawOutput = async (args, cwd = sourceRoot) => {
   const result = await run("git", args, { cwd, echo: false });
   if (result.code !== 0) {
     throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim()}`);
   }
-  return result.stdout.trim();
+  return result.stdout;
 };
 
-const isGeneratedEvidence = (relative) => {
-  const normalized = relative.replaceAll("\\", "/");
-  return (
-    normalized.startsWith("docs/evidence/day10/runs/") ||
-    normalized === "docs/evidence/day10/verification-latest.json" ||
-    normalized.startsWith("docs/evidence/day10/playwright-artifacts/") ||
-    normalized.startsWith("docs/evidence/day10/playwright-report/") ||
-    normalized.startsWith("docs/evidence/day10/mysql/") ||
-    (normalized.startsWith("docs/evidence/day10/generated/") && !normalized.endsWith("/.gitkeep")) ||
-    (normalized.startsWith("docs/evidence/day10/screenshots/") && !normalized.endsWith("/.gitkeep"))
-  );
-};
+const gitOutput = async (args, cwd = sourceRoot) =>
+  (await gitRawOutput(args, cwd)).trim();
 
 const assertSourceStillFrozen = async (expectedCommit, phase) => {
   const observedCommit = await gitOutput(["rev-parse", "HEAD"]);
   const trackedDiff = await run("git", ["diff", "--quiet", "HEAD", "--"], { echo: false });
-  const untracked = (await gitOutput(["ls-files", "--others", "--exclude-standard", "-z"]))
-    .split("\0")
-    .filter(Boolean);
+  const untracked = parseNullDelimitedGitPaths(
+    await gitRawOutput(["ls-files", "--others", "--exclude-standard", "-z"]),
+  );
   const uncommittedSource = untracked.filter((relative) => !isGeneratedEvidence(relative));
   if (
     observedCommit !== expectedCommit ||
@@ -345,6 +348,7 @@ const writeTerminalEvidence = async (status, error = null) => {
     signals: lifecycle.signals,
     childCleanup: lifecycle.childCleanup,
     asynchronousErrors: lifecycle.asynchronousErrors,
+    importCommit: finalPayload?.cleanRoomImportCommit ?? null,
     error: error ? errorDetails(error) : null,
   });
   return terminalEvidencePath;
@@ -550,50 +554,115 @@ const execute = async () => {
     "pre-evidence-import-boundary",
   );
 
-  const copyIfPresent = async (relative) => {
+  const copyEvidence = async (sourceRelative, destinationRelative = sourceRelative) => {
     assertNotInterrupted();
-    if (path.isAbsolute(relative)) throw new Error(`Refusing absolute evidence path ${relative}`);
-    const source = path.resolve(cloneRoot, relative);
-    const destination = path.resolve(sourceRoot, relative);
-    const cloneEvidenceRoot = path.resolve(cloneRoot, "docs", "evidence", "day10");
-    const sourceEvidenceRoot = path.resolve(sourceRoot, "docs", "evidence", "day10");
-    const within = (candidate, parent) =>
-      comparablePath(candidate) === comparablePath(parent) ||
-      comparablePath(candidate).startsWith(`${comparablePath(parent)}${path.sep}`);
-    if (!within(source, cloneEvidenceRoot) || !within(destination, sourceEvidenceRoot)) {
-      throw new Error(`Refusing evidence copy outside the Day-10 evidence tree: ${relative}`);
-    }
+    let source;
     try {
-      await stat(source);
+      source = await assertSafeEvidencePath(cloneRoot, sourceRelative);
     } catch (error) {
       if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
         return false;
       }
       throw error;
     }
+    const destination = await assertSafeEvidencePath(sourceRoot, destinationRelative, {
+      allowMissingLeaf: true,
+    });
+    const destinationParentRelative = path.posix.dirname(destinationRelative);
+    await assertSafeEvidencePath(sourceRoot, destinationParentRelative, {
+      allowMissingLeaf: true,
+    });
     await mkdir(path.dirname(destination), { recursive: true });
+    await assertSafeEvidencePath(sourceRoot, destinationParentRelative);
     await cp(source, destination, { recursive: true, force: true });
+    await assertSafeEvidencePath(sourceRoot, destinationRelative);
     assertNotInterrupted();
     return true;
   };
 
   lifecycle.phase = "import-evidence";
   const runDirectory = path.dirname(latest.evidencePath);
+  const sharedRoots = expectedCleanRoomSharedRoots(runDirectory);
+  const requiredImportRoots = expectedCleanRoomImportRoots(runDirectory);
+  const sharedManifest = await buildEvidenceManifest(cloneRoot, sharedRoots);
+  const cloneManifestProof = await verifyEvidenceManifest(
+    cloneRoot,
+    sharedRoots,
+    sharedManifest.artifacts,
+    sharedManifest.artifactManifestSha256,
+  );
+  if (!cloneManifestProof.valid) {
+    throw new Error(`Clean-room verifier evidence is incomplete: ${cloneManifestProof.reason}`);
+  }
   const imported = [];
-  for (const relative of [
-    runDirectory,
-    "docs/evidence/day10/generated",
-    "docs/evidence/day10/mysql",
-    "docs/evidence/day10/playwright-artifacts",
-    "docs/evidence/day10/playwright-report",
-    "docs/evidence/day10/screenshots",
-    latestRelative,
-  ]) {
-    if (await copyIfPresent(relative)) imported.push(relative);
+  for (const relative of sharedRoots) {
+    if (!(await copyEvidence(relative))) {
+      throw new Error(`Clean-room verifier did not produce required evidence ${relative}`);
+    }
+    imported.push({ source: relative, destination: relative, kind: "shared" });
+  }
+  if (!(await copyEvidence(latestRelative))) {
+    throw new Error(`Clean-room verifier did not produce required evidence ${latestRelative}`);
+  }
+  imported.push({ source: latestRelative, destination: latestRelative, kind: "latest" });
+
+  const sharedImportProof = await verifyEvidenceManifest(
+    sourceRoot,
+    sharedRoots,
+    sharedManifest.artifacts,
+    sharedManifest.artifactManifestSha256,
+    { allowAdditionalArtifacts: true },
+  );
+  if (!sharedImportProof.valid) {
+    throw new Error(`Clean-room shared evidence import is incomplete: ${sharedImportProof.reason}`);
+  }
+
+  for (const [index, sourceRelative] of sharedRoots.entries()) {
+    const destinationRelative = requiredImportRoots[index];
+    if (!(await copyEvidence(sourceRelative, destinationRelative))) {
+      throw new Error(`Clean-room snapshot source disappeared: ${sourceRelative}`);
+    }
+    imported.push({ source: sourceRelative, destination: destinationRelative, kind: "snapshot" });
+  }
+
+  const expectedSnapshotArtifacts = remapEvidenceArtifacts(
+    sharedManifest.artifacts,
+    sharedRoots,
+    requiredImportRoots,
+  );
+  const expectedSnapshotSha256 = evidenceManifestSha256(expectedSnapshotArtifacts);
+  const importManifest = await buildEvidenceManifest(sourceRoot, requiredImportRoots);
+  if (
+    JSON.stringify(importManifest.artifacts) !== JSON.stringify(expectedSnapshotArtifacts) ||
+    importManifest.artifactManifestSha256 !== expectedSnapshotSha256
+  ) {
+    throw new Error("Clean-room immutable snapshot differs from the verifier evidence manifest");
+  }
+  const importedManifestProof = await verifyEvidenceManifest(
+    sourceRoot,
+    requiredImportRoots,
+    importManifest.artifacts,
+    importManifest.artifactManifestSha256,
+  );
+  if (!importedManifestProof.valid) {
+    throw new Error(`Clean-room evidence snapshot is incomplete: ${importedManifestProof.reason}`);
   }
 
   const importedReport = path.join(sourceRoot, latest.evidencePath);
   const importedReportSha256 = sha256(await readFile(importedReport));
+  pendingImportCommit = {
+    repositoryRoot: sourceRoot,
+    runDirectory: path.join(sourceRoot, runDirectory),
+    reportBytes: await readFile(importedReport),
+    terminalCommitBytes: await readFile(
+      path.join(sourceRoot, runDirectory, "terminal-commit.json"),
+    ),
+    latestBytes: await readFile(path.join(sourceRoot, latestRelative)),
+    requiredImportRoots,
+    artifacts: importManifest.artifacts,
+    manifestSha256: importManifest.artifactManifestSha256,
+    wrapperStartedAt,
+  };
   assertNotInterrupted();
   lifecycle.phase = "complete";
   return {
@@ -610,6 +679,15 @@ const execute = async () => {
     terminalEvidencePath,
     importedReport,
     importedReportSha256,
+    importedArtifactManifest: {
+      count: importManifest.artifacts.length,
+      sha256: importManifest.artifactManifestSha256,
+      verified: importedManifestProof.valid,
+      immutableSnapshot: true,
+      roots: requiredImportRoots,
+      sharedArtifactCount: sharedManifest.artifacts.length,
+      sharedSha256: sharedManifest.artifactManifestSha256,
+    },
     verifierTerminalCommit: {
       path: verifierTerminalCommitPath,
       sha256: sha256(verifierTerminalCommitBytes),
@@ -677,11 +755,37 @@ try {
         terminalError ??= new InterruptedError();
         await writeTerminalEvidence("failed", terminalError);
       } else {
-        lifecycle.phase = "complete";
-        await writeTerminalEvidence("passed");
-        if (lifecycle.interrupted) {
-          terminalError = new InterruptedError();
-          await writeTerminalEvidence("failed", terminalError);
+        try {
+          lifecycle.phase = "import-commit-prepare";
+          const preparedImportCommit = await prepareCleanRoomImportCommit({
+            ...pendingImportCommit,
+            sourceFreeze: finalPayload.sourceFreeze.terminal,
+          });
+          assertNotInterrupted();
+          lifecycle.phase = "import-commit-terminal-publication";
+          const committedImport = await finalizeCleanRoomImportCommit(
+            preparedImportCommit,
+            {
+              assertNotInterrupted,
+              publishTerminalSidecar: async (summary) => {
+                finalPayload.cleanRoomImportCommit = summary;
+                await writeTerminalEvidence("passed");
+              },
+              seal: () => {
+                // finalizeCleanRoomImportCommit performs a synchronous same-directory
+                // rename immediately after this callback, with no event-loop turn.
+                terminalComplete = true;
+                lifecycle.phase = "import-commit-sealed";
+              },
+            },
+          );
+          finalPayload.cleanRoomImportCommit = committedImport;
+          lifecycle.phase = "complete";
+        } catch (error) {
+          terminalError = error;
+          // If the atomic boundary was not sealed, contradict any prepared/passed
+          // sidecar. After sealing, sentinel absence is authoritative on rename failure.
+          if (!terminalComplete) await writeTerminalEvidence("failed", terminalError);
         }
       }
     }

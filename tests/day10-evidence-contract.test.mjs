@@ -1,0 +1,433 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import {
+  buildEvidenceManifest,
+  evidenceManifestSha256,
+  expectedCleanRoomImportRoots,
+  finalizeCleanRoomImportCommit,
+  inspectCleanRoomImportCommit,
+  isGeneratedDay10Evidence,
+  parseNullDelimitedGitPaths,
+  partitionCandidateFiles,
+  prepareCleanRoomImportCommit,
+  remapEvidenceArtifacts,
+} from "../scripts/day10-evidence-contract.mjs";
+
+const sha256 = (value) => createHash("sha256").update(value).digest("hex");
+
+async function fixture(t) {
+  const repositoryRoot = await mkdtemp(path.join(os.tmpdir(), "lumeine-evidence-contract-"));
+  t.after(async () => {
+    await rm(repositoryRoot, { recursive: true, force: true });
+  });
+  const runRelative = "docs/evidence/day10/runs/clean-room-fixture";
+  const runDirectory = path.join(repositoryRoot, ...runRelative.split("/"));
+  const requiredImportRoots = expectedCleanRoomImportRoots(runRelative);
+  for (const relativeRoot of requiredImportRoots) {
+    const absoluteRoot = path.join(repositoryRoot, ...relativeRoot.split("/"));
+    await mkdir(absoluteRoot, { recursive: true });
+    if (relativeRoot !== runRelative) {
+      await writeFile(path.join(absoluteRoot, "proof.txt"), `proof:${relativeRoot}`, "utf8");
+    }
+  }
+
+  const candidateCommit = "a".repeat(40);
+  const buildId = "b".repeat(64);
+  const startedAt = "2026-08-04T00:00:00.000Z";
+  const completedAt = "2026-08-04T00:10:00.000Z";
+  const report = {
+    schemaVersion: 1,
+    gate: "lumeine-day10",
+    mode: "full",
+    status: "passed",
+    startedAt,
+    completedAt,
+    evidencePath: `${runRelative}/verification.json`,
+    cleanup: { status: "passed" },
+    repository: {
+      commit: candidateCommit,
+      sourceFingerprint: { sha256: buildId },
+    },
+    runEnvironment: { cleanRoom: { verified: true } },
+  };
+  const reportBytes = Buffer.from(`${JSON.stringify(report, null, 2)}\n`);
+  await writeFile(path.join(runDirectory, "verification.json"), reportBytes);
+  const terminalCommit = {
+    schemaVersion: 1,
+    gate: "lumeine-day10",
+    status: "committed",
+    report: "verification.json",
+    reportSha256: sha256(reportBytes),
+    latestSha256: sha256(reportBytes),
+    startedAt,
+    completedAt,
+    committedAt: "2026-08-04T00:10:01.000Z",
+    repository: {
+      commit: candidateCommit,
+      sourceFingerprintSha256: buildId,
+    },
+  };
+  const terminalCommitBytes = Buffer.from(`${JSON.stringify(terminalCommit, null, 2)}\n`);
+  await writeFile(path.join(runDirectory, "terminal-commit.json"), terminalCommitBytes);
+  await writeFile(
+    path.join(repositoryRoot, "docs", "evidence", "day10", "verification-latest.json"),
+    reportBytes,
+  );
+  const manifest = await buildEvidenceManifest(repositoryRoot, requiredImportRoots);
+  const sourceFreeze = { phase: "terminal-publication-boundary", commit: candidateCommit };
+  return {
+    repositoryRoot,
+    runRelative,
+    runDirectory,
+    requiredImportRoots,
+    report,
+    reportBytes,
+    terminalCommit,
+    terminalCommitBytes,
+    manifest,
+    sourceFreeze,
+    terminalSummary: {
+      required: true,
+      valid: true,
+      sha256: sha256(terminalCommitBytes),
+    },
+  };
+}
+
+const prepareFixture = (data, overrides = {}) =>
+  prepareCleanRoomImportCommit({
+    repositoryRoot: data.repositoryRoot,
+    runDirectory: data.runDirectory,
+    reportBytes: data.reportBytes,
+    terminalCommitBytes: data.terminalCommitBytes,
+    latestBytes: data.reportBytes,
+    requiredImportRoots: data.requiredImportRoots,
+    artifacts: data.manifest.artifacts,
+    manifestSha256: data.manifest.artifactManifestSha256,
+    sourceFreeze: data.sourceFreeze,
+    wrapperStartedAt: "2026-08-03T23:59:00.000Z",
+    ...overrides,
+  });
+
+const finalizeFixture = (prepared, overrides = {}) => {
+  let sealed = false;
+  return {
+    get sealed() {
+      return sealed;
+    },
+    promise: finalizeCleanRoomImportCommit(prepared, {
+      assertNotInterrupted: () => {},
+      publishTerminalSidecar: async () => {},
+      seal: () => {
+        sealed = true;
+      },
+      ...overrides,
+    }),
+  };
+};
+
+test("generated evidence is excluded without hiding untracked source", () => {
+  assert.equal(
+    isGeneratedDay10Evidence(
+      "docs/evidence/day10/runs/attempt/verification.json",
+    ),
+    true,
+  );
+  assert.equal(isGeneratedDay10Evidence("docs/evidence/day10/generated/report.json"), true);
+  assert.equal(isGeneratedDay10Evidence("docs/evidence/day10/generated/.gitkeep"), false);
+  assert.equal(
+    isGeneratedDay10Evidence("docs\\evidence\\day10\\generated\\report.json"),
+    process.platform === "win32",
+  );
+  assert.equal(isGeneratedDay10Evidence("scripts/verify-day10.mjs"), false);
+  assert.deepEqual(
+    partitionCandidateFiles([
+      "scripts/verify-day10.mjs",
+      "docs/evidence/day10/runs/attempt/verification.json",
+    ]),
+    {
+      generatedEvidence: ["docs/evidence/day10/runs/attempt/verification.json"],
+      source: ["scripts/verify-day10.mjs"],
+    },
+  );
+});
+
+test("NUL-delimited Git paths preserve whitespace-only untracked names", () => {
+  assert.deepEqual(parseNullDelimitedGitPaths("\u00a0\0 \0\t\0"), ["\u00a0", " ", "\t"]);
+});
+
+test("a partial clean-room copy without wrapper import commit is rejected", async (t) => {
+  const data = await fixture(t);
+  const inspected = await inspectCleanRoomImportCommit({
+    repositoryRoot: data.repositoryRoot,
+    runDirectory: data.runDirectory,
+    report: data.report,
+    reportBytes: data.reportBytes,
+    terminalCommit: data.terminalSummary,
+  });
+  assert.equal(inspected.required, true);
+  assert.equal(inspected.valid, false);
+  assert.equal(inspected.reason, "missing-clean-room-import-commit");
+});
+
+test("wrapper commit binds every imported artifact and rejects later drift", async (t) => {
+  const data = await fixture(t);
+  const prepared = await prepareFixture(data);
+  const finalization = finalizeFixture(prepared);
+  const published = await finalization.promise;
+  assert.match(published.sha256, /^[a-f0-9]{64}$/u);
+  assert.equal(finalization.sealed, true);
+
+  const valid = await inspectCleanRoomImportCommit({
+    repositoryRoot: data.repositoryRoot,
+    runDirectory: data.runDirectory,
+    report: data.report,
+    reportBytes: data.reportBytes,
+    terminalCommit: data.terminalSummary,
+  });
+  assert.equal(valid.valid, true);
+
+  const screenshotProof = path.join(
+    data.repositoryRoot,
+    ...data.requiredImportRoots.find((relative) => relative.endsWith("/screenshots")).split("/"),
+    "proof.txt",
+  );
+  await writeFile(screenshotProof, "tampered", "utf8");
+  const drifted = await inspectCleanRoomImportCommit({
+    repositoryRoot: data.repositoryRoot,
+    runDirectory: data.runDirectory,
+    report: data.report,
+    reportBytes: await readFile(path.join(data.runDirectory, "verification.json")),
+    terminalCommit: data.terminalSummary,
+  });
+  assert.equal(drifted.valid, false);
+  assert.match(drifted.reason, /artifact(?: set)? drifted/u);
+});
+
+test("later shared-output changes do not invalidate the immutable Run-1 snapshot", async (t) => {
+  const data = await fixture(t);
+  const prepared = await prepareFixture(data);
+  await finalizeFixture(prepared).promise;
+  const sharedGenerated = path.join(
+    data.repositoryRoot,
+    "docs",
+    "evidence",
+    "day10",
+    "generated",
+  );
+  await mkdir(sharedGenerated, { recursive: true });
+  await writeFile(path.join(sharedGenerated, "later-run.json"), "later run", "utf8");
+
+  const inspected = await inspectCleanRoomImportCommit({
+    repositoryRoot: data.repositoryRoot,
+    runDirectory: data.runDirectory,
+    report: data.report,
+    reportBytes: data.reportBytes,
+    terminalCommit: data.terminalSummary,
+  });
+  assert.equal(inspected.valid, true);
+});
+
+test("terminal-sidecar failure cannot publish the import sentinel", async (t) => {
+  const data = await fixture(t);
+  const prepared = await prepareFixture(data);
+  const finalization = finalizeFixture(prepared, {
+    publishTerminalSidecar: async () => {
+      throw new Error("injected sidecar failure");
+    },
+  });
+  await assert.rejects(finalization.promise, /injected sidecar failure/u);
+  assert.equal(finalization.sealed, false);
+
+  const inspected = await inspectCleanRoomImportCommit({
+    repositoryRoot: data.repositoryRoot,
+    runDirectory: data.runDirectory,
+    report: data.report,
+    reportBytes: data.reportBytes,
+    terminalCommit: data.terminalSummary,
+  });
+  assert.equal(inspected.reason, "missing-clean-room-import-commit");
+});
+
+test("interruption after the sidecar cannot publish the import sentinel", async (t) => {
+  const data = await fixture(t);
+  const prepared = await prepareFixture(data);
+  let interrupted = false;
+  let sealed = false;
+  await assert.rejects(
+    finalizeCleanRoomImportCommit(prepared, {
+      assertNotInterrupted: () => {
+        if (interrupted) throw new Error("injected interrupt");
+      },
+      publishTerminalSidecar: async () => {
+        interrupted = true;
+      },
+      seal: () => {
+        sealed = true;
+      },
+    }),
+    /injected interrupt/u,
+  );
+  assert.equal(sealed, false);
+
+  const inspected = await inspectCleanRoomImportCommit({
+    repositoryRoot: data.repositoryRoot,
+    runDirectory: data.runDirectory,
+    report: data.report,
+    reportBytes: data.reportBytes,
+    terminalCommit: data.terminalSummary,
+  });
+  assert.equal(inspected.reason, "missing-clean-room-import-commit");
+});
+
+test("an existing sentinel prevents terminal sidecar publication", async (t) => {
+  const data = await fixture(t);
+  const prepared = await prepareFixture(data);
+  await writeFile(prepared.target, "stale sentinel", "utf8");
+  let sidecarPublished = false;
+  const finalization = finalizeFixture(prepared, {
+    publishTerminalSidecar: async () => {
+      sidecarPublished = true;
+    },
+  });
+  await assert.rejects(finalization.promise, /evidence path already exists/iu);
+  assert.equal(sidecarPublished, false);
+  assert.equal(finalization.sealed, false);
+});
+
+test("caller-mutated absolute paths cannot escape the validated evidence tree", async (t) => {
+  const data = await fixture(t);
+  const prepared = await prepareFixture(data);
+  const escaped = path.join(data.repositoryRoot, "escaped-outside-evidence.json");
+  const callerMutated = {
+    ...prepared,
+    target: escaped,
+    temporary: `${escaped}.tmp`,
+  };
+  await finalizeFixture(callerMutated).promise;
+  assert.equal(existsSync(escaped), false);
+  assert.equal(existsSync(prepared.target), true);
+});
+
+test("terminal seal and atomic rename expose no asynchronous signal window", async (t) => {
+  const data = await fixture(t);
+  const prepared = await prepareFixture(data);
+  let sealed = false;
+  let queuedSignalObservedSentinel = null;
+  await finalizeCleanRoomImportCommit(prepared, {
+    assertNotInterrupted: () => {},
+    publishTerminalSidecar: async () => {},
+    seal: () => {
+      sealed = true;
+      queueMicrotask(() => {
+        queuedSignalObservedSentinel = existsSync(prepared.target);
+      });
+    },
+  });
+  await Promise.resolve();
+  assert.equal(sealed, true);
+  assert.equal(queuedSignalObservedSentinel, true);
+});
+
+test("raw report bytes cannot be detached from the parsed report object", async (t) => {
+  const data = await fixture(t);
+  const detachedReport = structuredClone(data.report);
+  detachedReport.repository.commit = "c".repeat(40);
+  const inspected = await inspectCleanRoomImportCommit({
+    repositoryRoot: data.repositoryRoot,
+    runDirectory: data.runDirectory,
+    report: detachedReport,
+    reportBytes: data.reportBytes,
+    terminalCommit: data.terminalSummary,
+  });
+  assert.equal(inspected.valid, false);
+  assert.equal(inspected.reason, "clean-room-report-object-bytes-mismatch");
+
+  const detachedBytes = Buffer.from(
+    `${JSON.stringify({ ...data.report, status: "failed" }, null, 2)}\n`,
+  );
+  await assert.rejects(
+    prepareFixture(data, { reportBytes: detachedBytes, latestBytes: detachedBytes }),
+    /raw bytes are detached/u,
+  );
+});
+
+test("snapshot manifest includes nested files named like the outer sentinel", async (t) => {
+  const data = await fixture(t);
+  const screenshotRoot = data.requiredImportRoots.find((relative) =>
+    relative.endsWith("/screenshots"),
+  );
+  const nestedSentinel = path.join(
+    data.repositoryRoot,
+    ...screenshotRoot.split("/"),
+    "clean-room-import-commit.json",
+  );
+  await writeFile(nestedSentinel, "nested proof", "utf8");
+  const manifest = await buildEvidenceManifest(data.repositoryRoot, data.requiredImportRoots);
+  assert.ok(
+    manifest.artifacts.some((artifact) =>
+      artifact.path.endsWith("/screenshots/clean-room-import-commit.json"),
+    ),
+  );
+});
+
+test("symbolic-link or junction traversal is rejected", async (t) => {
+  const data = await fixture(t);
+  const outside = path.join(data.repositoryRoot, "outside-evidence");
+  await mkdir(outside, { recursive: true });
+  await writeFile(path.join(outside, "escape.txt"), "escape", "utf8");
+  const screenshotRoot = data.requiredImportRoots.find((relative) =>
+    relative.endsWith("/screenshots"),
+  );
+  const link = path.join(data.repositoryRoot, ...screenshotRoot.split("/"), "escape-link");
+  try {
+    await symlink(outside, link, process.platform === "win32" ? "junction" : "dir");
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "EPERM") {
+      t.skip("Host policy does not allow creating a test junction");
+      return;
+    }
+    throw error;
+  }
+  await assert.rejects(
+    buildEvidenceManifest(data.repositoryRoot, data.requiredImportRoots),
+    /symbolic link|junction|unsupported evidence entry/iu,
+  );
+});
+
+test("shared verifier artifacts remap one-to-one into immutable snapshot roots", async (t) => {
+  const data = await fixture(t);
+  const sharedRoots = data.requiredImportRoots.map((root) =>
+    root.replace("/clean-room-import/", "/shared-import/"),
+  );
+  const sharedArtifacts = data.manifest.artifacts.map((artifact, index) => ({
+    ...artifact,
+    path: artifact.path.replace(data.requiredImportRoots[index % 6], sharedRoots[index % 6]),
+  }));
+  // Use one artifact from every root to make ambiguity and omission observable.
+  const representativeArtifacts = data.requiredImportRoots.map((root, index) => {
+    const artifact = data.manifest.artifacts.find((candidate) =>
+      candidate.path.startsWith(`${root}/`),
+    );
+    return {
+      ...artifact,
+      path: artifact.path.replace(root, sharedRoots[index]),
+    };
+  });
+  const remapped = remapEvidenceArtifacts(
+    representativeArtifacts,
+    sharedRoots,
+    data.requiredImportRoots,
+  );
+  assert.deepEqual(
+    remapped.map((artifact) => artifact.path),
+    data.manifest.artifacts.map((artifact) => artifact.path),
+  );
+  assert.match(evidenceManifestSha256(remapped), /^[a-f0-9]{64}$/u);
+  assert.ok(sharedArtifacts.length > 0);
+});
