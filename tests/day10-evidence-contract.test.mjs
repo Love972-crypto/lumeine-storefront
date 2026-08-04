@@ -161,6 +161,39 @@ test("NUL-delimited Git paths preserve whitespace-only untracked names", () => {
   assert.deepEqual(parseNullDelimitedGitPaths("\u00a0\0 \0\t\0"), ["\u00a0", " ", "\t"]);
 });
 
+test("cold workspace lifecycle and verifier order build contracts before typecheck", async () => {
+  const repositoryRoot = path.resolve(import.meta.dirname, "..");
+  const databasePackage = JSON.parse(
+    await readFile(path.join(repositoryRoot, "packages", "database", "package.json"), "utf8"),
+  );
+  const rootPackage = JSON.parse(
+    await readFile(path.join(repositoryRoot, "package.json"), "utf8"),
+  );
+  const verifierSource = await readFile(
+    path.join(repositoryRoot, "scripts", "verify-day10.mjs"),
+    "utf8",
+  );
+  for (const lifecycle of ["preinstall", "install", "postinstall", "prepare"]) {
+    assert.equal(
+      databasePackage.scripts?.[lifecycle],
+      undefined,
+      `database must not compile during npm ci via ${lifecycle}`,
+    );
+  }
+  assert.match(
+    rootPackage.scripts?.["build:all"] ?? "",
+    /^npm run build:contracts && npm run build:database &&/u,
+  );
+  const buildGateIndex = verifierSource.indexOf('id: "build"');
+  const typecheckGateIndex = verifierSource.indexOf('id: "typecheck"');
+  assert.ok(buildGateIndex >= 0, "Day-10 verifier must declare the build gate");
+  assert.ok(typecheckGateIndex >= 0, "Day-10 verifier must declare the typecheck gate");
+  assert.ok(
+    buildGateIndex < typecheckGateIndex,
+    "clean verifier must build generated workspace declarations before typecheck",
+  );
+});
+
 test("a partial clean-room copy without wrapper import commit is rejected", async (t) => {
   const data = await fixture(t);
   const inspected = await inspectCleanRoomImportCommit({
