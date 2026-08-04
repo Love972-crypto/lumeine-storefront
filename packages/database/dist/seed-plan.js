@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { ADMIN_PERMISSIONS, ADMIN_ROLES, ROLE_PERMISSIONS, } from "@lumeine/contracts";
 const publishedAt = new Date("2026-07-01T00:00:00.000Z");
 export function deterministicId(value) {
     const hash = createHash("sha256").update(`lumeine:${value}`).digest("hex");
@@ -14,35 +15,6 @@ function skuPart(value) {
 function mediaStorageKey(url) {
     return url.replace(/^\//, "").replace(/\?.*$/, "");
 }
-const permissionKeys = [
-    "catalogue.read",
-    "catalogue.write",
-    "inventory.read",
-    "inventory.write",
-    "orders.read",
-    "orders.write",
-    "refunds.create",
-    "shipments.create",
-    "customers.read",
-    "admins.manage",
-    "settings.manage",
-    "audit.read",
-];
-const roleDefinitions = {
-    owner: permissionKeys,
-    manager: permissionKeys.filter((key) => key !== "admins.manage"),
-    catalogue: ["catalogue.read", "catalogue.write", "inventory.read"],
-    fulfilment: [
-        "catalogue.read",
-        "inventory.read",
-        "inventory.write",
-        "orders.read",
-        "orders.write",
-        "shipments.create",
-        "customers.read",
-    ],
-    support: ["catalogue.read", "orders.read", "orders.write", "customers.read"],
-};
 export function buildSeedPlan(fixture, initialStock = 8) {
     if (!Number.isSafeInteger(initialStock) || initialStock < 0) {
         throw new Error("Initial stock must be a non-negative integer");
@@ -191,19 +163,19 @@ export function buildSeedPlan(fixture, initialStock = 8) {
             collectionProductRows.push({ collectionId, productId, sortOrder });
         });
     }
-    const permissionRows = permissionKeys.map((key) => ({
+    const permissionRows = ADMIN_PERMISSIONS.map((key) => ({
         id: deterministicId(`permission:${key}`),
         key,
         description: `Allows ${key.replace(".", " ")}`,
     }));
-    const roleRows = Object.keys(roleDefinitions).map((key) => ({
+    const roleRows = ADMIN_ROLES.map((key) => ({
         id: deterministicId(`role:${key}`),
         key,
         name: key.charAt(0).toUpperCase() + key.slice(1),
         description: `LUMEINE ${key} role`,
         system: true,
     }));
-    const rolePermissionRows = Object.entries(roleDefinitions).flatMap(([role, assignedPermissions]) => assignedPermissions.map((permission) => ({
+    const rolePermissionRows = Object.entries(ROLE_PERMISSIONS).flatMap(([role, assignedPermissions]) => assignedPermissions.map((permission) => ({
         roleId: deterministicId(`role:${role}`),
         permissionId: deterministicId(`permission:${permission}`),
     })));

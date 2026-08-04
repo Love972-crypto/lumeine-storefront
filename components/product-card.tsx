@@ -15,7 +15,7 @@ export function ProductCard({
   product: Product;
   position: number;
 }) {
-  const { wishlist, toggleWishlist, addToCart } = useStore();
+  const { wishlist, toggleWishlist, addToCart, hydrated } = useStore();
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [selectedSize, setSelectedSize] = useState("");
   const [added, setAdded] = useState(false);
@@ -32,7 +32,7 @@ export function ProductCard({
   };
 
   const commitQuickAdd = () => {
-    if (!selectedSize) return;
+    if (!hydrated || !selectedSize) return;
     addToCart(
       {
         productId: product.id,
@@ -98,6 +98,7 @@ export function ProductCard({
           type="button"
           aria-label={saved ? `Remove ${product.name} from wishlist` : `Save ${product.name}`}
           aria-pressed={saved}
+          disabled={!hydrated}
           onClick={() => toggleWishlist(product.id)}
         >
           <Heart
@@ -118,6 +119,7 @@ export function ProductCard({
               ? `Close size selector for ${product.name}`
               : `Quick add ${product.name} to Bag`
           }
+          disabled={!hydrated}
           onClick={() => setQuickAddOpen((value) => !value)}
         >
           <Plus aria-hidden="true" size={16} />
@@ -153,7 +155,7 @@ export function ProductCard({
             <button
               className="quick-add-submit"
               type="button"
-              disabled={!selectedSize}
+              disabled={!hydrated || !selectedSize}
               onClick={commitQuickAdd}
               aria-live="polite"
             >

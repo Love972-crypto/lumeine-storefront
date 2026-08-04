@@ -1,6 +1,27 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+@source "../app";
+@source "../components";
+@source "../lib";
+
+@font-face {
+  font-family: "Cormorant Garamond";
+  src: url("/fonts/cormorant-garamond-latin.woff2") format("woff2");
+  font-display: swap;
+  font-style: normal;
+  font-weight: 400 600;
+}
+
+@font-face {
+  font-family: "Manrope";
+  src: url("/fonts/manrope-latin.woff2") format("woff2");
+  font-display: swap;
+  font-style: normal;
+  font-weight: 400 600;
+}
 
 :root {
+  --font-display: "Cormorant Garamond";
+  --font-sans: "Manrope";
   --ink: #21171d;
   --ivory: #f7f2e9;
   --paper: #fcfaf6;
@@ -130,6 +151,30 @@ h3 {
 
 .skip-link:focus {
   transform: translateY(0);
+}
+
+.offline-navigation-notice {
+  position: fixed;
+  z-index: 1200;
+  right: clamp(14px, 3vw, 32px);
+  bottom: clamp(14px, 3vw, 32px);
+  width: min(390px, calc(100vw - 28px));
+  margin: 0;
+  border: 1px solid rgba(247, 242, 233, 0.34);
+  padding: 14px 18px;
+  background: var(--ink);
+  box-shadow: 0 18px 60px rgba(15, 8, 12, 0.28);
+  color: var(--ivory);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.wishlist-button:disabled,
+.quick-add-trigger:disabled,
+.detail-wishlist:disabled,
+.add-to-bag:disabled {
+  cursor: wait;
+  opacity: 0.58;
 }
 
 .eyebrow {
@@ -356,6 +401,14 @@ h3 {
   padding: 22px;
   background: var(--ink);
   color: var(--ivory);
+  contain: layout paint style;
+}
+
+.mobile-menu[hidden] {
+  display: none;
+}
+
+.mobile-menu.is-open {
   animation: menu-in 260ms ease both;
 }
 
@@ -945,7 +998,7 @@ h3 {
   right: 12px;
   bottom: 12px;
   display: flex;
-  min-height: 42px;
+  min-height: 44px;
   align-items: center;
   gap: 7px;
   border: 0;
@@ -996,8 +1049,8 @@ h3 {
 }
 
 .size-row button {
-  min-width: 38px;
-  min-height: 38px;
+  min-width: 44px;
+  min-height: 44px;
   border: 1px solid var(--line);
   background: transparent;
   font-size: 0.66rem;
@@ -1013,7 +1066,7 @@ h3 {
 .quick-add-submit {
   display: flex;
   width: 100%;
-  min-height: 41px;
+  min-height: 44px;
   align-items: center;
   justify-content: center;
   gap: 8px;
@@ -1146,7 +1199,7 @@ h3 {
 .filter-bar input,
 .filter-bar select {
   width: 100%;
-  min-height: 43px;
+  min-height: 44px;
   border: 1px solid var(--line);
   border-radius: 0;
   background: transparent;
@@ -6594,7 +6647,7 @@ h3 {
 }
 
 .catalogue-refine__search-control input {
-  min-height: 42px;
+  min-height: 44px;
   border: 0;
   padding: 0;
 }
@@ -7953,6 +8006,11 @@ h3 {
 .story-page--maison .story-principles .eyebrow {
   margin: 22px 0 0;
   color: var(--muted);
+}
+
+/* Keep small principle copy readable throughout its entrance transition. */
+.site-motion-ready .story-page--maison .story-principles > article[data-site-reveal] {
+  opacity: 1;
 }
 
 .story-page--maison .story-principles h3 {
@@ -9856,32 +9914,8 @@ h3 {
   z-index: 2;
 }
 
-.mobile-menu .mobile-nav a {
-  animation: site-mobile-link-in 560ms var(--ease-editorial) both;
-}
-
-.mobile-menu .mobile-nav a:nth-child(2) {
-  animation-delay: 45ms;
-}
-
-.mobile-menu .mobile-nav a:nth-child(3) {
-  animation-delay: 90ms;
-}
-
-.mobile-menu .mobile-nav a:nth-child(4) {
-  animation-delay: 135ms;
-}
-
-.mobile-menu .mobile-nav a:nth-child(5) {
-  animation-delay: 180ms;
-}
-
-.mobile-menu .mobile-nav a:nth-child(6) {
-  animation-delay: 225ms;
-}
-
-.mobile-menu .mobile-nav a:nth-child(7) {
-  animation-delay: 270ms;
+.mobile-menu.is-open .mobile-nav {
+  animation: site-mobile-link-in 460ms var(--ease-editorial) both;
 }
 
 .mobile-nav a[aria-current="page"] {
@@ -10280,7 +10314,7 @@ h3 {
   }
 
   .site-header::after,
-  .mobile-menu .mobile-nav a,
+  .mobile-menu.is-open .mobile-nav,
   .story-hero__copy > *,
   .catalogue-search-hero::after,
   .catalogue-editorial-hero__halo,

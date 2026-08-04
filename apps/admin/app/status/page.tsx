@@ -1,6 +1,7 @@
-import Link from "next/link";
+"use client";
 
-export const dynamic = "force-dynamic";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
 
 type ApiHealth = {
   status: string;
@@ -14,40 +15,121 @@ type CataloguePage = {
   };
 };
 
-async function readApi<T>(path: string): Promise<T> {
-  const origin = process.env.LUMEINE_API_INTERNAL_URL ?? "http://127.0.0.1:4000";
-  const response = await fetch(`${origin}${path}`, {
+type ApiEnvelope<T> = {
+  ok: boolean;
+  data: T;
+};
+
+type StatusPhase = "checking" | "connected" | "unavailable" | "timeout";
+
+type StatusSnapshot = {
+  phase: StatusPhase;
+  health: ApiHealth | null;
+  catalogue: CataloguePage | null;
+  message: string;
+  lastChecked: Date | null;
+};
+
+const initialSnapshot: StatusSnapshot = {
+  phase: "checking",
+  health: null,
+  catalogue: null,
+  message: "Checking the local commerce API…",
+  lastChecked: null,
+};
+
+const apiBase = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:4000/v1")
+  .replace(/\/$/u, "");
+
+async function readApi<T>(path: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch(`${apiBase}${path}`, {
     cache: "no-store",
-    signal: AbortSignal.timeout(2_500),
+    credentials: "include",
+    signal,
   });
 
   if (!response.ok) {
     throw new Error(`API returned HTTP ${response.status}`);
   }
 
-  const payload = (await response.json()) as { ok: boolean; data: T };
-  if (!payload.ok) {
-    throw new Error("API returned an unsuccessful envelope");
+  const payload = (await response.json()) as ApiEnvelope<T>;
+  if (!payload.ok || payload.data === undefined) {
+    throw new Error("API returned an invalid response envelope");
   }
 
   return payload.data;
 }
 
-export default async function SystemStatusPage() {
-  let health: ApiHealth | null = null;
-  let catalogue: CataloguePage | null = null;
-  let errorMessage: string | null = null;
+function checkedAt(value: Date | null): string {
+  if (!value) return "Not checked yet";
+  return new Intl.DateTimeFormat("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).format(value);
+}
 
-  try {
-    [health, catalogue] = await Promise.all([
-      readApi<ApiHealth>("/health"),
-      readApi<CataloguePage>("/v1/products?page=1"),
-    ]);
-  } catch (error) {
-    errorMessage = error instanceof Error ? error.message : "API connection failed";
-  }
+export default function SystemStatusPage() {
+  const [snapshot, setSnapshot] = useState<StatusSnapshot>(initialSnapshot);
 
-  const connected = health?.status === "ok";
+  const refresh = useCallback(async () => {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 2_500);
+
+    setSnapshot((current) => ({
+      ...current,
+      phase: "checking",
+      message: "Checking the local commerce API…",
+    }));
+
+    try {
+      const [health, catalogue] = await Promise.all([
+        readApi<ApiHealth>("/health", controller.signal),
+        readApi<CataloguePage>("/products?page=1", controller.signal),
+      ]);
+      const connected = health.status === "ok";
+      setSnapshot({
+        phase: connected ? "connected" : "unavailable",
+        health,
+        catalogue,
+        message: connected
+          ? "Healthy and accepting local requests"
+          : "API replied, but did not report a healthy state.",
+        lastChecked: new Date(),
+      });
+    } catch (error) {
+      const timedOut =
+        typeof error === "object" && error !== null && "name" in error && error.name === "AbortError";
+      setSnapshot({
+        phase: timedOut ? "timeout" : "unavailable",
+        health: null,
+        catalogue: null,
+        message: timedOut
+          ? "The API did not answer within 2.5 seconds."
+          : error instanceof Error
+            ? error.message
+            : "API connection failed",
+        lastChecked: new Date(),
+      });
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }, []);
+
+  useEffect(() => {
+    const task = window.setTimeout(() => void refresh(), 0);
+    return () => window.clearTimeout(task);
+  }, [refresh]);
+
+  const connected = snapshot.phase === "connected";
+  const stateLabel =
+    snapshot.phase === "checking"
+      ? "Checking API"
+      : snapshot.phase === "timeout"
+        ? "API timed out"
+        : connected
+          ? "API connected"
+          : "API unavailable";
 
   return (
     <main className="status-page">
@@ -61,26 +143,37 @@ export default async function SystemStatusPage() {
           <p className="eyebrow">SYSTEM / LIVE LOCAL</p>
           <h1>Commerce<br />pulse.</h1>
         </div>
-        <div className={`live-indicator ${connected ? "is-live" : "is-down"}`}>
-          <i aria-hidden="true" />
-          <span>{connected ? "API connected" : "API unavailable"}</span>
+        <div className="status-actions">
+          <div
+            className={`live-indicator is-${snapshot.phase}`}
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <i aria-hidden="true" />
+            <span>{stateLabel}</span>
+          </div>
+          <button type="button" onClick={() => void refresh()} disabled={snapshot.phase === "checking"}>
+            {snapshot.phase === "checking" ? "Checking…" : "Retry connection"}
+          </button>
+          <small>Last checked: {checkedAt(snapshot.lastChecked)}</small>
         </div>
       </section>
 
       <section className="status-grid" aria-label="Live backend status">
         <article>
           <span>01 / SERVICE</span>
-          <strong>{health?.service ?? "lumeine-api"}</strong>
-          <p>{connected ? "Healthy and accepting local requests" : errorMessage}</p>
+          <strong>{snapshot.health?.service ?? "lumeine-api"}</strong>
+          <p>{snapshot.message}</p>
         </article>
         <article>
           <span>02 / STORAGE</span>
-          <strong>{health?.storeDriver ?? "Unavailable"}</strong>
-          <p>Local validation mode; MySQL is required for production.</p>
+          <strong>{snapshot.health?.storeDriver ?? "Unavailable"}</strong>
+          <p>Local validation mode; MySQL is required for the durable release proof.</p>
         </article>
         <article>
           <span>03 / CATALOGUE</span>
-          <strong>{catalogue?.pageInfo.totalItems ?? "—"}</strong>
+          <strong>{snapshot.catalogue?.pageInfo.totalItems ?? "—"}</strong>
           <p>Published products returned by the commerce API.</p>
         </article>
         <article>

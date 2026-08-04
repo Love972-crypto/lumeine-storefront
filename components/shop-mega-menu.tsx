@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowUpRight, ChevronDown } from "lucide-react";
 import {
+  memo,
   type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -63,7 +64,10 @@ const shopGroups = [
 const menuId = "desktop-shop-mega-menu";
 const triggerId = "desktop-shop-mega-trigger";
 
-export function ShopMegaMenu({ open, onOpenChange }: ShopMegaMenuProps) {
+export const ShopMegaMenu = memo(function ShopMegaMenu({
+  open,
+  onOpenChange,
+}: ShopMegaMenuProps) {
   const pathname = usePathname();
   const shopActive =
     pathname === "/shop" || pathname.startsWith("/collections/");
@@ -280,6 +284,9 @@ export function ShopMegaMenu({ open, onOpenChange }: ShopMegaMenuProps) {
               <img
                 src="/images/products-v3/35-aria-ivory-sculpted-saree.webp"
                 alt="Model wearing the ivory Aria Sculpted Saree"
+                loading="lazy"
+                fetchPriority="low"
+                decoding="async"
               />
               <span>Atelier study 05</span>
             </span>
@@ -303,4 +310,4 @@ export function ShopMegaMenu({ open, onOpenChange }: ShopMegaMenuProps) {
       </div>
     </div>
   );
-}
+});

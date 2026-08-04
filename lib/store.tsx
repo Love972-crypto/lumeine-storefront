@@ -87,13 +87,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           [],
         ),
       );
-      setWishlist(
-        readJson(WISHLIST_KEY, isWishlist, []),
-      );
+      setWishlist(readJson(WISHLIST_KEY, isWishlist, []));
       setHydrated(true);
     }, 0);
     return () => window.clearTimeout(hydrationTask);
   }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.storeHydrated = hydrated ? "true" : "false";
+    return () => {
+      delete document.documentElement.dataset.storeHydrated;
+    };
+  }, [hydrated]);
 
   useEffect(() => {
     if (hydrated) window.localStorage.setItem(CART_KEY, JSON.stringify(cart));
@@ -124,6 +129,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const addToCart = useCallback(
     (line: Omit<CartLine, "quantity">, quantity = 1) => {
+      if (!hydrated) return;
       setCart((current) => {
         const index = current.findIndex(
           (item) =>
@@ -139,22 +145,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         );
       });
     },
-    [],
+    [hydrated],
   );
 
   const removeFromCart = useCallback((index: number) => {
+    if (!hydrated) return;
     setCart((current) => current.filter((_, itemIndex) => itemIndex !== index));
-  }, []);
+  }, [hydrated]);
 
   const updateQuantity = useCallback((index: number, quantity: number) => {
+    if (!hydrated) return;
     setCart((current) =>
       current.map((item, itemIndex) =>
         itemIndex === index ? { ...item, quantity: Math.max(1, Math.min(10, quantity)) } : item,
       ),
     );
-  }, []);
+  }, [hydrated]);
 
   const updateSize = useCallback((index: number, size: string) => {
+    if (!hydrated) return;
     setCart((current) => {
       const target = current[index];
       if (!target || target.size === size) return current;
@@ -176,26 +185,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           : item,
       );
     });
-  }, []);
+  }, [hydrated]);
 
   const toggleWishlist = useCallback((productId: string) => {
+    if (!hydrated) return;
     setWishlist((current) =>
       current.includes(productId)
         ? current.filter((id) => id !== productId)
         : [...current, productId],
     );
-  }, []);
+  }, [hydrated]);
 
   const moveToWishlist = useCallback((index: number) => {
+    if (!hydrated) return;
     const line = cart[index];
     if (!line) return;
     setWishlist((saved) =>
       saved.includes(line.productId) ? saved : [...saved, line.productId],
     );
     setCart((current) => current.filter((_, itemIndex) => itemIndex !== index));
-  }, [cart]);
+  }, [cart, hydrated]);
 
-  const clearCart = useCallback(() => setCart([]), []);
+  const clearCart = useCallback(() => {
+    if (hydrated) setCart([]);
+  }, [hydrated]);
 
   const value = useMemo(
     () => ({

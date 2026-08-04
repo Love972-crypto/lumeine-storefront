@@ -6,16 +6,16 @@ import {
   OpaqueTokenSchema,
 } from "./primitives.js";
 
-export const AdminRoleSchema = z.enum([
+export const ADMIN_ROLES = [
   "owner",
   "manager",
   "catalogue",
   "fulfilment",
   "support",
   "analyst",
-]);
+] as const;
 
-export const AdminPermissionSchema = z.enum([
+export const ADMIN_PERMISSIONS = [
   "admin.users.read",
   "admin.users.write",
   "catalogue.read",
@@ -35,13 +35,16 @@ export const AdminPermissionSchema = z.enum([
   "audit.read",
   "settings.read",
   "settings.write",
-]);
+] as const;
+
+export const AdminRoleSchema = z.enum(ADMIN_ROLES);
+export const AdminPermissionSchema = z.enum(ADMIN_PERMISSIONS);
 
 export type AdminRole = z.infer<typeof AdminRoleSchema>;
 export type AdminPermission = z.infer<typeof AdminPermissionSchema>;
 
 export const ROLE_PERMISSIONS = {
-  owner: AdminPermissionSchema.options,
+  owner: ADMIN_PERMISSIONS,
   manager: [
     "catalogue.read",
     "catalogue.write",
@@ -95,6 +98,17 @@ export const ROLE_PERMISSIONS = {
   ],
 } as const satisfies Record<AdminRole, readonly AdminPermission[]>;
 
+/**
+ * Resolve the effective permission set for one or more roles. Both the API
+ * authorizer and the database seed consume this registry so role behavior
+ * cannot drift between runtime and persistence.
+ */
+export function permissionsForRoles(
+  roles: readonly AdminRole[],
+): readonly AdminPermission[] {
+  return [...new Set(roles.flatMap((role) => ROLE_PERMISSIONS[role]))];
+}
+
 export const AdminLoginRequestSchema = z.strictObject({
   email: EmailSchema,
   password: z.string().min(12).max(128),
@@ -136,34 +150,13 @@ export const AdminSessionSchema = z.strictObject({
   idleExpiresAt: IsoDateTimeSchema,
 });
 
-export const AdminTwoFactorSetupSchema = z.strictObject({
-  provisioningUri: z.string().url().max(2048),
-  secretMasked: z.string().min(8).max(64),
-  recoveryCodes: z.array(z.string().min(8).max(64)).min(5).max(20),
-});
-
-export const AdminConfirmTwoFactorSetupRequestSchema = z.strictObject({
-  code: AdminTwoFactorCodeSchema,
-});
-
-export const CreateAdminUserRequestSchema = z.strictObject({
-  email: EmailSchema,
-  displayName: z.string().trim().min(2).max(100),
-  roles: z.array(AdminRoleSchema).min(1).max(AdminRoleSchema.options.length),
-});
-
-export const UpdateAdminRolesRequestSchema = z.strictObject({
-  roles: z.array(AdminRoleSchema).min(1).max(AdminRoleSchema.options.length),
-});
-
 export const AdminAuditLogSchema = z.strictObject({
   id: EntityIdSchema,
-  actorAdminId: EntityIdSchema,
+  actorId: EntityIdSchema,
   action: z.string().min(3).max(120),
-  targetType: z.string().min(1).max(100),
-  targetId: z.string().min(1).max(160),
+  resourceType: z.string().min(1).max(100),
+  resourceId: z.string().min(1).max(160),
   requestId: z.string().min(8).max(128),
-  ipAddress: z.union([z.ipv4(), z.ipv6()]),
   metadata: z.record(z.string(), z.unknown()),
   createdAt: IsoDateTimeSchema,
 });

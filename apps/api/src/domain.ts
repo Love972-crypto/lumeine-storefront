@@ -106,7 +106,7 @@ export type InventoryReservation = {
 
 export type GuestSession = {
   id: string;
-  csrfToken: string;
+  csrfTokenHash: string;
   createdAt: ISODateTime;
   expiresAt: ISODateTime;
 };
@@ -354,19 +354,23 @@ export type AdminUser = {
   totpSecret: string;
   roles: AdminRole[];
   active: boolean;
+  failedLoginCount: number;
+  lockedUntil: ISODateTime | null;
+  lastLoginAt: ISODateTime | null;
   createdAt: ISODateTime;
 };
 
 export type AdminSession = {
   id: string;
   adminUserId: string;
-  csrfToken: string;
+  csrfTokenHash: string;
   createdAt: ISODateTime;
+  lastSeenAt: ISODateTime;
   expiresAt: ISODateTime;
 };
 
 export type AdminLoginChallenge = {
-  token: string;
+  id: string;
   adminUserId: string;
   createdAt: ISODateTime;
   expiresAt: ISODateTime;
@@ -400,7 +404,7 @@ export type OutboxMessage = {
   topic: string;
   recipient: string;
   payload: Record<string, unknown>;
-  status: "pending" | "processing" | "sent" | "failed";
+  status: "pending" | "processing" | "sent" | "failed" | "dead_letter";
   attempts: number;
   nextAttemptAt: ISODateTime;
   lastError: string | null;

@@ -1,13 +1,11 @@
 import { z } from "zod";
 import {
-  AdminConfirmTwoFactorSetupRequestSchema,
+  AdminAuditLogSchema,
   AdminLoginChallengeSchema,
   AdminLoginRequestSchema,
   AdminSessionSchema,
   AdminUserSchema,
   AdminVerifyTwoFactorRequestSchema,
-  CreateAdminUserRequestSchema,
-  UpdateAdminRolesRequestSchema,
 } from "./admin.js";
 import {
   CollectionSummarySchema,
@@ -41,6 +39,8 @@ import {
   ReturnItemSchema,
   ReturnListSchema,
   ReturnRequestRecordSchema,
+  ShippingServiceabilityRequestSchema,
+  ShippingServiceabilityResponseSchema,
   VerifyRazorpayPaymentRequestSchema,
 } from "./commerce.js";
 import {
@@ -55,11 +55,12 @@ import {
   InventorySnapshotSchema,
 } from "./inventory.js";
 import { NotificationEventSchema } from "./notifications.js";
-import { API_PATHS } from "./paths.js";
+import { API_PATHS, type ApiPath } from "./paths.js";
 import {
   AddCartItemRequestSchema,
   AddWishlistItemRequestSchema,
   CartSchema,
+  CreateGuestSessionRequestSchema,
   GuestSessionSchema,
   UpdateCartItemRequestSchema,
   WishlistSchema,
@@ -71,10 +72,7 @@ import {
   ShiprocketWebhookSchema,
 } from "./webhooks.js";
 
-/**
- * Stable component names for OpenAPI generators. Schemas avoid runtime-only
- * transforms so JSON Schema/OpenAPI adapters can consume them directly.
- */
+/** Stable component names consumed by the OpenAPI generator. */
 export const OPENAPI_COMPONENT_SCHEMAS = {
   ApiErrorEnvelope: ApiErrorEnvelopeSchema,
   PageInfo: PageInfoSchema,
@@ -85,12 +83,14 @@ export const OPENAPI_COMPONENT_SCHEMAS = {
   ProductDetail: ProductDetailSchema,
   ProductList: ProductListSchema,
   CollectionSummary: CollectionSummarySchema,
+  CollectionList: z.array(CollectionSummarySchema).max(1_000),
   CreateProductRequest: CreateProductRequestSchema,
   UpdateProductRequest: UpdateProductRequestSchema,
   InventorySnapshot: InventorySnapshotSchema,
   InventoryAdjustmentRequest: InventoryAdjustmentRequestSchema,
   CreateInventoryReservationRequest: CreateInventoryReservationRequestSchema,
   InventoryReservation: InventoryReservationSchema,
+  CreateGuestSessionRequest: CreateGuestSessionRequestSchema,
   GuestSession: GuestSessionSchema,
   AddCartItemRequest: AddCartItemRequestSchema,
   UpdateCartItemRequest: UpdateCartItemRequestSchema,
@@ -100,6 +100,8 @@ export const OPENAPI_COMPONENT_SCHEMAS = {
   AddressInput: AddressInputSchema,
   CheckoutQuoteRequest: CheckoutQuoteRequestSchema,
   CheckoutQuote: CheckoutQuoteSchema,
+  ShippingServiceabilityRequest: ShippingServiceabilityRequestSchema,
+  ShippingServiceabilityResponse: ShippingServiceabilityResponseSchema,
   CreateOrderRequest: CreateOrderRequestSchema,
   Order: OrderSchema,
   ReturnItem: ReturnItemSchema,
@@ -122,11 +124,10 @@ export const OPENAPI_COMPONENT_SCHEMAS = {
   AdminLoginRequest: AdminLoginRequestSchema,
   AdminLoginChallenge: AdminLoginChallengeSchema,
   AdminVerifyTwoFactorRequest: AdminVerifyTwoFactorRequestSchema,
-  AdminConfirmTwoFactorSetupRequest: AdminConfirmTwoFactorSetupRequestSchema,
   AdminSession: AdminSessionSchema,
   AdminUser: AdminUserSchema,
-  CreateAdminUserRequest: CreateAdminUserRequestSchema,
-  UpdateAdminRolesRequest: UpdateAdminRolesRequestSchema,
+  AdminAuditLog: AdminAuditLogSchema,
+  AdminAuditLogList: z.array(AdminAuditLogSchema).max(10_000),
   RazorpayWebhookHeaders: RazorpayWebhookHeadersSchema,
   RazorpayWebhook: RazorpayWebhookSchema,
   ShiprocketWebhookHeaders: ShiprocketWebhookHeadersSchema,
@@ -134,156 +135,99 @@ export const OPENAPI_COMPONENT_SCHEMAS = {
   NotificationEvent: NotificationEventSchema,
 } as const satisfies Record<string, z.ZodType>;
 
-export const OPENAPI_ENDPOINTS = {
-  listProducts: {
-    method: "GET",
-    path: API_PATHS.products,
-    operationId: "listProducts",
-    tags: ["Catalogue"],
-    querySchema: "ProductSearchQuery",
-    responseSchema: "ProductList",
-  },
-  getProduct: {
-    method: "GET",
-    path: API_PATHS.productBySlug,
-    operationId: "getProductBySlug",
-    tags: ["Catalogue"],
-    responseSchema: "ProductDetail",
-  },
-  createGuestSession: {
-    method: "POST",
-    path: API_PATHS.guestSession,
-    operationId: "createGuestSession",
-    tags: ["Shopping"],
-    responseSchema: "GuestSession",
-  },
-  addCartItem: {
-    method: "POST",
-    path: API_PATHS.cartItems,
-    operationId: "addCartItem",
-    tags: ["Shopping"],
-    requestSchema: "AddCartItemRequest",
-    responseSchema: "Cart",
-  },
-  createCheckoutQuote: {
-    method: "POST",
-    path: API_PATHS.checkoutQuote,
-    operationId: "createCheckoutQuote",
-    tags: ["Checkout"],
-    requestSchema: "CheckoutQuoteRequest",
-    responseSchema: "CheckoutQuote",
-  },
-  createOrder: {
-    method: "POST",
-    path: API_PATHS.orders,
-    operationId: "createOrder",
-    tags: ["Orders"],
-    requestSchema: "CreateOrderRequest",
-    responseSchema: "Order",
-  },
-  createRazorpayOrder: {
-    method: "POST",
-    path: API_PATHS.razorpayOrder,
-    operationId: "createRazorpayOrder",
-    tags: ["Payments"],
-    requestSchema: "CreateRazorpayOrderRequest",
-  },
-  verifyRazorpayPayment: {
-    method: "POST",
-    path: API_PATHS.razorpayVerify,
-    operationId: "verifyRazorpayPayment",
-    tags: ["Payments"],
-    requestSchema: "VerifyRazorpayPaymentRequest",
-  },
-  adminLogin: {
-    method: "POST",
-    path: API_PATHS.adminLogin,
-    operationId: "adminLogin",
-    tags: ["Admin Auth"],
-    requestSchema: "AdminLoginRequest",
-    responseSchema: "AdminLoginChallenge",
-  },
-  adjustInventory: {
-    method: "POST",
-    path: API_PATHS.adminInventoryAdjustment,
-    operationId: "adjustInventory",
-    tags: ["Admin Inventory"],
-    requestSchema: "InventoryAdjustmentRequest",
-    responseSchema: "InventorySnapshot",
-  },
-  listAdminReturns: {
-    method: "GET",
-    path: API_PATHS.adminReturns,
-    operationId: "listAdminReturns",
-    tags: ["Admin Returns"],
-    responseSchema: "ReturnList",
-  },
-  approveAdminReturn: {
-    method: "POST",
-    path: API_PATHS.adminReturnApprove,
-    operationId: "approveAdminReturn",
-    tags: ["Admin Returns"],
-    requestSchema: "AdminApproveReturnRequest",
-  },
-  receiveAdminReturn: {
-    method: "POST",
-    path: API_PATHS.adminReturnReceive,
-    operationId: "receiveAdminReturn",
-    tags: ["Admin Returns"],
-    requestSchema: "AdminReceiveReturnRequest",
-    responseSchema: "ReturnRequestRecord",
-  },
-  inspectAdminReturn: {
-    method: "POST",
-    path: API_PATHS.adminReturnInspect,
-    operationId: "inspectAdminReturn",
-    tags: ["Admin Returns"],
-    requestSchema: "AdminInspectReturnRequest",
-    responseSchema: "ReturnRequestRecord",
-  },
-  refundAdminReturn: {
-    method: "POST",
-    path: API_PATHS.adminReturnRefund,
-    operationId: "refundAdminReturn",
-    tags: ["Admin Returns"],
-    requestSchema: "AdminRefundReturnRequest",
-  },
-  resolveAdminRefund: {
-    method: "POST",
-    path: API_PATHS.adminRefundResolve,
-    operationId: "resolveAdminRefund",
-    tags: ["Admin Payments"],
-    requestSchema: "AdminResolveRefundRequest",
-  },
-  confirmAdminReturnManualPayout: {
-    method: "POST",
-    path: API_PATHS.adminReturnManualPayout,
-    operationId: "confirmAdminReturnManualPayout",
-    tags: ["Admin Returns"],
-    requestSchema: "AdminConfirmManualReturnPayoutRequest",
-  },
-  closeAdminReturn: {
-    method: "POST",
-    path: API_PATHS.adminReturnClose,
-    operationId: "closeAdminReturn",
-    tags: ["Admin Returns"],
-    requestSchema: "AdminCloseReturnRequest",
-    responseSchema: "ReturnRequestRecord",
-  },
-  razorpayWebhook: {
-    method: "POST",
-    path: API_PATHS.razorpayWebhook,
-    operationId: "receiveRazorpayWebhook",
-    tags: ["Webhooks"],
-    requestSchema: "RazorpayWebhook",
-  },
-  shiprocketWebhook: {
-    method: "POST",
-    path: API_PATHS.shiprocketWebhook,
-    operationId: "receiveShiprocketWebhook",
-    tags: ["Webhooks"],
-    requestSchema: "ShiprocketWebhook",
-  },
-} as const;
-
 export type OpenApiComponentName = keyof typeof OPENAPI_COMPONENT_SCHEMAS;
+export type ApiHttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
+export type ApiRouteAccess = "public" | "guest" | "admin" | "webhook" | "internal";
+
+type OpenApiEndpointOptions = {
+  requestSchema?: OpenApiComponentName;
+  responseSchema?: OpenApiComponentName;
+  querySchema?: OpenApiComponentName;
+};
+
+function endpoint(
+  method: ApiHttpMethod,
+  path: ApiPath,
+  operationId: string,
+  tag: string,
+  access: ApiRouteAccess,
+  options: OpenApiEndpointOptions = {},
+) {
+  return { method, path, operationId, tags: [tag], access, ...options } as const;
+}
+
+/**
+ * Canonical Day 1-10 API route manifest. Every versioned Fastify route must
+ * have exactly one method/path entry here; parity is enforced in contract tests.
+ */
+export const OPENAPI_ENDPOINTS = {
+  getHealth: endpoint("GET", API_PATHS.health, "getHealth", "Health", "public"),
+  getReadiness: endpoint("GET", API_PATHS.ready, "getReadiness", "Health", "public"),
+  getLegacyGuestSession: endpoint("GET", API_PATHS.legacyGuestSession, "getLegacyGuestSession", "Shopping", "guest", { responseSchema: "GuestSession" }),
+  getGuestSession: endpoint("GET", API_PATHS.guestSession, "getGuestSession", "Shopping", "guest", { responseSchema: "GuestSession" }),
+  createGuestSession: endpoint("POST", API_PATHS.guestSession, "createGuestSession", "Shopping", "guest", { requestSchema: "CreateGuestSessionRequest", responseSchema: "GuestSession" }),
+
+  listProducts: endpoint("GET", API_PATHS.products, "listProducts", "Catalogue", "guest", { querySchema: "ProductSearchQuery", responseSchema: "ProductList" }),
+  searchProducts: endpoint("GET", API_PATHS.search, "searchProducts", "Catalogue", "guest", { querySchema: "ProductSearchQuery", responseSchema: "ProductList" }),
+  getProduct: endpoint("GET", API_PATHS.productBySlug, "getProductBySlug", "Catalogue", "guest", { responseSchema: "ProductDetail" }),
+  listCollections: endpoint("GET", API_PATHS.collections, "listCollections", "Catalogue", "guest", { responseSchema: "CollectionList" }),
+  getCollection: endpoint("GET", API_PATHS.collectionBySlug, "getCollectionBySlug", "Catalogue", "guest", { querySchema: "ProductSearchQuery" }),
+
+  getCart: endpoint("GET", API_PATHS.cart, "getCart", "Shopping", "guest", { responseSchema: "Cart" }),
+  addCartItem: endpoint("POST", API_PATHS.cartItems, "addCartItem", "Shopping", "guest", { requestSchema: "AddCartItemRequest", responseSchema: "Cart" }),
+  updateCartItem: endpoint("PATCH", API_PATHS.cartItemById, "updateCartItem", "Shopping", "guest", { requestSchema: "UpdateCartItemRequest", responseSchema: "Cart" }),
+  removeCartItem: endpoint("DELETE", API_PATHS.cartItemById, "removeCartItem", "Shopping", "guest", { responseSchema: "Cart" }),
+  getWishlist: endpoint("GET", API_PATHS.wishlist, "getWishlist", "Shopping", "guest", { responseSchema: "Wishlist" }),
+  addWishlistItem: endpoint("POST", API_PATHS.wishlistItems, "addWishlistItem", "Shopping", "guest", { requestSchema: "AddWishlistItemRequest", responseSchema: "Wishlist" }),
+  removeWishlistItem: endpoint("DELETE", API_PATHS.wishlistItemByVariantId, "removeWishlistItem", "Shopping", "guest", { responseSchema: "Wishlist" }),
+
+  createCheckoutQuote: endpoint("POST", API_PATHS.checkoutQuote, "createCheckoutQuote", "Checkout", "guest", { requestSchema: "CheckoutQuoteRequest", responseSchema: "CheckoutQuote" }),
+  createOrder: endpoint("POST", API_PATHS.orders, "createOrder", "Orders", "guest", { requestSchema: "CreateOrderRequest", responseSchema: "Order" }),
+  getOrder: endpoint("GET", API_PATHS.orderByNumber, "getOrderByNumber", "Orders", "guest", { responseSchema: "Order" }),
+  trackOrder: endpoint("GET", API_PATHS.orderTracking, "trackOrder", "Orders", "guest"),
+  cancelOrder: endpoint("POST", API_PATHS.orderCancellation, "cancelOrder", "Orders", "guest", { requestSchema: "CancelOrderRequest" }),
+  createReturn: endpoint("POST", API_PATHS.orderReturns, "createReturn", "Returns", "guest", { requestSchema: "CreateReturnRequest" }),
+
+  createRazorpayOrder: endpoint("POST", API_PATHS.razorpayOrder, "createRazorpayOrder", "Payments", "guest", { requestSchema: "CreateRazorpayOrderRequest" }),
+  verifyRazorpayPayment: endpoint("POST", API_PATHS.razorpayVerify, "verifyRazorpayPayment", "Payments", "guest", { requestSchema: "VerifyRazorpayPaymentRequest" }),
+  checkShippingServiceability: endpoint("POST", API_PATHS.serviceability, "checkShippingServiceability", "Shipping", "guest", { requestSchema: "ShippingServiceabilityRequest", responseSchema: "ShippingServiceabilityResponse" }),
+  razorpayWebhook: endpoint("POST", API_PATHS.razorpayWebhook, "receiveRazorpayWebhook", "Webhooks", "webhook", { requestSchema: "RazorpayWebhook" }),
+  shiprocketWebhook: endpoint("POST", API_PATHS.shiprocketWebhook, "receiveShiprocketWebhook", "Webhooks", "webhook", { requestSchema: "ShiprocketWebhook" }),
+
+  adminLogin: endpoint("POST", API_PATHS.adminLogin, "adminLogin", "Admin Auth", "public", { requestSchema: "AdminLoginRequest", responseSchema: "AdminLoginChallenge" }),
+  adminVerifyTwoFactor: endpoint("POST", API_PATHS.adminTwoFactorVerify, "adminVerifyTwoFactor", "Admin Auth", "public", { requestSchema: "AdminVerifyTwoFactorRequest", responseSchema: "AdminSession" }),
+  getAdminSession: endpoint("GET", API_PATHS.adminSession, "getAdminSession", "Admin Auth", "admin", { responseSchema: "AdminSession" }),
+  adminLogout: endpoint("POST", API_PATHS.adminLogout, "adminLogout", "Admin Auth", "admin"),
+
+  listAdminProducts: endpoint("GET", API_PATHS.adminProducts, "listAdminProducts", "Admin Catalogue", "admin", { querySchema: "ProductSearchQuery", responseSchema: "ProductList" }),
+  updateAdminProduct: endpoint("PATCH", API_PATHS.adminProductById, "updateAdminProduct", "Admin Catalogue", "admin", { requestSchema: "UpdateProductRequest", responseSchema: "ProductDetail" }),
+  publishAdminProduct: endpoint("POST", API_PATHS.adminProductPublish, "publishAdminProduct", "Admin Catalogue", "admin"),
+  listAdminInventory: endpoint("GET", API_PATHS.adminInventory, "listAdminInventory", "Admin Inventory", "admin"),
+  adjustInventory: endpoint("POST", API_PATHS.adminInventoryAdjustment, "adjustInventory", "Admin Inventory", "admin", { requestSchema: "InventoryAdjustmentRequest", responseSchema: "InventorySnapshot" }),
+  listAdminOrders: endpoint("GET", API_PATHS.adminOrders, "listAdminOrders", "Admin Orders", "admin"),
+  getAdminOrder: endpoint("GET", API_PATHS.adminOrderById, "getAdminOrder", "Admin Orders", "admin", { responseSchema: "Order" }),
+  createAdminShipment: endpoint("POST", API_PATHS.adminOrderShipment, "createAdminShipment", "Admin Shipping", "admin"),
+  refundAdminOrder: endpoint("POST", API_PATHS.adminOrderRefund, "refundAdminOrder", "Admin Payments", "admin", { requestSchema: "AdminRefundRequest" }),
+  resolveAdminRefund: endpoint("POST", API_PATHS.adminRefundResolve, "resolveAdminRefund", "Admin Payments", "admin", { requestSchema: "AdminResolveRefundRequest" }),
+  createAdminReverseShipment: endpoint("POST", API_PATHS.adminOrderReverseShipment, "createAdminReverseShipment", "Admin Shipping", "admin", { requestSchema: "AdminCreateReverseShipmentRequest" }),
+  scheduleAdminShipmentPickup: endpoint("POST", API_PATHS.adminShipmentPickup, "scheduleAdminShipmentPickup", "Admin Shipping", "admin"),
+  refreshAdminShipmentTracking: endpoint("POST", API_PATHS.adminShipmentRefreshTracking, "refreshAdminShipmentTracking", "Admin Shipping", "admin"),
+
+  listAdminReturns: endpoint("GET", API_PATHS.adminReturns, "listAdminReturns", "Admin Returns", "admin", { responseSchema: "ReturnList" }),
+  approveAdminReturn: endpoint("POST", API_PATHS.adminReturnApprove, "approveAdminReturn", "Admin Returns", "admin", { requestSchema: "AdminApproveReturnRequest" }),
+  receiveAdminReturn: endpoint("POST", API_PATHS.adminReturnReceive, "receiveAdminReturn", "Admin Returns", "admin", { requestSchema: "AdminReceiveReturnRequest", responseSchema: "ReturnRequestRecord" }),
+  inspectAdminReturn: endpoint("POST", API_PATHS.adminReturnInspect, "inspectAdminReturn", "Admin Returns", "admin", { requestSchema: "AdminInspectReturnRequest", responseSchema: "ReturnRequestRecord" }),
+  refundAdminReturn: endpoint("POST", API_PATHS.adminReturnRefund, "refundAdminReturn", "Admin Returns", "admin", { requestSchema: "AdminRefundReturnRequest" }),
+  confirmAdminReturnManualPayout: endpoint("POST", API_PATHS.adminReturnManualPayout, "confirmAdminReturnManualPayout", "Admin Returns", "admin", { requestSchema: "AdminConfirmManualReturnPayoutRequest" }),
+  closeAdminReturn: endpoint("POST", API_PATHS.adminReturnClose, "closeAdminReturn", "Admin Returns", "admin", { requestSchema: "AdminCloseReturnRequest", responseSchema: "ReturnRequestRecord" }),
+
+  listAdminAudit: endpoint("GET", API_PATHS.adminAudit, "listAdminAudit", "Admin Audit", "admin", { responseSchema: "AdminAuditLogList" }),
+  listAdminOutbox: endpoint("GET", API_PATHS.adminOutbox, "listAdminOutbox", "Admin Operations", "admin"),
+  retryAdminOutboxMessage: endpoint("POST", API_PATHS.adminOutboxRetry, "retryAdminOutboxMessage", "Admin Operations", "admin"),
+  expireReservationsJob: endpoint("POST", API_PATHS.internalReservationsExpire, "expireReservationsJob", "Internal Jobs", "internal"),
+  processOutboxJob: endpoint("POST", API_PATHS.internalOutboxProcess, "processOutboxJob", "Internal Jobs", "internal"),
+} as const satisfies Record<string, ReturnType<typeof endpoint>>;
+
+export const API_ROUTE_SIGNATURES = Object.freeze(
+  Object.values(OPENAPI_ENDPOINTS).map(({ method, path }) => `${method} ${path}`),
+);

@@ -3,6 +3,8 @@ export const API_V1_PREFIX = "/v1" as const;
 /** OpenAPI template paths. Use apiPathBuilders for concrete URLs. */
 export const API_PATHS = {
   health: "/v1/health",
+  ready: "/v1/ready",
+  legacyGuestSession: "/v1/session",
   guestSession: "/v1/sessions/guest",
   products: "/v1/products",
   productBySlug: "/v1/products/{slug}",
@@ -28,12 +30,8 @@ export const API_PATHS = {
   shiprocketWebhook: "/v1/webhooks/shiprocket",
   adminLogin: "/v1/admin/auth/login",
   adminTwoFactorVerify: "/v1/admin/auth/2fa/verify",
-  adminTwoFactorSetup: "/v1/admin/auth/2fa/setup",
-  adminTwoFactorConfirm: "/v1/admin/auth/2fa/confirm",
   adminSession: "/v1/admin/auth/session",
   adminLogout: "/v1/admin/auth/logout",
-  adminUsers: "/v1/admin/users",
-  adminUserRoles: "/v1/admin/users/{adminUserId}/roles",
   adminProducts: "/v1/admin/products",
   adminProductById: "/v1/admin/products/{productId}",
   adminProductPublish: "/v1/admin/products/{productId}/publish",
@@ -42,8 +40,11 @@ export const API_PATHS = {
   adminOrders: "/v1/admin/orders",
   adminOrderById: "/v1/admin/orders/{orderId}",
   adminOrderShipment: "/v1/admin/orders/{orderId}/shipment",
+  adminOrderReverseShipment: "/v1/admin/orders/{orderId}/reverse-shipment",
   adminOrderRefund: "/v1/admin/orders/{orderId}/refund",
   adminRefundResolve: "/v1/admin/refunds/{refundId}/resolve",
+  adminShipmentPickup: "/v1/admin/shipments/{shipmentId}/pickup",
+  adminShipmentRefreshTracking: "/v1/admin/shipments/{shipmentId}/refresh-tracking",
   adminReturns: "/v1/admin/returns",
   adminReturnApprove: "/v1/admin/returns/{returnId}/approve",
   adminReturnReceive: "/v1/admin/returns/{returnId}/receive",
@@ -52,6 +53,10 @@ export const API_PATHS = {
   adminReturnManualPayout: "/v1/admin/returns/{returnId}/manual-payout",
   adminReturnClose: "/v1/admin/returns/{returnId}/close",
   adminAudit: "/v1/admin/audit",
+  adminOutbox: "/v1/admin/outbox",
+  adminOutboxRetry: "/v1/admin/outbox/{messageId}/retry",
+  internalReservationsExpire: "/v1/internal/reservations/expire",
+  internalOutboxProcess: "/v1/internal/outbox/process",
 } as const;
 
 const segment = (value: string) => encodeURIComponent(value);
@@ -69,8 +74,6 @@ export const apiPathBuilders = {
     "/v1/orders/" + segment(orderNumber) + "/cancel",
   orderReturns: (orderNumber: string) =>
     "/v1/orders/" + segment(orderNumber) + "/returns",
-  adminUserRoles: (adminUserId: string) =>
-    "/v1/admin/users/" + segment(adminUserId) + "/roles",
   adminProductById: (productId: string) =>
     "/v1/admin/products/" + segment(productId),
   adminProductPublish: (productId: string) =>
@@ -79,10 +82,16 @@ export const apiPathBuilders = {
     "/v1/admin/orders/" + segment(orderId),
   adminOrderShipment: (orderId: string) =>
     "/v1/admin/orders/" + segment(orderId) + "/shipment",
+  adminOrderReverseShipment: (orderId: string) =>
+    "/v1/admin/orders/" + segment(orderId) + "/reverse-shipment",
   adminOrderRefund: (orderId: string) =>
     "/v1/admin/orders/" + segment(orderId) + "/refund",
   adminRefundResolve: (refundId: string) =>
     "/v1/admin/refunds/" + segment(refundId) + "/resolve",
+  adminShipmentPickup: (shipmentId: string) =>
+    "/v1/admin/shipments/" + segment(shipmentId) + "/pickup",
+  adminShipmentRefreshTracking: (shipmentId: string) =>
+    "/v1/admin/shipments/" + segment(shipmentId) + "/refresh-tracking",
   adminReturnApprove: (returnId: string) =>
     "/v1/admin/returns/" + segment(returnId) + "/approve",
   adminReturnReceive: (returnId: string) =>
@@ -95,6 +104,8 @@ export const apiPathBuilders = {
     "/v1/admin/returns/" + segment(returnId) + "/manual-payout",
   adminReturnClose: (returnId: string) =>
     "/v1/admin/returns/" + segment(returnId) + "/close",
+  adminOutboxRetry: (messageId: string) =>
+    "/v1/admin/outbox/" + segment(messageId) + "/retry",
 } as const;
 
 export type ApiPath = (typeof API_PATHS)[keyof typeof API_PATHS];

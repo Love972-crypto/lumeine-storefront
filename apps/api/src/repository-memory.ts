@@ -22,7 +22,8 @@ import {
   type WebhookEvent,
   type Wishlist,
 } from "./domain.js";
-import type { CommerceRepository } from "./repository.js";
+import type { CleanupResult, CommerceRepository } from "./repository.js";
+import { sha256 } from "./security.js";
 import {
   seedCatalogCollections as seedCollections,
   seedCatalogProducts as seedProducts,
@@ -43,6 +44,7 @@ export class InMemoryCommerceRepository implements CommerceRepository {
   private readonly movements = new Map<string, InventoryMovement>();
   private readonly reservations = new Map<string, InventoryReservation>();
   private readonly guestSessions = new Map<string, GuestSession>();
+  private readonly guestSessionTokens = new Map<string, string>();
   private readonly carts = new Map<string, Cart>();
   private readonly wishlists = new Map<string, Wishlist>();
   private readonly quotes = new Map<string, CheckoutQuote>();
@@ -65,6 +67,7 @@ export class InMemoryCommerceRepository implements CommerceRepository {
   private readonly admins = new Map<string, AdminUser>();
   private readonly loginChallenges = new Map<string, AdminLoginChallenge>();
   private readonly adminSessions = new Map<string, AdminSession>();
+  private readonly adminSessionTokens = new Map<string, string>();
   private readonly auditLogs = new Map<string, AuditLog>();
   private readonly webhookEvents = new Map<string, WebhookEvent>();
   private readonly webhookClaimedAt = new Map<string, string>();
@@ -86,6 +89,8 @@ export class InMemoryCommerceRepository implements CommerceRepository {
   }
 
   async ping(): Promise<void> {}
+
+  async close(): Promise<void> {}
 
   nextId(prefix: string): string {
     this.sequence += 1;
@@ -407,13 +412,15 @@ export class InMemoryCommerceRepository implements CommerceRepository {
       .map(clone);
   }
 
-  async getGuestSession(id: string): Promise<GuestSession | null> {
-    const session = this.guestSessions.get(id);
+  async getGuestSessionByToken(token: string): Promise<GuestSession | null> {
+    const id = this.guestSessionTokens.get(sha256(token));
+    const session = id ? this.guestSessions.get(id) : undefined;
     return session ? clone(session) : null;
   }
 
-  async saveGuestSession(session: GuestSession): Promise<void> {
+  async saveGuestSession(session: GuestSession, token: string): Promise<void> {
     this.guestSessions.set(session.id, clone(session));
+    this.guestSessionTokens.set(sha256(token), session.id);
   }
 
   async getCart(sessionId: string, now: Date): Promise<Cart> {
@@ -876,7 +883,7 @@ export class InMemoryCommerceRepository implements CommerceRepository {
     if (!payment || payment.refundedPaise !== input.expectedRefundedPaise) return "conflict";
     if (input.refund.restockRequested) {
       const order = this.orders.get(payment.orderId);
-      const outboundClaim = this.shipmentClaims.get(`${payment.orderId}:forward`);
+      const outboundClaim = this.shipmentClaims.get(`${payment.orderId}:outbound`);
       const outboundShipment = [...this.shipments.values()].some(
         (shipment) =>
           shipment.orderId === payment.orderId &&
@@ -1420,7 +1427,7 @@ export class InMemoryCommerceRepository implements CommerceRepository {
       throw new DomainError(409, "REFUND_REQUIRED", "Captured prepaid orders require a refund workflow");
     }
     if (current.orderStatus === "cancelled") return clone(current);
-    const outboundClaim = this.shipmentClaims.get(`${current.id}:forward`);
+    const outboundClaim = this.shipmentClaims.get(`${current.id}:outbound`);
     const outboundShipment = [...this.shipments.values()].some(
       (shipment) =>
         shipment.orderId === current.id && !shipment.reverse && shipment.status !== "cancelled",
@@ -2117,7 +2124,7 @@ export class InMemoryCommerceRepository implements CommerceRepository {
     ) {
       throw new DomainError(409, "ORDER_NOT_READY_TO_SHIP", "Order is not ready to ship");
     }
-    const key = `${input.orderId}:${input.reverse ? "reverse" : "forward"}`;
+    const key = `${input.orderId}:${input.reverse ? "reverse" : "outbound"}`;
     const existingClaim = this.shipmentClaims.get(key);
     const existingShipment = [...this.shipments.values()].find(
       (shipment) => shipment.orderId === input.orderId && shipment.reverse === input.reverse,
@@ -2175,7 +2182,7 @@ export class InMemoryCommerceRepository implements CommerceRepository {
       );
     }
     if (input.claimId) {
-      const key = `${input.shipment.orderId}:${input.shipment.reverse ? "reverse" : "forward"}`;
+      const key = `${input.shipment.orderId}:${input.shipment.reverse ? "reverse" : "outbound"}`;
       const claim = this.shipmentClaims.get(key);
       const currentOrder = this.orders.get(input.order.id);
       if (!claim || claim.claimId !== input.claimId || input.shipment.id !== input.claimId) {
@@ -2275,8 +2282,14 @@ export class InMemoryCommerceRepository implements CommerceRepository {
     return shipment ? clone(shipment) : null;
   }
 
-  async getShipmentByOrderId(orderId: string): Promise<Shipment | null> {
-    const shipment = [...this.shipments.values()].find((item) => item.orderId === orderId);
+  async getShipmentByOrderId(
+    orderId: string,
+    direction: "outbound" | "reverse",
+  ): Promise<Shipment | null> {
+    const reverse = direction === "reverse";
+    const shipment = [...this.shipments.values()].find(
+      (item) => item.orderId === orderId && item.reverse === reverse,
+    );
     return shipment ? clone(shipment) : null;
   }
 
@@ -2298,29 +2311,71 @@ export class InMemoryCommerceRepository implements CommerceRepository {
     return admin ? clone(admin) : null;
   }
 
-  async saveAdminLoginChallenge(challenge: AdminLoginChallenge): Promise<void> {
-    this.loginChallenges.set(challenge.token, clone(challenge));
+  async saveAdminLoginChallenge(challenge: AdminLoginChallenge, token: string): Promise<void> {
+    this.loginChallenges.set(sha256(token), clone(challenge));
   }
 
   async consumeAdminLoginChallenge(token: string, now: Date): Promise<AdminLoginChallenge | null> {
-    const challenge = this.loginChallenges.get(token);
+    const tokenHash = sha256(token);
+    const challenge = this.loginChallenges.get(tokenHash);
     if (!challenge || challenge.consumedAt || Date.parse(challenge.expiresAt) <= now.getTime()) return null;
     const consumed = { ...challenge, consumedAt: now.toISOString() };
-    this.loginChallenges.set(token, consumed);
+    this.loginChallenges.set(tokenHash, consumed);
     return clone(consumed);
   }
 
-  async saveAdminSession(session: AdminSession): Promise<void> {
+  async saveAdminSession(session: AdminSession, token: string): Promise<void> {
     this.adminSessions.set(session.id, clone(session));
+    this.adminSessionTokens.set(sha256(token), session.id);
   }
 
-  async getAdminSession(id: string): Promise<AdminSession | null> {
-    const session = this.adminSessions.get(id);
+  async getAdminSessionByToken(token: string): Promise<AdminSession | null> {
+    const id = this.adminSessionTokens.get(sha256(token));
+    const session = id ? this.adminSessions.get(id) : undefined;
     return session ? clone(session) : null;
   }
 
-  async deleteAdminSession(id: string): Promise<void> {
+  async touchAdminSession(id: string, now: Date): Promise<void> {
+    const session = this.adminSessions.get(id);
+    if (session) this.adminSessions.set(id, { ...session, lastSeenAt: now.toISOString() });
+  }
+
+  async revokeAdminSession(id: string): Promise<void> {
     this.adminSessions.delete(id);
+    for (const [tokenHash, sessionId] of this.adminSessionTokens) {
+      if (sessionId === id) this.adminSessionTokens.delete(tokenHash);
+    }
+  }
+
+  async recordAdminLoginFailure(
+    adminUserId: string,
+    now: Date,
+    maxAttempts: number,
+    lockMinutes: number,
+  ): Promise<AdminUser | null> {
+    const user = this.admins.get(adminUserId);
+    if (!user) return null;
+    const failedLoginCount = user.failedLoginCount + 1;
+    const lockedUntil =
+      failedLoginCount >= maxAttempts
+        ? new Date(now.getTime() + lockMinutes * 60_000).toISOString()
+        : user.lockedUntil;
+    const updated = { ...user, failedLoginCount, lockedUntil };
+    this.admins.set(adminUserId, updated);
+    return clone(updated);
+  }
+
+  async recordAdminLoginSuccess(adminUserId: string, now: Date): Promise<AdminUser | null> {
+    const user = this.admins.get(adminUserId);
+    if (!user) return null;
+    const updated = {
+      ...user,
+      failedLoginCount: 0,
+      lockedUntil: null,
+      lastLoginAt: now.toISOString(),
+    };
+    this.admins.set(adminUserId, updated);
+    return clone(updated);
   }
 
   async saveAuditLog(log: AuditLog): Promise<void> {
@@ -2394,7 +2449,7 @@ export class InMemoryCommerceRepository implements CommerceRepository {
     id: string;
     workerId: string;
     expectedAttempts: number;
-    status: "sent" | "failed";
+    status: "sent" | "failed" | "dead_letter";
     nextAttemptAt: Date;
     lastError: string | null;
     now: Date;
@@ -2432,6 +2487,7 @@ export class InMemoryCommerceRepository implements CommerceRepository {
     const updated: OutboxMessage = {
       ...message,
       status: "pending",
+      attempts: message.status === "dead_letter" ? 0 : message.attempts,
       nextAttemptAt: now.toISOString(),
       lastError: null,
       updatedAt: now.toISOString(),
@@ -2448,5 +2504,61 @@ export class InMemoryCommerceRepository implements CommerceRepository {
 
   async listOutboxMessages(): Promise<OutboxMessage[]> {
     return [...this.outbox.values()].map(clone);
+  }
+
+  async cleanupExpiredData(input: {
+    now: Date;
+    webhookRetentionBefore: Date;
+    revokedSessionRetentionBefore: Date;
+  }): Promise<CleanupResult> {
+    void input.revokedSessionRetentionBefore;
+    const result: CleanupResult = {
+      guestSessions: 0,
+      adminSessions: 0,
+      loginChallenges: 0,
+      idempotencyKeys: 0,
+      webhookEvents: 0,
+    };
+
+    for (const [id, session] of this.guestSessions) {
+      if (Date.parse(session.expiresAt) > input.now.getTime()) continue;
+      this.guestSessions.delete(id);
+      for (const [tokenHash, sessionId] of this.guestSessionTokens) {
+        if (sessionId === id) this.guestSessionTokens.delete(tokenHash);
+      }
+      result.guestSessions += 1;
+    }
+    for (const [id, session] of this.adminSessions) {
+      if (Date.parse(session.expiresAt) > input.now.getTime()) continue;
+      this.adminSessions.delete(id);
+      for (const [tokenHash, sessionId] of this.adminSessionTokens) {
+        if (sessionId === id) this.adminSessionTokens.delete(tokenHash);
+      }
+      result.adminSessions += 1;
+    }
+    for (const [tokenHash, challenge] of this.loginChallenges) {
+      if (Date.parse(challenge.expiresAt) > input.now.getTime()) continue;
+      this.loginChallenges.delete(tokenHash);
+      result.loginChallenges += 1;
+    }
+    for (const [key, record] of this.idempotency) {
+      const ttl = key.startsWith("refund:") ? REFUND_IDEMPOTENCY_TTL_MS : IDEMPOTENCY_TTL_MS;
+      if (Date.parse(record.createdAt) + ttl > input.now.getTime()) continue;
+      this.idempotency.delete(key);
+      result.idempotencyKeys += 1;
+    }
+    for (const [key, event] of this.webhookEvents) {
+      if (
+        event.status !== "processed" ||
+        event.processedAt === null ||
+        Date.parse(event.processedAt) > input.webhookRetentionBefore.getTime()
+      ) {
+        continue;
+      }
+      this.webhookEvents.delete(key);
+      this.webhookClaimedAt.delete(key);
+      result.webhookEvents += 1;
+    }
+    return result;
   }
 }

@@ -23,9 +23,20 @@ import type {
 } from "./domain.js";
 import type { AppConfig } from "./config.js";
 
+export type CleanupResult = {
+  guestSessions: number;
+  adminSessions: number;
+  loginChallenges: number;
+  idempotencyKeys: number;
+  webhookEvents: number;
+};
+
+export type ShipmentDirection = "outbound" | "reverse";
+
 export interface CommerceRepository {
   readonly driver: "memory" | "mysql";
   ping(): Promise<void>;
+  close(): Promise<void>;
   nextId(prefix: string): string;
   nextOrderNumber(now: Date): string;
 
@@ -66,8 +77,8 @@ export interface CommerceRepository {
   expireReservations(now: Date): Promise<string[]>;
   listReservations(orderId?: string): Promise<InventoryReservation[]>;
 
-  getGuestSession(id: string): Promise<GuestSession | null>;
-  saveGuestSession(session: GuestSession): Promise<void>;
+  getGuestSessionByToken(token: string): Promise<GuestSession | null>;
+  saveGuestSession(session: GuestSession, token: string): Promise<void>;
   getCart(sessionId: string, now: Date): Promise<Cart>;
   saveCart(cart: Cart): Promise<void>;
   saveCartIfVersion(cart: Cart, expectedVersion: number): Promise<boolean>;
@@ -237,17 +248,28 @@ export interface CommerceRepository {
     now: Date;
   }): Promise<void>;
   getShipmentById(id: string): Promise<Shipment | null>;
-  getShipmentByOrderId(orderId: string): Promise<Shipment | null>;
+  getShipmentByOrderId(
+    orderId: string,
+    direction: ShipmentDirection,
+  ): Promise<Shipment | null>;
   listShipments(): Promise<Shipment[]>;
 
   saveAdminUser(user: AdminUser): Promise<void>;
   getAdminUserById(id: string): Promise<AdminUser | null>;
   getAdminUserByEmail(email: string): Promise<AdminUser | null>;
-  saveAdminLoginChallenge(challenge: AdminLoginChallenge): Promise<void>;
+  saveAdminLoginChallenge(challenge: AdminLoginChallenge, token: string): Promise<void>;
   consumeAdminLoginChallenge(token: string, now: Date): Promise<AdminLoginChallenge | null>;
-  saveAdminSession(session: AdminSession): Promise<void>;
-  getAdminSession(id: string): Promise<AdminSession | null>;
-  deleteAdminSession(id: string): Promise<void>;
+  saveAdminSession(session: AdminSession, token: string): Promise<void>;
+  getAdminSessionByToken(token: string): Promise<AdminSession | null>;
+  touchAdminSession(id: string, now: Date): Promise<void>;
+  revokeAdminSession(id: string, now: Date): Promise<void>;
+  recordAdminLoginFailure(
+    adminUserId: string,
+    now: Date,
+    maxAttempts: number,
+    lockMinutes: number,
+  ): Promise<AdminUser | null>;
+  recordAdminLoginSuccess(adminUserId: string, now: Date): Promise<AdminUser | null>;
   saveAuditLog(log: AuditLog): Promise<void>;
   listAuditLogs(): Promise<AuditLog[]>;
 
@@ -268,7 +290,7 @@ export interface CommerceRepository {
     id: string;
     workerId: string;
     expectedAttempts: number;
-    status: "sent" | "failed";
+    status: "sent" | "failed" | "dead_letter";
     nextAttemptAt: Date;
     lastError: string | null;
     now: Date;
@@ -276,6 +298,11 @@ export interface CommerceRepository {
   retryOutboxMessage(id: string, now: Date): Promise<OutboxMessage | null>;
   getOutboxMessage(id: string): Promise<OutboxMessage | null>;
   listOutboxMessages(): Promise<OutboxMessage[]>;
+  cleanupExpiredData(input: {
+    now: Date;
+    webhookRetentionBefore: Date;
+    revokedSessionRetentionBefore: Date;
+  }): Promise<CleanupResult>;
 }
 
 export const createRepository = async (config: AppConfig): Promise<CommerceRepository> => {
@@ -286,6 +313,7 @@ export const createRepository = async (config: AppConfig): Promise<CommerceRepos
 
   const { createMySqlCommerceRepository } = await import("./repository-mysql.js");
   return createMySqlCommerceRepository({
+    databaseUrl: config.databaseUrl,
     encryptionKey: config.adminDataEncryptionKey || config.cookieSecret,
     mediaOrigin: config.mediaOrigin,
   });

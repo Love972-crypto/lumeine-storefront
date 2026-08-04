@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
+  ADMIN_PERMISSIONS,
+  ADMIN_ROLES,
+  API_ROUTE_SIGNATURES,
   API_PATHS,
   AddCartItemRequestSchema,
   AddressInputSchema,
+  AdminAuditLogSchema,
   AdminCloseReturnRequestSchema,
   AdminConfirmManualReturnPayoutRequestSchema,
   AdminInspectReturnRequestSchema,
   AdminRefundReturnRequestSchema,
   AdminResolveRefundRequestSchema,
+  CheckoutQuoteRequestSchema,
   CreateOrderRequestSchema,
   MoneyPaiseSchema,
   OPENAPI_COMPONENT_SCHEMAS,
@@ -18,6 +24,7 @@ import {
   QuantitySchema,
   RazorpayWebhookSchema,
   ROLE_PERMISSIONS,
+  ShippingServiceabilityRequestSchema,
   SizeCodeSchema,
   apiPathBuilders,
 } from "../dist/index.js";
@@ -78,6 +85,35 @@ test("Indian checkout address requires a valid PIN and mobile number", () => {
   );
   assert.equal(
     AddressInputSchema.safeParse({ ...validAddress, country: "US" }).success,
+    false,
+  );
+  assert.equal(
+    AddressInputSchema.safeParse({ ...validAddress, landmark: "Ignored landmark" }).success,
+    false,
+    "landmark is rejected until immutable address snapshots persist it",
+  );
+});
+
+test("Day 1-10 quote accepts standard shipping only and rejects unsupported fields", () => {
+  const request = { cartId: CART_ID, shippingAddress: validAddress };
+  assert.deepEqual(CheckoutQuoteRequestSchema.parse(request), {
+    ...request,
+    shippingMethod: "standard",
+  });
+  assert.equal(
+    CheckoutQuoteRequestSchema.safeParse({ ...request, shippingMethod: "express" }).success,
+    false,
+  );
+  assert.equal(
+    CheckoutQuoteRequestSchema.safeParse({ ...request, couponCode: "LIGHT10" }).success,
+    false,
+  );
+  assert.deepEqual(
+    ShippingServiceabilityRequestSchema.parse({ postalCode: "160017" }),
+    { postalCode: "160017", cod: false, weightKg: 0.5 },
+  );
+  assert.equal(
+    ShippingServiceabilityRequestSchema.safeParse({ deliveryPostalCode: "160017" }).success,
     false,
   );
 });
@@ -217,6 +253,141 @@ test("endpoint templates, concrete builders, OpenAPI registry, and owner RBAC st
   assert.equal(OPENAPI_ENDPOINTS.closeAdminReturn.path, API_PATHS.adminReturnClose);
   assert.ok(ROLE_PERMISSIONS.owner.includes("payments.refund"));
   assert.ok(ROLE_PERMISSIONS.owner.includes("admin.users.write"));
+});
+
+test("shared RBAC registry is complete, unique, and least-privilege", () => {
+  assert.deepEqual(Object.keys(ROLE_PERMISSIONS), [...ADMIN_ROLES]);
+  assert.deepEqual(ROLE_PERMISSIONS.owner, ADMIN_PERMISSIONS);
+  assert.deepEqual(ROLE_PERMISSIONS, {
+    owner: ADMIN_PERMISSIONS,
+    manager: [
+      "catalogue.read",
+      "catalogue.write",
+      "catalogue.publish",
+      "inventory.read",
+      "inventory.adjust",
+      "orders.read",
+      "orders.manage",
+      "payments.read",
+      "payments.refund",
+      "shipments.read",
+      "shipments.manage",
+      "returns.read",
+      "returns.manage",
+      "reports.read",
+      "audit.read",
+      "settings.read",
+    ],
+    catalogue: [
+      "catalogue.read",
+      "catalogue.write",
+      "catalogue.publish",
+      "inventory.read",
+    ],
+    fulfilment: [
+      "inventory.read",
+      "inventory.adjust",
+      "orders.read",
+      "orders.manage",
+      "shipments.read",
+      "shipments.manage",
+      "returns.read",
+      "returns.manage",
+    ],
+    support: [
+      "orders.read",
+      "orders.manage",
+      "payments.read",
+      "shipments.read",
+      "returns.read",
+      "returns.manage",
+    ],
+    analyst: [
+      "catalogue.read",
+      "inventory.read",
+      "orders.read",
+      "payments.read",
+      "shipments.read",
+      "returns.read",
+      "reports.read",
+    ],
+  });
+  assert.equal(new Set(ADMIN_PERMISSIONS).size, ADMIN_PERMISSIONS.length);
+  for (const role of ADMIN_ROLES) {
+    const assigned = ROLE_PERMISSIONS[role];
+    assert.equal(new Set(assigned).size, assigned.length, `${role} has duplicate permissions`);
+    for (const permission of assigned) {
+      assert.ok(ADMIN_PERMISSIONS.includes(permission), `${role} has unknown ${permission}`);
+    }
+  }
+  assert.equal(ROLE_PERMISSIONS.manager.includes("settings.write"), false);
+  assert.equal(ROLE_PERMISSIONS.manager.includes("admin.users.write"), false);
+  assert.equal(ROLE_PERMISSIONS.analyst.includes("orders.manage"), false);
+});
+
+test("admin audit contract exactly matches the runtime domain shape", () => {
+  const audit = {
+    id: CART_ID,
+    actorId: VARIANT_ID,
+    action: "inventory.adjust",
+    resourceType: "variant",
+    resourceId: VARIANT_ID,
+    metadata: { delta: 2 },
+    requestId: "req-day2-0001",
+    createdAt: "2026-08-03T12:00:00.000Z",
+  };
+  assert.deepEqual(AdminAuditLogSchema.parse(audit), audit);
+  assert.equal(
+    AdminAuditLogSchema.safeParse({
+      ...audit,
+      actorAdminId: audit.actorId,
+      targetType: audit.resourceType,
+    }).success,
+    false,
+  );
+});
+
+test("Fastify, API paths, and OpenAPI route signatures remain one-to-one", async () => {
+  const appSource = await readFile(
+    new URL("../../../apps/api/src/app.ts", import.meta.url),
+    "utf8",
+  );
+  const routePattern = /app\.(get|post|patch|delete)(?:<[^>]+>)?\(\s*"([^"]+)"/gu;
+  const runtimeSignatures = [];
+  for (const match of appSource.matchAll(routePattern)) {
+    const method = match[1]?.toUpperCase();
+    const runtimePath = match[2];
+    if (!method || !runtimePath?.startsWith("/v1/")) continue;
+    const openApiPath = runtimePath.replace(/:([A-Za-z][A-Za-z0-9]*)/gu, "{$1}");
+    runtimeSignatures.push(`${method} ${openApiPath}`);
+  }
+
+  assert.deepEqual(
+    [...new Set(API_ROUTE_SIGNATURES)].sort(),
+    [...new Set(runtimeSignatures)].sort(),
+  );
+  assert.equal(new Set(API_ROUTE_SIGNATURES).size, API_ROUTE_SIGNATURES.length);
+  const operationIds = Object.values(OPENAPI_ENDPOINTS).map(
+    (definition) => definition.operationId,
+  );
+  assert.equal(new Set(operationIds).size, operationIds.length);
+
+  const registeredPaths = new Set(
+    API_ROUTE_SIGNATURES.map((signature) => signature.slice(signature.indexOf(" ") + 1)),
+  );
+  assert.deepEqual(
+    [...registeredPaths].sort(),
+    [...new Set(Object.values(API_PATHS))].sort(),
+  );
+
+  for (const phantom of [
+    "adminTwoFactorSetup",
+    "adminTwoFactorConfirm",
+    "adminUsers",
+    "adminUserRoles",
+  ]) {
+    assert.equal(phantom in API_PATHS, false, `${phantom} must not be advertised in v1`);
+  }
 });
 
 test("return inspection contract requires explicit item-level QC decisions", () => {

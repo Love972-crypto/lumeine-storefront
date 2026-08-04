@@ -34,7 +34,7 @@ CREATE TABLE `admin_users` (
 	`password_changed_at` timestamp(3),
 	`invited_at` timestamp(3),
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	`deleted_at` timestamp(3),
 	CONSTRAINT `admin_users_id` PRIMARY KEY(`id`),
 	CONSTRAINT `admin_users_email_unique` UNIQUE(`email`)
@@ -61,7 +61,7 @@ CREATE TABLE `cart_items` (
 	`variant_id` varchar(36) NOT NULL,
 	`quantity` int unsigned NOT NULL,
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `cart_items_id` PRIMARY KEY(`id`),
 	CONSTRAINT `cart_items_cart_variant_unique` UNIQUE(`cart_id`,`variant_id`),
 	CONSTRAINT `cart_items_quantity_check` CHECK(`cart_items`.`quantity` > 0 and `cart_items`.`quantity` <= 20)
@@ -78,7 +78,7 @@ CREATE TABLE `carts` (
 	`converted_order_id` varchar(36),
 	`version` int unsigned NOT NULL DEFAULT 1,
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `carts_id` PRIMARY KEY(`id`),
 	CONSTRAINT `carts_owner_key_unique` UNIQUE(`owner_key`)
 );
@@ -94,7 +94,7 @@ CREATE TABLE `categories` (
 	`seo_title` varchar(180),
 	`seo_description` varchar(320),
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	`deleted_at` timestamp(3),
 	CONSTRAINT `categories_id` PRIMARY KEY(`id`),
 	CONSTRAINT `categories_slug_unique` UNIQUE(`slug`)
@@ -141,7 +141,7 @@ CREATE TABLE `collections` (
 	`seo_title` varchar(180),
 	`seo_description` varchar(320),
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	`deleted_at` timestamp(3),
 	CONSTRAINT `collections_id` PRIMARY KEY(`id`),
 	CONSTRAINT `collections_slug_unique` UNIQUE(`slug`)
@@ -162,7 +162,7 @@ CREATE TABLE `customer_addresses` (
 	`country_code` varchar(2) NOT NULL DEFAULT 'IN',
 	`is_default` boolean NOT NULL DEFAULT false,
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	`deleted_at` timestamp(3),
 	CONSTRAINT `customer_addresses_id` PRIMARY KEY(`id`)
 );
@@ -178,7 +178,7 @@ CREATE TABLE `customers` (
 	`phone_verified_at` timestamp(3),
 	`marketing_consent_at` timestamp(3),
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	`deleted_at` timestamp(3),
 	CONSTRAINT `customers_id` PRIMARY KEY(`id`),
 	CONSTRAINT `customers_email_unique` UNIQUE(`email`),
@@ -193,7 +193,7 @@ CREATE TABLE `guest_sessions` (
 	`last_seen_at` timestamp(3) NOT NULL DEFAULT (now()),
 	`metadata` json,
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `guest_sessions_id` PRIMARY KEY(`id`),
 	CONSTRAINT `guest_sessions_token_hash_unique` UNIQUE(`token_hash`)
 );
@@ -210,7 +210,7 @@ CREATE TABLE `idempotency_keys` (
 	`resource_id` varchar(160),
 	`expires_at` timestamp(3) NOT NULL,
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `idempotency_keys_id` PRIMARY KEY(`id`),
 	CONSTRAINT `idempotency_keys_scope_key_unique` UNIQUE(`scope`,`key`)
 );
@@ -223,7 +223,7 @@ CREATE TABLE `inventory` (
 	`safety_stock` int unsigned NOT NULL DEFAULT 0,
 	`low_stock_threshold` int unsigned NOT NULL DEFAULT 3,
 	`version` int unsigned NOT NULL DEFAULT 1,
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `inventory_id` PRIMARY KEY(`id`),
 	CONSTRAINT `inventory_variant_unique` UNIQUE(`variant_id`),
 	CONSTRAINT `inventory_reserved_check` CHECK(`inventory`.`reserved` <= `inventory`.`on_hand`)
@@ -257,7 +257,7 @@ CREATE TABLE `inventory_reservations` (
 	`released_at` timestamp(3),
 	`release_reason` varchar(500),
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `inventory_reservations_id` PRIMARY KEY(`id`),
 	CONSTRAINT `inventory_reservations_quantity_check` CHECK(`inventory_reservations`.`quantity` > 0)
 );
@@ -328,7 +328,7 @@ CREATE TABLE `orders` (
 	`cancelled_at` timestamp(3),
 	`cancellation_reason` varchar(500),
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `orders_id` PRIMARY KEY(`id`),
 	CONSTRAINT `orders_order_number_unique` UNIQUE(`order_number`),
 	CONSTRAINT `orders_checkout_quote_unique` UNIQUE(`checkout_quote_id`),
@@ -349,7 +349,7 @@ CREATE TABLE `outbox_messages` (
 	`processed_at` timestamp(3),
 	`last_error` text,
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `outbox_messages_id` PRIMARY KEY(`id`)
 );
 --> statement-breakpoint
@@ -372,7 +372,7 @@ CREATE TABLE `payments` (
 	`failed_at` timestamp(3),
 	`provider_payload` json,
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `payments_id` PRIMARY KEY(`id`),
 	CONSTRAINT `payments_provider_order_unique` UNIQUE(`provider`,`provider_order_id`),
 	CONSTRAINT `payments_provider_payment_unique` UNIQUE(`provider`,`provider_payment_id`),
@@ -405,7 +405,7 @@ CREATE TABLE `product_media` (
 	`status` enum('pending','ready','failed','archived') NOT NULL DEFAULT 'ready',
 	`metadata` json,
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	`deleted_at` timestamp(3),
 	CONSTRAINT `product_media_id` PRIMARY KEY(`id`),
 	CONSTRAINT `product_media_storage_key_unique` UNIQUE(`storage_key`)
@@ -435,7 +435,7 @@ CREATE TABLE `product_variants` (
 	`sort_order` int unsigned NOT NULL DEFAULT 0,
 	`metadata` json,
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	`deleted_at` timestamp(3),
 	CONSTRAINT `product_variants_id` PRIMARY KEY(`id`),
 	CONSTRAINT `product_variants_sku_unique` UNIQUE(`sku`),
@@ -460,7 +460,7 @@ CREATE TABLE `products` (
 	`seo_description` varchar(320),
 	`published_at` timestamp(3),
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	`deleted_at` timestamp(3),
 	CONSTRAINT `products_id` PRIMARY KEY(`id`),
 	CONSTRAINT `products_slug_unique` UNIQUE(`slug`),
@@ -479,7 +479,7 @@ CREATE TABLE `refunds` (
 	`provider_payload` json,
 	`processed_at` timestamp(3),
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `refunds_id` PRIMARY KEY(`id`),
 	CONSTRAINT `refunds_provider_refund_unique` UNIQUE(`provider_refund_id`),
 	CONSTRAINT `refunds_amount_check` CHECK(`refunds`.`amount_paise` > 0)
@@ -495,7 +495,7 @@ CREATE TABLE `return_items` (
 	`refund_amount_paise` int unsigned NOT NULL DEFAULT 0,
 	`inspection_note` text,
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `return_items_id` PRIMARY KEY(`id`),
 	CONSTRAINT `return_items_return_order_item_unique` UNIQUE(`return_id`,`order_item_id`),
 	CONSTRAINT `return_items_quantity_check` CHECK(`return_items`.`quantity` > 0)
@@ -515,7 +515,7 @@ CREATE TABLE `returns` (
 	`received_at` timestamp(3),
 	`closed_at` timestamp(3),
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `returns_id` PRIMARY KEY(`id`),
 	CONSTRAINT `returns_return_number_unique` UNIQUE(`return_number`)
 );
@@ -534,7 +534,7 @@ CREATE TABLE `roles` (
 	`description` varchar(500),
 	`system` boolean NOT NULL DEFAULT false,
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `roles_id` PRIMARY KEY(`id`),
 	CONSTRAINT `roles_key_unique` UNIQUE(`key`)
 );
@@ -546,7 +546,7 @@ CREATE TABLE `settings` (
 	`public` boolean NOT NULL DEFAULT false,
 	`updated_by_admin_user_id` varchar(36),
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `settings_key` PRIMARY KEY(`key`)
 );
 --> statement-breakpoint
@@ -585,7 +585,7 @@ CREATE TABLE `shipments` (
 	`cancelled_at` timestamp(3),
 	`provider_payload` json,
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `shipments_id` PRIMARY KEY(`id`),
 	CONSTRAINT `shipments_provider_id_unique` UNIQUE(`provider`,`provider_shipment_id`),
 	CONSTRAINT `shipments_awb_unique` UNIQUE(`awb`)
@@ -604,7 +604,7 @@ CREATE TABLE `webhook_events` (
 	`last_error` text,
 	`received_at` timestamp(3) NOT NULL DEFAULT (now()),
 	`processed_at` timestamp(3),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `webhook_events_id` PRIMARY KEY(`id`),
 	CONSTRAINT `webhook_events_provider_event_unique` UNIQUE(`provider`,`provider_event_id`)
 );
@@ -622,7 +622,7 @@ CREATE TABLE `wishlists` (
 	`customer_id` varchar(36),
 	`guest_session_id` varchar(36),
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	CONSTRAINT `wishlists_id` PRIMARY KEY(`id`),
 	CONSTRAINT `wishlists_owner_key_unique` UNIQUE(`owner_key`)
 );

@@ -105,6 +105,7 @@ export class MockShiprocketProvider implements ShippingProvider {
   }
 
   async schedulePickup(providerShipmentId: string): Promise<{ scheduled: true; pickupDate: string }> {
+    void providerShipmentId;
     return { scheduled: true, pickupDate: "2026-08-04" };
   }
 
@@ -128,15 +129,15 @@ export class MockShiprocketProvider implements ShippingProvider {
   }
 }
 
-class ShiprocketHttpProvider implements ShippingProvider {
+class DisabledShiprocketProvider implements ShippingProvider {
   readonly name = "shiprocket" as const;
-  constructor(private readonly token: string) {}
 
-  private unavailable(): never {
+  private disabled(operation: string): never {
     throw new DomainError(
-      501,
-      "SHIPROCKET_HTTP_ADAPTER_PENDING",
-      "Shiprocket live HTTP mapping is disabled until production pickup and account fields are configured",
+      503,
+      "SHIPPING_PROVIDER_DISABLED",
+      "Live Shiprocket operations are disabled until the provider integration is configured and enabled",
+      { provider: "shiprocket", operation },
     );
   }
 
@@ -146,29 +147,36 @@ class ShiprocketHttpProvider implements ShippingProvider {
     cod: boolean;
     weightKg: number;
   }): Promise<ServiceabilityResult> {
-    return this.unavailable();
+    void _input;
+    return this.disabled("serviceability");
   }
   async createShipment(_order: Order, _context: ShipmentCreateContext): Promise<CreatedShipment> {
-    return this.unavailable();
+    void _order;
+    void _context;
+    return this.disabled("create_outbound_shipment");
   }
   async schedulePickup(_providerShipmentId: string): Promise<{ scheduled: true; pickupDate: string }> {
-    return this.unavailable();
+    void _providerShipmentId;
+    return this.disabled("schedule_pickup");
   }
   async track(_awb: string): Promise<ShipmentEvent[]> {
-    return this.unavailable();
+    void _awb;
+    return this.disabled("track_shipment");
   }
   async createReverseShipment(
     _order: Order,
     _context: ShipmentCreateContext,
   ): Promise<CreatedShipment> {
-    return this.unavailable();
+    void _order;
+    void _context;
+    return this.disabled("create_reverse_shipment");
   }
 }
 
 export const createShippingProvider = (config: AppConfig): ShippingProvider =>
   config.shippingDriver === "mock"
     ? new MockShiprocketProvider()
-    : new ShiprocketHttpProvider(config.shiprocketToken);
+    : new DisabledShiprocketProvider();
 
 export const estimateParcelWeight = (order: Order): number =>
   Math.max(0.5, order.items.reduce((total, item) => total + item.quantity * 0.45, 0));

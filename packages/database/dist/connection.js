@@ -37,18 +37,53 @@ function toPoolOptions(connectionUrl, options) {
     };
     return ssl ? { ...poolOptions, ssl: { rejectUnauthorized: true } } : poolOptions;
 }
+const isRetryableTransactionFailure = (error) => {
+    let current = error;
+    for (let depth = 0; depth < 4 && current && typeof current === "object"; depth += 1) {
+        const candidate = current;
+        if (candidate.code === "ER_LOCK_DEADLOCK" ||
+            candidate.code === "ER_LOCK_WAIT_TIMEOUT" ||
+            candidate.errno === 1213 ||
+            candidate.errno === 1205) {
+            return true;
+        }
+        current = candidate.cause;
+    }
+    return false;
+};
+const retryDelay = (attempt) => new Promise((resolve) => setTimeout(resolve, Math.min(100, 10 * 2 ** attempt)));
+async function runTransactionWithRetry(database, operation, retries) {
+    let attempt = 0;
+    while (true) {
+        try {
+            return await database.transaction(operation, { isolationLevel: "read committed" });
+        }
+        catch (error) {
+            if (!isRetryableTransactionFailure(error) || attempt >= retries)
+                throw error;
+            await retryDelay(attempt);
+            attempt += 1;
+        }
+    }
+}
 export function createDatabase(connectionUrl, options = {}) {
     const resolvedUrl = requireConnectionUrl(connectionUrl);
     const pool = createPool(toPoolOptions(resolvedUrl, options));
     const db = drizzle(pool, { schema: tables, mode: "default" });
+    const deadlockRetries = Math.max(0, Math.min(5, options.deadlockRetries ?? 3));
     return {
         db,
         pool,
-        transaction: (operation) => db.transaction(operation),
+        // Repository transactions combine locking reads with subsequent hydrated
+        // reads. READ COMMITTED guarantees the hydrated read observes the row
+        // version acquired after waiting for FOR UPDATE instead of an earlier
+        // repeatable-read snapshot. Bounded retry handles MySQL's expected
+        // deadlock/lock-timeout victim without hiding non-transient failures.
+        transaction: (operation) => runTransactionWithRetry(db, operation, deadlockRetries),
         close: () => pool.end(),
     };
 }
 export function withTransaction(database, operation) {
-    return database.transaction(operation);
+    return runTransactionWithRetry(database, operation, 3);
 }
 //# sourceMappingURL=connection.js.map

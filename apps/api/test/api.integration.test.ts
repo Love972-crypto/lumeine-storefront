@@ -284,6 +284,49 @@ class FailAfterCreateShiprocketProvider extends MockShiprocketProvider {
   }
 }
 
+class RecordingShiprocketProvider extends MockShiprocketProvider {
+  readonly outboundKeys: string[] = [];
+  readonly reverseKeys: string[] = [];
+
+  override async createShipment(
+    order: Parameters<MockShiprocketProvider["createShipment"]>[0],
+    context: Parameters<MockShiprocketProvider["createShipment"]>[1],
+  ) {
+    this.outboundKeys.push(context.idempotencyKey);
+    return super.createShipment(order, context);
+  }
+
+  override async createReverseShipment(
+    order: Parameters<MockShiprocketProvider["createReverseShipment"]>[0],
+    context: Parameters<MockShiprocketProvider["createReverseShipment"]>[1],
+  ) {
+    this.reverseKeys.push(context.idempotencyKey);
+    return super.createReverseShipment(order, context);
+  }
+}
+
+class MalformedOnceShiprocketProvider extends MockShiprocketProvider {
+  createCalls = 0;
+  readonly idempotencyKeys: string[] = [];
+
+  override async createShipment(
+    order: Parameters<MockShiprocketProvider["createShipment"]>[0],
+    context: Parameters<MockShiprocketProvider["createShipment"]>[1],
+  ) {
+    this.createCalls += 1;
+    this.idempotencyKeys.push(context.idempotencyKey);
+    if (this.createCalls === 1) {
+      return {
+        providerShipmentId: "",
+        awb: "",
+        courier: "",
+        labelUrl: "javascript:invalid-provider-payload",
+      };
+    }
+    return super.createShipment(order, context);
+  }
+}
+
 class ApiClient {
   readonly cookies = new Map<string, string>();
 
@@ -1085,7 +1128,8 @@ describe("LUMEINE Day 1-10 API", () => {
   });
 
   it("runs mock Shiprocket serviceability, AWB, label, pickup, tracking, delivery webhook and reverse", async () => {
-    const { app, clock, repository } = await makeApp();
+    const shippingProvider = new RecordingShiprocketProvider();
+    const { app, clock, repository } = await makeApp({}, { shippingProvider });
     const customer = new ApiClient(app);
     await customer.startGuest();
     const serviceable = await customer.request({
@@ -1095,6 +1139,20 @@ describe("LUMEINE Day 1-10 API", () => {
     });
     assert.equal(serviceable.statusCode, 200, serviceable.body);
     assert.equal(serviceable.json().data.serviceable, true);
+    const legacyField = await customer.request({
+      method: "POST",
+      url: "/v1/shipping/serviceability",
+      payload: { deliveryPostalCode: "560001", cod: true, weightKg: 0.8 },
+    });
+    assert.equal(legacyField.statusCode, 400, legacyField.body);
+    assert.equal(legacyField.json().error.code, "VALIDATION_FAILED");
+    const unsupportedField = await customer.request({
+      method: "POST",
+      url: "/v1/shipping/serviceability",
+      payload: { postalCode: "560001", cod: true, weightKg: 0.8, providerRate: 1 },
+    });
+    assert.equal(unsupportedField.statusCode, 400, unsupportedField.body);
+    assert.equal(unsupportedField.json().error.code, "VALIDATION_FAILED");
 
     await addToCart(customer, LOW_PRICE_XS);
     const quote = await quoteCart(customer);
@@ -1146,6 +1204,18 @@ describe("LUMEINE Day 1-10 API", () => {
         },
       ],
     };
+    const invalidToken = await admin.request({
+      method: "POST",
+      url: "/v1/webhooks/shiprocket",
+      publicCsrf: false,
+      headers: {
+        "x-shiprocket-token": "invalid_shiprocket_secret_123",
+        "x-shiprocket-event-id": "sr_evt_invalid_token_001",
+      },
+      payload: deliveredEvent,
+    });
+    assert.equal(invalidToken.statusCode, 401, invalidToken.body);
+    assert.equal(invalidToken.json().error.code, "WEBHOOK_TOKEN_INVALID");
     const delivered = await admin.request({
       method: "POST",
       url: "/v1/webhooks/shiprocket",
@@ -1170,6 +1240,51 @@ describe("LUMEINE Day 1-10 API", () => {
       payload: deliveredEvent,
     });
     assert.equal(duplicate.json().data.duplicate, true);
+
+    const staleTransitEvent = {
+      ...deliveredEvent,
+      current_status: "in_transit",
+      current_timestamp: "2026-08-03T09:00:00.000Z",
+      scans: [
+        {
+          date: "2026-08-03T09:00:00.000Z",
+          activity: "Older transit scan arrived late",
+          location: "Bengaluru Hub",
+          status: "in_transit",
+        },
+      ],
+    };
+    const staleTransit = await admin.request({
+      method: "POST",
+      url: "/v1/webhooks/shiprocket",
+      publicCsrf: false,
+      headers: {
+        "x-shiprocket-token": "local_shiprocket_webhook_secret",
+        "x-shiprocket-event-id": "sr_evt_stale_transit_001",
+      },
+      payload: staleTransitEvent,
+    });
+    assert.equal(staleTransit.statusCode, 200, staleTransit.body);
+    assert.equal(staleTransit.json().data.applied, false);
+    assert.equal((await repository.getOrderById(order.id))?.orderStatus, "completed");
+    assert.equal((await repository.getOrderById(order.id))?.fulfillmentStatus, "delivered");
+    assert.equal(
+      (await repository.getShipmentByOrderId(order.id, "outbound"))?.status,
+      "delivered",
+    );
+
+    const malformedTimestamp = await admin.request({
+      method: "POST",
+      url: "/v1/webhooks/shiprocket",
+      publicCsrf: false,
+      headers: {
+        "x-shiprocket-token": "local_shiprocket_webhook_secret",
+        "x-shiprocket-event-id": "sr_evt_malformed_timestamp_001",
+      },
+      payload: { ...deliveredEvent, current_timestamp: "not-a-provider-timestamp" },
+    });
+    assert.equal(malformedTimestamp.statusCode, 400, malformedTimestamp.body);
+    assert.equal(malformedTimestamp.json().error.code, "VALIDATION_FAILED");
 
     const deliveredOrder = await repository.getOrderById(order.id);
     assert.ok(deliveredOrder?.items[0]);
@@ -1208,6 +1323,95 @@ describe("LUMEINE Day 1-10 API", () => {
     });
     assert.equal(reverse.statusCode, 201, reverse.body);
     assert.equal(reverse.json().data.reverse, true);
+    const outboundShipment = await repository.getShipmentByOrderId(order.id, "outbound");
+    const reverseShipment = await repository.getShipmentByOrderId(order.id, "reverse");
+    assert.ok(outboundShipment);
+    assert.ok(reverseShipment);
+    assert.equal(outboundShipment.reverse, false);
+    assert.equal(reverseShipment.reverse, true);
+    assert.equal(shippingProvider.outboundKeys.length, 1);
+    assert.equal(shippingProvider.reverseKeys.length, 1);
+    assert.match(shippingProvider.outboundKeys[0] ?? "", /^lumeine_outbound_/u);
+    assert.match(shippingProvider.reverseKeys[0] ?? "", /^lumeine_reverse_/u);
+    assert.notEqual(shippingProvider.outboundKeys[0], shippingProvider.reverseKeys[0]);
+    await app.close();
+  });
+
+  it("keeps outbound RTO state monotonic when provider scans arrive out of order", async () => {
+    const { app, clock, repository } = await makeApp();
+    const customer = new ApiClient(app);
+    await customer.startGuest();
+    await addToCart(customer, LOW_PRICE_XS);
+    const quote = await quoteCart(customer);
+    const { order } = await createOrder(customer, quote, "cod", "rto-order-key-0000001");
+    const admin = new ApiClient(app);
+    await adminLogin(admin, clock);
+    const created = await admin.request({
+      method: "POST",
+      url: `/v1/admin/orders/${order.id}/shipment`,
+      publicCsrf: false,
+      adminCsrf: true,
+    });
+    assert.equal(created.statusCode, 201, created.body);
+    const awb = created.json().data.awb as string;
+
+    const postStatus = async (status: string, timestamp: string, eventId: string) =>
+      admin.request({
+        method: "POST",
+        url: "/v1/webhooks/shiprocket",
+        publicCsrf: false,
+        headers: {
+          "x-shiprocket-token": "local_shiprocket_webhook_secret",
+          "x-shiprocket-event-id": eventId,
+        },
+        payload: {
+          awb,
+          current_status: status,
+          order_id: order.number,
+          shipment_id: "88442211",
+          current_timestamp: timestamp,
+          scans: [
+            {
+              date: timestamp,
+              activity: `Provider status ${status}`,
+              location: "Delhi NCR Hub",
+              status,
+            },
+          ],
+        },
+      });
+
+    const rtoStarted = await postStatus(
+      "rto_in_transit",
+      "2026-08-03T10:30:00.000Z",
+      "sr_evt_rto_started_001",
+    );
+    assert.equal(rtoStarted.statusCode, 200, rtoStarted.body);
+    assert.equal(rtoStarted.json().data.applied, true);
+    assert.equal((await repository.getOrderById(order.id))?.fulfillmentStatus, "rto");
+
+    const staleForwardTransit = await postStatus(
+      "in_transit",
+      "2026-08-03T09:30:00.000Z",
+      "sr_evt_stale_after_rto_001",
+    );
+    assert.equal(staleForwardTransit.statusCode, 200, staleForwardTransit.body);
+    assert.equal(staleForwardTransit.json().data.applied, false);
+    assert.equal((await repository.getOrderById(order.id))?.fulfillmentStatus, "rto");
+
+    const rtoDelivered = await postStatus(
+      "rto_delivered",
+      "2026-08-03T11:30:00.000Z",
+      "sr_evt_rto_delivered_001",
+    );
+    assert.equal(rtoDelivered.statusCode, 200, rtoDelivered.body);
+    assert.equal(rtoDelivered.json().data.applied, true);
+    assert.equal(
+      (await repository.getShipmentByOrderId(order.id, "outbound"))?.status,
+      "rto_delivered",
+    );
+    assert.equal(await repository.getShipmentByOrderId(order.id, "reverse"), null);
+    assert.equal((await repository.getOrderById(order.id))?.fulfillmentStatus, "rto");
     await app.close();
   });
 
@@ -1244,7 +1448,9 @@ describe("LUMEINE Day 1-10 API", () => {
     });
     assert.equal(delivered.length, 1);
     assert.equal(delivered[0]?.to, "aarohi@example.com");
-    assert.match(String(delivered[0]?.subject), /order confirmed/u);
+    assert.match(String(delivered[0]?.subject), /order is confirmed/u);
+    assert.match(String(delivered[0]?.html), /Your order is in our atelier/u);
+    assert.match(String(delivered[0]?.text), /LM-2026-000001/u);
   });
 
   it("processes idempotent partial/full refunds and transactional notification retry", async () => {
@@ -1361,6 +1567,22 @@ describe("LUMEINE Day 1-10 API", () => {
     assert.equal(shipment.statusCode, 503);
     assert.equal(shipment.json().error.code, "SHIPMENT_CREATION_DISABLED");
     await shippingDisabled.app.close();
+
+    const liveShippingDisabled = await makeApp({
+      shippingDriver: "shiprocket",
+      shipmentCreationEnabled: false,
+    });
+    const liveCustomer = new ApiClient(liveShippingDisabled.app);
+    await liveCustomer.startGuest();
+    const liveServiceability = await liveCustomer.request({
+      method: "POST",
+      url: "/v1/shipping/serviceability",
+      payload: { postalCode: "110001", cod: false, weightKg: 0.5 },
+    });
+    assert.equal(liveServiceability.statusCode, 503, liveServiceability.body);
+    assert.equal(liveServiceability.json().error.code, "SHIPPING_PROVIDER_DISABLED");
+    assert.notEqual(liveServiceability.statusCode, 501);
+    await liveShippingDisabled.app.close();
 
     await assert.rejects(
       () => buildApp({ config: { nodeEnv: "production", storeDriver: "memory" } }),
@@ -2524,6 +2746,54 @@ describe("commerce hardening regressions", () => {
       ).length,
       1,
     );
+  });
+
+  it("rejects a malformed shipping response and recovers with the same outbound provider key", async () => {
+    const shippingProvider = new MalformedOnceShiprocketProvider();
+    const { app, clock, repository } = await makeApp({}, { shippingProvider });
+    const customer = new ApiClient(app);
+    await customer.startGuest();
+    await addToCart(customer, LOW_PRICE_XS);
+    const quote = await quoteCart(customer);
+    const { order } = await createOrder(
+      customer,
+      quote,
+      "cod",
+      "malformed-shipment-recovery-01",
+    );
+    const admin = new ApiClient(app);
+    await adminLogin(admin, clock);
+    const first = await admin.request({
+      method: "POST",
+      url: `/v1/admin/orders/${order.id}/shipment`,
+      publicCsrf: false,
+      adminCsrf: true,
+    });
+    assert.equal(first.statusCode, 502, first.body);
+    assert.equal(first.json().error.code, "SHIPPING_PROVIDER_RESPONSE_INVALID");
+    assert.deepEqual(await repository.listShipments(), []);
+
+    const stillClaimed = await admin.request({
+      method: "POST",
+      url: `/v1/admin/orders/${order.id}/shipment`,
+      publicCsrf: false,
+      adminCsrf: true,
+    });
+    assert.equal(stillClaimed.statusCode, 409, stillClaimed.body);
+    assert.equal(stillClaimed.json().error.code, "SHIPMENT_CREATION_IN_PROGRESS");
+    assert.equal(shippingProvider.createCalls, 1);
+
+    clock.advance(3 * 60_000);
+    const recovered = await admin.request({
+      method: "POST",
+      url: `/v1/admin/orders/${order.id}/shipment`,
+      publicCsrf: false,
+      adminCsrf: true,
+    });
+    assert.equal(recovered.statusCode, 201, recovered.body);
+    assert.equal(shippingProvider.createCalls, 2);
+    assert.equal(shippingProvider.idempotencyKeys[1], shippingProvider.idempotencyKeys[0]);
+    assert.match(shippingProvider.idempotencyKeys[0] ?? "", /^lumeine_outbound_/u);
   });
 
   it("rejects stale cart and wishlist whole-document writes with compare-and-swap", async () => {

@@ -4,15 +4,25 @@ export type StoreDriver = "memory" | "mysql";
 export type PaymentDriver = "mock" | "razorpay_test" | "razorpay_live";
 export type ShippingDriver = "mock" | "shiprocket";
 export type EmailDriver = "console" | "memory" | "mailpit" | "smtp";
+export type LogLevel = "silent" | "fatal" | "error" | "warn" | "info" | "debug" | "trace";
 
 export type AppConfig = {
   nodeEnv: "development" | "test" | "production";
+  serviceVersion: string;
+  releaseCommit: string;
+  expectedMigration: string;
+  logLevel: LogLevel;
   host: string;
   port: number;
+  gracefulShutdownTimeoutMs: number;
   storeDriver: StoreDriver;
+  databaseUrl: string;
+  databaseSsl: boolean;
+  databasePoolSize: number;
   corsOrigins: string[];
   mediaOrigin: string;
   cookieSecret: string;
+  cookieDomain: string | undefined;
   adminDataEncryptionKey: string;
   guestCookieName: string;
   guestCsrfCookieName: string;
@@ -42,6 +52,19 @@ export type AppConfig = {
   quoteMinutes: number;
   sessionDays: number;
   adminSessionHours: number;
+  adminSessionIdleMinutes: number;
+  loginChallengeMinutes: number;
+  adminMaxFailedAttempts: number;
+  adminLockMinutes: number;
+  outboxPollIntervalMs: number;
+  reservationPollIntervalMs: number;
+  staleClaimMinutes: number;
+  workerBatchSize: number;
+  outboxMaxAttempts: number;
+  cleanupPollIntervalMs: number;
+  webhookRetentionDays: number;
+  sessionRetentionDays: number;
+  workerHealthPort: number;
 };
 
 const integer = (value: string | undefined, fallback: number, name: string): number => {
@@ -76,6 +99,33 @@ const boolean = (value: string | undefined, fallback: boolean, name: string): bo
 const looksLikePlaceholder = (value: string): boolean =>
   /(?:replace|change.?me|example|local[_-]|local-only|default)/iu.test(value);
 
+const nonEmpty = (value: string, name: string): string => {
+  const normalized = value.trim();
+  if (!normalized) {
+    throw new DomainError(500, "INVALID_CONFIGURATION", `${name} must not be empty`);
+  }
+  return normalized;
+};
+
+const cookieDomain = (value: string | undefined): string | undefined => {
+  if (value === undefined || value.trim() === "") return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (
+    normalized.includes("://") ||
+    normalized.includes("/") ||
+    normalized.includes(":") ||
+    /\s/u.test(normalized) ||
+    !/^\.?[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/u.test(normalized)
+  ) {
+    throw new DomainError(
+      500,
+      "INVALID_CONFIGURATION",
+      "COOKIE_DOMAIN must be a hostname only, with an optional leading dot",
+    );
+  }
+  return normalized;
+};
+
 const parseExactOrigin = (value: string, name: string): URL => {
   let parsed: URL;
   try {
@@ -99,17 +149,33 @@ const parseExactOrigin = (value: string, name: string): URL => {
 
 export const loadConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
   const environment = process.env.NODE_ENV;
-  const nodeEnv =
+  const environmentNodeEnv =
     environment === "production" || environment === "test" ? environment : "development";
+  const nodeEnv = overrides.nodeEnv ?? environmentNodeEnv;
 
   const config: AppConfig = {
     nodeEnv,
+    serviceVersion: process.env.SERVICE_VERSION || "1.0.0-local",
+    releaseCommit: process.env.RELEASE_COMMIT || "working-tree",
+    expectedMigration: process.env.DATABASE_MIGRATION_VERSION || "0006",
+    logLevel: (process.env.LOG_LEVEL || (nodeEnv === "test" ? "silent" : "info")) as LogLevel,
     host: process.env.HOST || "0.0.0.0",
     port: integer(process.env.PORT, 4000, "PORT"),
+    gracefulShutdownTimeoutMs: integer(
+      process.env.GRACEFUL_SHUTDOWN_TIMEOUT_MS,
+      10_000,
+      "GRACEFUL_SHUTDOWN_TIMEOUT_MS",
+    ),
     storeDriver: (process.env.STORE_DRIVER || "memory") as StoreDriver,
+    databaseUrl:
+      process.env.DATABASE_URL ||
+      "mysql://lumeine:lumeine_local_only@127.0.0.1:3307/lumeine",
+    databaseSsl: boolean(process.env.DATABASE_SSL, false, "DATABASE_SSL"),
+    databasePoolSize: integer(process.env.DATABASE_POOL_SIZE, 10, "DATABASE_POOL_SIZE"),
     corsOrigins: list(process.env.CORS_ORIGINS, ["http://localhost:3000", "http://localhost:3001"]),
     mediaOrigin: process.env.MEDIA_ORIGIN || "http://localhost:3000",
     cookieSecret: process.env.COOKIE_SECRET || "local-only-cookie-secret-change-before-production",
+    cookieDomain: cookieDomain(process.env.COOKIE_DOMAIN),
     adminDataEncryptionKey: process.env.ADMIN_DATA_ENCRYPTION_KEY || "",
     guestCookieName: "lumeine_guest",
     guestCsrfCookieName: "lumeine_csrf",
@@ -149,8 +215,55 @@ export const loadConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
     quoteMinutes: integer(process.env.QUOTE_MINUTES, 15, "QUOTE_MINUTES"),
     sessionDays: integer(process.env.SESSION_DAYS, 30, "SESSION_DAYS"),
     adminSessionHours: integer(process.env.ADMIN_SESSION_HOURS, 8, "ADMIN_SESSION_HOURS"),
+    adminSessionIdleMinutes: integer(
+      process.env.ADMIN_SESSION_IDLE_MINUTES,
+      30,
+      "ADMIN_SESSION_IDLE_MINUTES",
+    ),
+    loginChallengeMinutes: integer(
+      process.env.ADMIN_LOGIN_CHALLENGE_MINUTES,
+      5,
+      "ADMIN_LOGIN_CHALLENGE_MINUTES",
+    ),
+    adminMaxFailedAttempts: integer(
+      process.env.ADMIN_MAX_FAILED_ATTEMPTS,
+      5,
+      "ADMIN_MAX_FAILED_ATTEMPTS",
+    ),
+    adminLockMinutes: integer(process.env.ADMIN_LOCK_MINUTES, 15, "ADMIN_LOCK_MINUTES"),
+    outboxPollIntervalMs: integer(
+      process.env.OUTBOX_POLL_INTERVAL_MS,
+      5_000,
+      "OUTBOX_POLL_INTERVAL_MS",
+    ),
+    reservationPollIntervalMs: integer(
+      process.env.RESERVATION_POLL_INTERVAL_MS,
+      60_000,
+      "RESERVATION_POLL_INTERVAL_MS",
+    ),
+    staleClaimMinutes: integer(process.env.STALE_CLAIM_MINUTES, 5, "STALE_CLAIM_MINUTES"),
+    workerBatchSize: integer(process.env.WORKER_BATCH_SIZE, 25, "WORKER_BATCH_SIZE"),
+    outboxMaxAttempts: integer(process.env.OUTBOX_MAX_ATTEMPTS, 6, "OUTBOX_MAX_ATTEMPTS"),
+    cleanupPollIntervalMs: integer(
+      process.env.CLEANUP_POLL_INTERVAL_MS,
+      60 * 60_000,
+      "CLEANUP_POLL_INTERVAL_MS",
+    ),
+    webhookRetentionDays: integer(
+      process.env.WEBHOOK_RETENTION_DAYS,
+      30,
+      "WEBHOOK_RETENTION_DAYS",
+    ),
+    sessionRetentionDays: integer(
+      process.env.SESSION_RETENTION_DAYS,
+      7,
+      "SESSION_RETENTION_DAYS",
+    ),
+    workerHealthPort: integer(process.env.WORKER_HEALTH_PORT, 4001, "WORKER_HEALTH_PORT"),
     ...overrides,
   };
+
+  config.cookieDomain = cookieDomain(config.cookieDomain);
 
   if (!(["memory", "mysql"] as string[]).includes(config.storeDriver)) {
     throw new DomainError(500, "INVALID_CONFIGURATION", "STORE_DRIVER must be memory or mysql");
@@ -164,15 +277,32 @@ export const loadConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
   if (!(["console", "memory", "mailpit", "smtp"] as string[]).includes(config.emailDriver)) {
     throw new DomainError(500, "INVALID_CONFIGURATION", "Unsupported EMAIL_DRIVER");
   }
+  if (!(["silent", "fatal", "error", "warn", "info", "debug", "trace"] as string[]).includes(config.logLevel)) {
+    throw new DomainError(500, "INVALID_CONFIGURATION", "Unsupported LOG_LEVEL");
+  }
   if (
     !Number.isInteger(config.port) ||
     config.port < 1 ||
     config.port > 65_535 ||
     !Number.isInteger(config.smtpPort) ||
     config.smtpPort < 1 ||
-    config.smtpPort > 65_535
+    config.smtpPort > 65_535 ||
+    !Number.isInteger(config.workerHealthPort) ||
+    config.workerHealthPort < 1 ||
+    config.workerHealthPort > 65_535
   ) {
-    throw new DomainError(500, "INVALID_CONFIGURATION", "PORT and SMTP_PORT must be between 1 and 65535");
+    throw new DomainError(
+      500,
+      "INVALID_CONFIGURATION",
+      "PORT, SMTP_PORT, and WORKER_HEALTH_PORT must be between 1 and 65535",
+    );
+  }
+  if (config.workerHealthPort === config.port) {
+    throw new DomainError(
+      500,
+      "INVALID_CONFIGURATION",
+      "WORKER_HEALTH_PORT must be different from the API PORT",
+    );
   }
   if (
     [
@@ -180,13 +310,85 @@ export const loadConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
       config.quoteMinutes,
       config.sessionDays,
       config.adminSessionHours,
+      config.adminSessionIdleMinutes,
+      config.loginChallengeMinutes,
+      config.adminMaxFailedAttempts,
+      config.adminLockMinutes,
+      config.outboxPollIntervalMs,
+      config.reservationPollIntervalMs,
+      config.staleClaimMinutes,
+      config.workerBatchSize,
+      config.outboxMaxAttempts,
+      config.cleanupPollIntervalMs,
+      config.webhookRetentionDays,
+      config.sessionRetentionDays,
+      config.gracefulShutdownTimeoutMs,
+      config.databasePoolSize,
     ].some((value) => !Number.isSafeInteger(value) || value <= 0)
   ) {
     throw new DomainError(
       500,
       "INVALID_CONFIGURATION",
-      "Reservation, quote, guest-session, and admin-session durations must be positive integers",
+      "Configuration durations must be positive integers; retry limits, worker intervals, and batch sizes must also be positive",
     );
+  }
+  nonEmpty(config.serviceVersion, "SERVICE_VERSION");
+  nonEmpty(config.releaseCommit, "RELEASE_COMMIT");
+  nonEmpty(config.expectedMigration, "DATABASE_MIGRATION_VERSION");
+  if (config.databasePoolSize > 100) {
+    throw new DomainError(500, "INVALID_CONFIGURATION", "DATABASE_POOL_SIZE must be between 1 and 100");
+  }
+  if (
+    config.reservationMinutes > 24 * 60 ||
+    config.quoteMinutes > 24 * 60 ||
+    config.sessionDays > 365 ||
+    config.adminSessionHours > 24 ||
+    config.adminSessionIdleMinutes > 8 * 60 ||
+    config.loginChallengeMinutes > 30 ||
+    config.adminMaxFailedAttempts > 20 ||
+    config.adminLockMinutes > 24 * 60 ||
+    config.outboxPollIntervalMs < 100 ||
+    config.outboxPollIntervalMs > 5 * 60_000 ||
+    config.reservationPollIntervalMs < 1_000 ||
+    config.reservationPollIntervalMs > 60 * 60_000 ||
+    config.staleClaimMinutes > 24 * 60 ||
+    config.workerBatchSize > 1_000 ||
+    config.outboxMaxAttempts > 100 ||
+    config.cleanupPollIntervalMs < 1_000 ||
+    config.cleanupPollIntervalMs > 24 * 60 * 60_000 ||
+    config.webhookRetentionDays > 365 ||
+    config.sessionRetentionDays > 365 ||
+    config.gracefulShutdownTimeoutMs < 1_000 ||
+    config.gracefulShutdownTimeoutMs > 60_000
+  ) {
+    throw new DomainError(
+      500,
+      "INVALID_CONFIGURATION",
+      "Configuration duration, retry, polling, or batch value is outside its safe operating range",
+    );
+  }
+  if (config.storeDriver === "mysql") {
+    let databaseUrl: URL;
+    try {
+      databaseUrl = new URL(config.databaseUrl);
+    } catch {
+      throw new DomainError(500, "INVALID_CONFIGURATION", "DATABASE_URL must be a valid MySQL URL");
+    }
+    if (
+      databaseUrl.protocol !== "mysql:" ||
+      !databaseUrl.hostname ||
+      !databaseUrl.username ||
+      !databaseUrl.pathname.replace(/^\//u, "")
+    ) {
+      throw new DomainError(
+        500,
+        "INVALID_CONFIGURATION",
+        "DATABASE_URL must include the mysql protocol, host, user, and database name",
+      );
+    }
+    if (config.nodeEnv === "production" && !config.databaseSsl) {
+      throw new DomainError(500, "INVALID_CONFIGURATION", "DATABASE_SSL=true is required in production");
+    }
   }
   if (config.corsOrigins.length === 0) {
     throw new DomainError(500, "INVALID_CONFIGURATION", "CORS_ORIGINS must contain at least one origin");
@@ -376,11 +578,36 @@ export const loadConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
       "EMAIL_DRIVER=smtp is required when production checkout is enabled",
     );
   }
-  if (config.paymentDriver !== "mock" && (!config.razorpayKeyId || !config.razorpayKeySecret)) {
-    throw new DomainError(500, "INVALID_CONFIGURATION", "Razorpay credentials are required");
+  if (
+    config.paymentDriver !== "mock" &&
+    [config.razorpayKeyId, config.razorpayKeySecret, config.razorpayWebhookSecret].some(
+      (value) => !value || looksLikePlaceholder(value),
+    )
+  ) {
+    throw new DomainError(
+      500,
+      "INVALID_CONFIGURATION",
+      "Non-placeholder Razorpay key and webhook credentials are required for a Razorpay driver",
+    );
   }
-  if (config.shippingDriver === "shiprocket" && !config.shiprocketToken) {
-    throw new DomainError(500, "INVALID_CONFIGURATION", "SHIPROCKET_TOKEN is required");
+  if (
+    config.paymentDriver === "razorpay_test" &&
+    !config.razorpayKeyId.startsWith("rzp_test_")
+  ) {
+    throw new DomainError(500, "INVALID_CONFIGURATION", "razorpay_test requires an rzp_test_ key");
+  }
+  if (
+    config.paymentDriver === "razorpay_live" &&
+    !config.razorpayKeyId.startsWith("rzp_live_")
+  ) {
+    throw new DomainError(500, "INVALID_CONFIGURATION", "razorpay_live requires an rzp_live_ key");
+  }
+  if (config.shippingDriver === "shiprocket" && config.shipmentCreationEnabled) {
+    throw new DomainError(
+      500,
+      "UNSUPPORTED_PROVIDER_CONFIGURATION",
+      "SHIPROCKET live shipment creation is not implemented; disable SHIPMENT_CREATION_ENABLED or use SHIPPING_DRIVER=mock",
+    );
   }
 
   return config;

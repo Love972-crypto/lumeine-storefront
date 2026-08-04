@@ -6,7 +6,12 @@ From the repository root:
 
 ```bash
 npm install
+node scripts/verify-environment-contract.mjs
 ```
+
+The closure baseline is pinned to Node 22 LTS. The environment check fails on
+another major version so a developer cannot accidentally certify a different
+runtime.
 
 Copy `.env.example` to `.env` and replace the local admin and secret
 placeholders. Never place live provider credentials in a committed file.
@@ -98,8 +103,9 @@ on a trusted private network.
 1. Keep `PAYMENT_DRIVER=mock` and `SHIPPING_DRIVER=mock` for ordinary local work.
 2. Switch to `PAYMENT_DRIVER=razorpay_test` only after adding test key and
    webhook secrets.
-3. Switch to `SHIPPING_DRIVER=shiprocket` only after adding
-   `SHIPROCKET_TOKEN`.
+3. Keep `SHIPPING_DRIVER=mock` in Day 1–10. The live Shiprocket HTTP mapping is
+   deliberately unavailable; selecting it while shipment creation is enabled
+   fails at startup. It is enabled only after the next-phase provider pilot.
 4. Use `EMAIL_DRIVER=mailpit` for the local preview inbox, `console` for
    log-only delivery, and `memory` in automated tests.
 5. Use `EMAIL_DRIVER=smtp` only when production SMTP host, port, security,
@@ -111,6 +117,7 @@ on a trusted private network.
 
 ```bash
 node --env-file=.env --run test:day10
+node scripts/verify-environment-contract.mjs
 node --env-file=.env --run build:api
 node --env-file=.env --run build:admin
 node --env-file=.env --run build

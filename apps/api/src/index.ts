@@ -1,5 +1,5 @@
 export { buildApp, type BuildAppOptions } from "./app.js";
-export { loadConfig, type AppConfig } from "./config.js";
+export { loadConfig, type AppConfig, type LogLevel } from "./config.js";
 export { InMemoryCommerceRepository } from "./repository-memory.js";
 export type { CommerceRepository } from "./repository.js";
 export { MockRazorpayProvider } from "./adapters/payment.js";

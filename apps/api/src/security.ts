@@ -72,3 +72,6 @@ export const safeEqualHex = (left: string, right: string): boolean => {
 
 export const hashRequest = (value: unknown): string =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+export const sha256 = (value: string | Buffer): string =>
+  createHash("sha256").update(value).digest("hex");

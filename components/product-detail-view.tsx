@@ -15,7 +15,7 @@ const productTabs = [
 
 // Gallery, variant and purchase flow adapted from 21st.dev component 7820.
 export function ProductDetailView({ product }: { product: Product }) {
-  const { addToCart, wishlist, toggleWishlist } = useStore();
+  const { addToCart, wishlist, toggleWishlist, hydrated } = useStore();
   const [view, setView] = useState(0);
   const [colorId, setColorId] = useState(product.colors[0].id);
   const [size, setSize] = useState("");
@@ -28,6 +28,7 @@ export function ProductDetailView({ product }: { product: Product }) {
   const views = product.alternateImage ? ["Full look", "Alternate view"] : ["Full look"];
 
   const add = () => {
+    if (!hydrated) return;
     if (!size) {
       setMessage("Choose a size before adding this piece.");
       return;
@@ -169,6 +170,7 @@ export function ProductDetailView({ product }: { product: Product }) {
             onClick={() => toggleWishlist(product.id)}
             aria-label={saved ? "Remove from wishlist" : "Add to wishlist"}
             aria-pressed={saved}
+            disabled={!hydrated}
           >
             <Heart aria-hidden="true" fill={saved ? "currentColor" : "none"} />
           </button>
@@ -304,6 +306,7 @@ export function ProductDetailView({ product }: { product: Product }) {
           <button
             className={`primary-button add-to-bag ${added ? "is-added" : ""}`}
             type="button"
+            disabled={!hydrated}
             onClick={add}
           >
             {added ? (

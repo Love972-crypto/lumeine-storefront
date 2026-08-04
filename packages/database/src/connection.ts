@@ -11,6 +11,7 @@ export type TransactionClient = Parameters<
 export type DatabaseOptions = {
   connectionLimit?: number;
   ssl?: boolean;
+  deadlockRetries?: number;
 };
 
 export type DatabaseHandle = {
@@ -66,6 +67,43 @@ function toPoolOptions(connectionUrl: string, options: DatabaseOptions): PoolOpt
   return ssl ? { ...poolOptions, ssl: { rejectUnauthorized: true } } : poolOptions;
 }
 
+const isRetryableTransactionFailure = (error: unknown): boolean => {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current && typeof current === "object"; depth += 1) {
+    const candidate = current as { code?: unknown; errno?: unknown; cause?: unknown };
+    if (
+      candidate.code === "ER_LOCK_DEADLOCK" ||
+      candidate.code === "ER_LOCK_WAIT_TIMEOUT" ||
+      candidate.errno === 1213 ||
+      candidate.errno === 1205
+    ) {
+      return true;
+    }
+    current = candidate.cause;
+  }
+  return false;
+};
+
+const retryDelay = (attempt: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, Math.min(100, 10 * 2 ** attempt)));
+
+async function runTransactionWithRetry<T>(
+  database: LumeineDatabase,
+  operation: (tx: TransactionClient) => Promise<T>,
+  retries: number,
+): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await database.transaction(operation, { isolationLevel: "read committed" });
+    } catch (error) {
+      if (!isRetryableTransactionFailure(error) || attempt >= retries) throw error;
+      await retryDelay(attempt);
+      attempt += 1;
+    }
+  }
+}
+
 export function createDatabase(
   connectionUrl?: string,
   options: DatabaseOptions = {},
@@ -73,12 +111,18 @@ export function createDatabase(
   const resolvedUrl = requireConnectionUrl(connectionUrl);
   const pool = createPool(toPoolOptions(resolvedUrl, options));
   const db = drizzle(pool, { schema: tables, mode: "default" });
+  const deadlockRetries = Math.max(0, Math.min(5, options.deadlockRetries ?? 3));
 
   return {
     db,
     pool,
+    // Repository transactions combine locking reads with subsequent hydrated
+    // reads. READ COMMITTED guarantees the hydrated read observes the row
+    // version acquired after waiting for FOR UPDATE instead of an earlier
+    // repeatable-read snapshot. Bounded retry handles MySQL's expected
+    // deadlock/lock-timeout victim without hiding non-transient failures.
     transaction: <T>(operation: (tx: TransactionClient) => Promise<T>) =>
-      db.transaction(operation),
+      runTransactionWithRetry(db, operation, deadlockRetries),
     close: () => pool.end(),
   };
 }
@@ -87,5 +131,5 @@ export function withTransaction<T>(
   database: LumeineDatabase,
   operation: (tx: TransactionClient) => Promise<T>,
 ): Promise<T> {
-  return database.transaction(operation);
+  return runTransactionWithRetry(database, operation, 3);
 }

@@ -35,12 +35,34 @@ memory adapter, console previews, or `EMAIL_DRIVER=mailpit` against local SMTP
 port 1025. `EMAIL_DRIVER=smtp` supports authenticated delivery through the
 `SMTP_*` settings.
 
+Run the durable scheduler separately with `npm run worker:dev --workspace
+@lumeine/api` (or build and use `npm run worker --workspace @lumeine/api`). It
+expires unpaid stock reservations, claims/retries outbox messages with stale
+lease recovery, moves exhausted messages to `dead_letter`, and removes expired
+session/challenge/idempotency plus terminal webhook retention data. The worker
+health server binds only to `127.0.0.1`; `GET /health` and `GET /ready` use
+`WORKER_HEALTH_PORT` (4001 locally). A controlled `POST /shutdown` requires the
+`x-internal-secret` header and exists so Windows/local supervisors can request
+the same graceful drain used by POSIX `SIGINT`/`SIGTERM`.
+
+`npm run test:mailpit --workspace @lumeine/api` sends real branded HTML/text
+order, cancellation, payment, refund and return messages through local Mailpit
+and reads them back through its HTTP API. No hosted SMTP account is needed.
+
 `CHECKOUT_ENABLED` and `SHIPMENT_CREATION_ENABLED` are explicit operational
 kill switches. They default on outside production and off in production.
 
 The Shiprocket mock implements serviceability, AWB, label, pickup, tracking and
 reverse shipping. The live HTTP adapter remains fail-closed until the merchant
-pickup identity and account-specific request mapping are configured.
+pickup identity and account-specific request mapping are configured. Selecting
+`SHIPPING_DRIVER=shiprocket` together with `SHIPMENT_CREATION_ENABLED=true`
+therefore stops startup with a configuration error instead of exposing runtime
+`501` responses.
+
+The API emits structured logs in a real server process and drains Fastify on
+`SIGINT`/`SIGTERM`. `SERVICE_VERSION`, `RELEASE_COMMIT`, and
+`DATABASE_MIGRATION_VERSION` identify the exact runtime in readiness evidence.
+See `docs/environment-contract.md` for the canonical variable contract.
 
 ## Money and payment safety
 

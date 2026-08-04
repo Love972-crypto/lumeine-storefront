@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { loadConfig, type AppConfig } from "../src/config.js";
+import { DomainError } from "../src/domain.js";
 
 const productionOverrides: Partial<AppConfig> = {
   nodeEnv: "production",
   storeDriver: "mysql",
+  databaseSsl: true,
   corsOrigins: ["https://shop.lumeine.com", "https://admin.lumeine.com"],
   mediaOrigin: "https://cdn.lumeine.example",
   cookieSecret: "cookie-secret-production-2026-very-long-and-unique",
@@ -91,6 +93,18 @@ describe("production configuration safety", () => {
       () => loadConfig({ ...productionOverrides, port: 70_000 }),
       /between 1 and 65535/u,
     );
+    assert.throws(
+      () => loadConfig({ ...productionOverrides, databaseSsl: false }),
+      /DATABASE_SSL=true/u,
+    );
+    assert.throws(
+      () => loadConfig({ ...productionOverrides, databasePoolSize: 101 }),
+      /DATABASE_POOL_SIZE/u,
+    );
+    assert.throws(
+      () => loadConfig({ ...productionOverrides, workerBatchSize: 1_001 }),
+      /safe operating range/u,
+    );
   });
 
   it("forbids mock providers and non-SMTP delivery when production switches are enabled", () => {
@@ -113,5 +127,115 @@ describe("production configuration safety", () => {
       emailDriver: "console",
     };
     assert.throws(() => loadConfig(liveProviders), /EMAIL_DRIVER=smtp/u);
+  });
+
+  it("fails before traffic when the unimplemented live Shiprocket path is enabled", () => {
+    assert.throws(
+      () =>
+        loadConfig({
+          nodeEnv: "development",
+          shippingDriver: "shiprocket",
+          shipmentCreationEnabled: true,
+          shiprocketToken: "test-account-token",
+        }),
+      (error: unknown) =>
+        error instanceof DomainError &&
+        error.statusCode === 500 &&
+        error.code === "UNSUPPORTED_PROVIDER_CONFIGURATION" &&
+        /live shipment creation is not implemented/u.test(error.message),
+    );
+
+    const disabled = loadConfig({
+      nodeEnv: "development",
+      shippingDriver: "shiprocket",
+      shipmentCreationEnabled: false,
+      shiprocketToken: "",
+    });
+    assert.equal(disabled.shipmentCreationEnabled, false);
+  });
+
+  it("requires driver-specific, non-placeholder Razorpay credentials", () => {
+    assert.throws(
+      () =>
+        loadConfig({
+          nodeEnv: "development",
+          paymentDriver: "razorpay_test",
+          razorpayKeyId: "",
+          razorpayKeySecret: "",
+        }),
+      /Non-placeholder Razorpay/u,
+    );
+    assert.throws(
+      () =>
+        loadConfig({
+          nodeEnv: "development",
+          paymentDriver: "razorpay_test",
+          razorpayKeyId: "rzp_live_wrong_environment",
+          razorpayKeySecret: "rp_K8x3V7q2Mz9Nc6Bw4Hs1",
+          razorpayWebhookSecret: "wh_K6b8V3n5Q2p9J7x4R1c0",
+        }),
+      /rzp_test_/u,
+    );
+  });
+
+  it("validates cross-subdomain cookie scope and closure runtime metadata", () => {
+    const configured = loadConfig({
+      nodeEnv: "development",
+      cookieDomain: ".lumeine.in",
+      serviceVersion: "1.0.0-rc.1",
+      releaseCommit: "abcdef123456",
+      expectedMigration: "0006",
+      loginChallengeMinutes: 5,
+      adminSessionIdleMinutes: 30,
+      adminMaxFailedAttempts: 5,
+      adminLockMinutes: 15,
+    });
+    assert.equal(configured.cookieDomain, ".lumeine.in");
+    assert.equal(configured.loginChallengeMinutes, 5);
+    assert.equal(configured.adminSessionIdleMinutes, 30);
+
+    assert.throws(
+      () => loadConfig({ nodeEnv: "development", cookieDomain: "https://lumeine.in/path" }),
+      /COOKIE_DOMAIN/u,
+    );
+    assert.throws(
+      () => loadConfig({ nodeEnv: "development", serviceVersion: " " }),
+      /SERVICE_VERSION/u,
+    );
+  });
+
+  it("derives silent test logging from the effective override environment", () => {
+    assert.equal(loadConfig({ nodeEnv: "test" }).logLevel, "silent");
+    assert.equal(loadConfig({ nodeEnv: "test", logLevel: "debug" }).logLevel, "debug");
+  });
+
+  it("validates durable worker retry, cleanup, retention, and health settings", () => {
+    const configured = loadConfig({ nodeEnv: "test" });
+    assert.equal(configured.outboxMaxAttempts, 6);
+    assert.equal(configured.cleanupPollIntervalMs, 60 * 60_000);
+    assert.equal(configured.webhookRetentionDays, 30);
+    assert.equal(configured.sessionRetentionDays, 7);
+    assert.equal(configured.workerHealthPort, 4001);
+
+    assert.throws(
+      () => loadConfig({ nodeEnv: "test", outboxMaxAttempts: 0 }),
+      /positive integers/u,
+    );
+    assert.throws(
+      () => loadConfig({ nodeEnv: "test", cleanupPollIntervalMs: 999 }),
+      /safe operating range/u,
+    );
+    assert.throws(
+      () => loadConfig({ nodeEnv: "test", webhookRetentionDays: 366 }),
+      /safe operating range/u,
+    );
+    assert.throws(
+      () => loadConfig({ nodeEnv: "test", workerHealthPort: 65_536 }),
+      /WORKER_HEALTH_PORT/u,
+    );
+    assert.throws(
+      () => loadConfig({ nodeEnv: "test", workerHealthPort: 4000 }),
+      /different from the API PORT/u,
+    );
   });
 });

@@ -18,7 +18,7 @@ import {
   razorpayRefundIdempotencyKey,
   type PaymentProvider,
 } from "./adapters/payment.js";
-import type { ShippingProvider } from "./adapters/shipping.js";
+import type { CreatedShipment, ShippingProvider } from "./adapters/shipping.js";
 import { OutboxProcessor } from "./adapters/notification.js";
 import { hashRequest, randomToken } from "./security.js";
 
@@ -57,6 +57,47 @@ const deterministicAuditId = (operation: string): string => {
 };
 
 const normalize = (value: string): string => value.trim().toLowerCase();
+
+const validateCreatedShipment = (value: unknown): CreatedShipment => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new DomainError(
+      502,
+      "SHIPPING_PROVIDER_RESPONSE_INVALID",
+      "Shipping provider returned an invalid shipment response",
+    );
+  }
+  const shipment = value as Record<string, unknown>;
+  const fieldErrors: Record<string, string[]> = {};
+  const requireText = (field: keyof CreatedShipment, maxLength: number): string => {
+    const candidate = shipment[field];
+    if (typeof candidate !== "string" || !candidate.trim() || candidate.length > maxLength) {
+      fieldErrors[field] = ["Expected a non-empty provider string within the supported length"];
+      return "";
+    }
+    return candidate.trim();
+  };
+  const providerShipmentId = requireText("providerShipmentId", 160);
+  const awb = requireText("awb", 120);
+  const courier = requireText("courier", 160);
+  const labelUrl = requireText("labelUrl", 1024);
+  try {
+    const parsed = new URL(labelUrl);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      fieldErrors.labelUrl = ["Expected an HTTP(S) label URL"];
+    }
+  } catch {
+    fieldErrors.labelUrl = ["Expected an absolute HTTP(S) label URL"];
+  }
+  if (Object.keys(fieldErrors).length > 0) {
+    throw new DomainError(
+      502,
+      "SHIPPING_PROVIDER_RESPONSE_INVALID",
+      "Shipping provider returned an invalid shipment response",
+      { fieldErrors },
+    );
+  }
+  return { providerShipmentId, awb, courier, labelUrl };
+};
 
 export class CommerceService {
   constructor(
@@ -445,7 +486,7 @@ export class CommerceService {
       cartVersion: cartView.version,
       lines: cartView.items.map((item) => ({
         cartItemId: item.id,
-        productId: (this.findProductIdForVariant(item.variantId) as unknown) as string,
+        productId: "pending",
         productSlug: item.productSlug,
         variantId: item.variantId,
         sku: item.sku,
@@ -472,11 +513,6 @@ export class CommerceService {
     }
     await this.repository.saveQuote(quote);
     return quote;
-  }
-
-  private findProductIdForVariant(_variantId: string): string {
-    // The async authoritative replacement happens before the quote is persisted.
-    return "pending";
   }
 
   async createOrder(input: {
@@ -1894,9 +1930,8 @@ export class CommerceService {
         );
       }
     }
-    const existingShipment = (await this.repository.listShipments()).find(
-      (shipment) => shipment.orderId === orderId && shipment.reverse === reverse,
-    );
+    const direction = reverse ? "reverse" : "outbound";
+    const existingShipment = await this.repository.getShipmentByOrderId(orderId, direction);
     if (existingShipment) {
       if (returnRequest?.shipmentId && returnRequest.shipmentId !== existingShipment.id) {
         throw new DomainError(409, "RETURN_SHIPMENT_CONFLICT", "Return is bound to another reverse shipment");
@@ -1940,19 +1975,23 @@ export class CommerceService {
       now: this.now(),
     });
     if (claim === "existing") {
-      const existing = (await this.repository.listShipments()).find(
-        (shipment) => shipment.orderId === orderId && shipment.reverse === reverse,
-      );
+      const existing = await this.repository.getShipmentByOrderId(orderId, direction);
       if (existing) return existing;
       throw new DomainError(409, "SHIPMENT_CREATION_IN_PROGRESS", "Shipment creation is already in progress");
     }
     const providerContext = {
       claimId,
-      idempotencyKey: `lumeine_shipment_${hashRequest({ orderId, reverse, returnId }).slice(0, 40)}`,
+      idempotencyKey: `lumeine_${direction}_${hashRequest({
+        orderId,
+        direction,
+        ...(returnId ? { returnId } : {}),
+      }).slice(0, 40)}`,
     };
-    const created = reverse
-      ? await this.shippingProvider.createReverseShipment(order, providerContext)
-      : await this.shippingProvider.createShipment(order, providerContext);
+    const created = validateCreatedShipment(
+      reverse
+        ? await this.shippingProvider.createReverseShipment(order, providerContext)
+        : await this.shippingProvider.createShipment(order, providerContext),
+    );
     const now = this.now().toISOString();
     const shipment: Shipment = {
       id: claimId,

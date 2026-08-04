@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Heart, Menu, Search, ShoppingBag, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "@/lib/store";
 import { ShopMegaMenu } from "./shop-mega-menu";
 
@@ -29,7 +29,13 @@ export function SiteHeader() {
   const [overHomeHero, setOverHomeHero] = useState(pathname === "/");
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const menuDialogRef = useRef<HTMLDivElement>(null);
+  const menuCloseButtonRef = useRef<HTMLButtonElement>(null);
   const { cartCount, wishlist, hydrated } = useStore();
+  const closeMobileMenu = useCallback(() => setMenuOpen(false), []);
+  const openMobileMenu = useCallback(() => {
+    setMegaMenuOpen(false);
+    setMenuOpen(true);
+  }, []);
 
   useEffect(() => {
     let updateFrame: number | null = null;
@@ -94,7 +100,7 @@ export function SiteHeader() {
     };
   }, [menuOpen]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!menuOpen) return;
     const dialog = menuDialogRef.current;
     const opener = menuButtonRef.current;
@@ -104,34 +110,41 @@ export function SiteHeader() {
         (element) => element.getClientRects().length > 0,
       );
 
-    const focusTask = window.requestAnimationFrame(() => focusable()[0]?.focus());
+    // The close control is always present in the pre-mounted dialog. Focusing its
+    // ref directly avoids a first-open layout query and prevents a visible frame
+    // where keyboard focus remains behind the modal.
+    menuCloseButtonRef.current?.focus();
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        setMenuOpen(false);
+        closeMobileMenu();
         return;
       }
       if (event.key !== "Tab") return;
       const items = focusable();
       if (items.length === 0) return;
-      const first = items[0];
-      const last = items.at(-1);
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last?.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
+      const activeIndex = items.indexOf(document.activeElement as HTMLElement);
+      const nextIndex = event.shiftKey
+        ? activeIndex <= 0
+          ? items.length - 1
+          : activeIndex - 1
+        : activeIndex < 0 || activeIndex === items.length - 1
+          ? 0
+          : activeIndex + 1;
+
+      // WebKit can follow the host OS preference and skip links during native
+      // Tab traversal. Move focus explicitly so the modal remains a predictable
+      // keyboard loop on every declared browser.
+      event.preventDefault();
+      items[nextIndex]?.focus();
     };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => {
-      window.cancelAnimationFrame(focusTask);
       document.removeEventListener("keydown", handleKeyDown);
       opener?.focus();
     };
-  }, [menuOpen]);
+  }, [closeMobileMenu, menuOpen]);
 
   return (
     <>
@@ -154,10 +167,7 @@ export function SiteHeader() {
             aria-label="Open menu"
             aria-expanded={menuOpen}
             aria-controls="mobile-navigation"
-            onClick={() => {
-              setMegaMenuOpen(false);
-              setMenuOpen(true);
-            }}
+            onClick={openMobileMenu}
           >
             <Menu aria-hidden="true" size={21} strokeWidth={1.5} />
           </button>
@@ -223,25 +233,28 @@ export function SiteHeader() {
         </div>
       </header>
 
-      {menuOpen && (
-        <div
-          ref={menuDialogRef}
-          id="mobile-navigation"
-          className="mobile-menu"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Navigation menu"
-        >
+      <div
+        ref={menuDialogRef}
+        id="mobile-navigation"
+        className={`mobile-menu ${menuOpen ? "is-open" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Navigation menu"
+        aria-hidden={!menuOpen}
+        hidden={!menuOpen}
+        inert={!menuOpen}
+      >
           <div className="mobile-menu-top">
-            <Link className="wordmark dark-wordmark" href="/" onClick={() => setMenuOpen(false)}>
+            <Link className="wordmark dark-wordmark" href="/" onClick={closeMobileMenu}>
               <span>LUMEINE</span>
               <i aria-hidden="true" />
             </Link>
             <button
+              ref={menuCloseButtonRef}
               className="icon-button"
               type="button"
               aria-label="Close menu"
-              onClick={() => setMenuOpen(false)}
+              onClick={closeMobileMenu}
             >
               <X aria-hidden="true" size={24} strokeWidth={1.4} />
             </button>
@@ -250,7 +263,7 @@ export function SiteHeader() {
             <Link
               href="/shop"
               aria-current={pathname === "/shop" ? "page" : undefined}
-              onClick={() => setMenuOpen(false)}
+              onClick={closeMobileMenu}
             >
               Shop all
             </Link>
@@ -263,23 +276,22 @@ export function SiteHeader() {
                     ? "page"
                     : undefined
                 }
-                onClick={() => setMenuOpen(false)}
+                onClick={closeMobileMenu}
               >
                 {link.label}
               </Link>
             ))}
           </nav>
           <div className="mobile-menu-footer">
-            <Link href="/wishlist" onClick={() => setMenuOpen(false)}>
+            <Link href="/wishlist" onClick={closeMobileMenu}>
               Wishlist
             </Link>
-            <Link href="/help" onClick={() => setMenuOpen(false)}>
+            <Link href="/help" onClick={closeMobileMenu}>
               Help & care
             </Link>
             <p>Woven in light.</p>
           </div>
-        </div>
-      )}
+      </div>
     </>
   );
 }

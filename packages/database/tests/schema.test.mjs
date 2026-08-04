@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 
+import { ADMIN_PERMISSIONS, ADMIN_ROLES, ROLE_PERMISSIONS } from "@lumeine/contracts";
+
 import { loadCatalogFixture } from "../src/catalog-fixture.ts";
 import { createDatabase } from "../src/connection.ts";
 import { schema } from "../src/schema.ts";
@@ -117,7 +119,18 @@ test("generated migration contains all tables and commerce constraints", async (
     migrations.find((entry) => entry.name.startsWith("0001_"))?.sql ?? "",
     /enum\('not_required'.+DEFAULT 'created'/,
   );
+  const paymentMigration = migrations.find((entry) => entry.name.startsWith("0001_"))?.sql ?? "";
+  assert.ok(
+    paymentMigration.indexOf("payments_order_unique") <
+      paymentMigration.indexOf("DROP INDEX `payments_order_status_idx`"),
+    "replacement payment order index must exist before the foreign-key backing index is dropped",
+  );
   assert.match(migration, /FOREIGN KEY/);
+  assert.doesNotMatch(
+    migration,
+    /timestamp\(3\).+ON UPDATE CURRENT_TIMESTAMP(?!\(3\))/,
+    "fractional timestamp columns must retain precision in ON UPDATE clauses on MySQL 8.4",
+  );
 
   const paiseColumns = [...migration.matchAll(/^\s*`[a-z_]*paise` ([^,\n]+)/gm)].map(
     (match) => match[1],
@@ -195,6 +208,49 @@ test("seed IDs and defaults are stable and safety-first", () => {
   assert.equal(settings["commerce.shipping.free_threshold_paise"], 299_900);
   assert.equal(settings["commerce.shipping.standard_fee_paise"], 14_900);
   assert.throws(() => buildSeedPlan(fakeFixture, -1), /non-negative integer/);
+});
+
+test("database RBAC seed is derived exactly from the shared contract registry", () => {
+  const fakeFixture = {
+    products: [
+      {
+        id: "lum-rbac",
+        slug: "rbac",
+        name: "RBAC Fixture",
+        category: "test",
+        categoryLabel: "Test",
+        price: 2490,
+        image: "/test.webp",
+        colors: [{ id: "wine", name: "Wine", value: "#6B2F45" }],
+        sizes: ["S"],
+        occasions: ["Work"],
+        tags: ["new-arrivals"],
+        fabric: "Silk",
+        fit: "Regular",
+        care: "Dry clean",
+        description: "RBAC fixture product",
+      },
+    ],
+    collections: [],
+  };
+  const plan = buildSeedPlan(fakeFixture, 0);
+
+  assert.deepEqual(plan.roles.map((row) => row.key), [...ADMIN_ROLES]);
+  assert.deepEqual(plan.permissions.map((row) => row.key), [...ADMIN_PERMISSIONS]);
+
+  const permissionById = new Map(plan.permissions.map((row) => [row.id, row.key]));
+  const roleById = new Map(plan.roles.map((row) => [row.id, row.key]));
+  const seeded = Object.fromEntries(ADMIN_ROLES.map((role) => [role, []]));
+  for (const row of plan.rolePermissions) {
+    const role = roleById.get(row.roleId);
+    const permission = permissionById.get(row.permissionId);
+    assert.ok(role, `unknown seeded role id ${row.roleId}`);
+    assert.ok(permission, `unknown seeded permission id ${row.permissionId}`);
+    seeded[role].push(permission);
+  }
+  for (const role of ADMIN_ROLES) {
+    assert.deepEqual(seeded[role], [...ROLE_PERMISSIONS[role]]);
+  }
 });
 
 test("connection helper rejects unsafe/non-MySQL configuration before opening a socket", () => {

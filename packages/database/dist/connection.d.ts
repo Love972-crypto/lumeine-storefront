@@ -6,6 +6,7 @@ export type TransactionClient = Parameters<Parameters<LumeineDatabase["transacti
 export type DatabaseOptions = {
     connectionLimit?: number;
     ssl?: boolean;
+    deadlockRetries?: number;
 };
 export type DatabaseHandle = {
     db: LumeineDatabase;

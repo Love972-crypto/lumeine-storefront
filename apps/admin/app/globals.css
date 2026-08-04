@@ -25,6 +25,14 @@ header, footer { display: flex; align-items: center; justify-content: space-betw
 
 a { color: inherit; text-decoration: none; }
 
+button { font: inherit; }
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 4px;
+}
+
 header { border-bottom: 1px solid rgba(247, 242, 233, .16); padding-bottom: 22px; }
 
 header span, footer span, .eyebrow {
@@ -100,6 +108,64 @@ footer { margin-top: 32px; color: rgba(247, 242, 233, .45); }
   box-shadow: 0 0 0 6px rgba(158, 210, 143, .08), 0 0 22px rgba(158, 210, 143, .35);
 }
 
+.live-indicator.is-connected i {
+  background: #9ed28f;
+  box-shadow: 0 0 0 6px rgba(158, 210, 143, .08), 0 0 22px rgba(158, 210, 143, .35);
+}
+
+.live-indicator.is-checking i {
+  background: var(--gold);
+  box-shadow: 0 0 0 6px rgba(185, 151, 91, .08), 0 0 22px rgba(185, 151, 91, .3);
+  animation: status-pulse 1.2s ease-in-out infinite;
+}
+
+.live-indicator.is-timeout i {
+  background: #e0a864;
+  box-shadow: 0 0 0 6px rgba(224, 168, 100, .08);
+}
+
+.status-actions {
+  align-self: center;
+  display: grid;
+  justify-items: end;
+  gap: 12px;
+}
+
+.status-actions button {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid rgba(247, 242, 233, .28);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ivory);
+  cursor: pointer;
+  font-size: 11px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  transition: border-color .2s ease, color .2s ease, opacity .2s ease;
+}
+
+.status-actions button:hover:not(:disabled) {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.status-actions button:disabled {
+  cursor: wait;
+  opacity: .55;
+}
+
+.status-actions small {
+  color: rgba(247, 242, 233, .52);
+  font-size: 10px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+@keyframes status-pulse {
+  50% { opacity: .42; transform: scale(.78); }
+}
+
 .status-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid rgba(247, 242, 233, .16); }
 .status-grid article strong { display: block; margin-top: 68px; font-size: clamp(30px, 3vw, 50px); font-weight: 400; letter-spacing: -.04em; text-transform: capitalize; }
 .status-grid article p { margin-top: 14px; }
@@ -111,9 +177,14 @@ footer { margin-top: 32px; color: rgba(247, 242, 233, .45); }
   article:nth-child(-n+2) { border-bottom: 1px solid rgba(247, 242, 233, .16); }
   footer { align-items: flex-start; flex-direction: column; }
   .status-hero { min-height: auto; align-items: flex-start; flex-direction: column; }
+  .status-actions { align-self: stretch; justify-items: start; }
   .status-grid { grid-template-columns: 1fr 1fr; }
   .status-grid article:nth-child(2) { border-right: 0; }
   .status-grid article:nth-child(-n+2) { border-bottom: 1px solid rgba(247, 242, 233, .16); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-indicator.is-checking i { animation: none; }
 }
 
 @media (max-width: 480px) {

@@ -1,7 +1,7 @@
 import vinext from "vinext";
 import { defineConfig } from "vite";
-import hostingConfig from "./.openai/hosting.json";
-import { sites } from "./build/sites-vite-plugin";
+import hostingConfig from "./.openai/hosting.json" with { type: "json" };
+import { sites } from "./build/sites-vite-plugin.ts";
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "00000000-0000-4000-8000-000000000000";
@@ -44,11 +44,26 @@ export default defineConfig(async () => {
   const { cloudflare } = await import("@cloudflare/vite-plugin");
 
   return {
-    server: isCodexSeatbeltSandbox
-      ? { watch: { useFsEvents: false, usePolling: true } }
-      : undefined,
+    server: {
+      watch: {
+        ...(isCodexSeatbeltSandbox ? { useFsEvents: false, usePolling: true } : {}),
+        ignored: [
+          "**/apps/admin/.next/**",
+          "**/apps/api/dist/**",
+          "**/packages/*/dist/**",
+          "**/docs/evidence/**",
+          "**/playwright-artifacts/**",
+          "**/playwright-report/**",
+          "**/.vinext/**",
+          "**/.wrangler/**",
+        ],
+      },
+    },
     plugins: [
-      vinext(),
+      // The local production server uses the same immutable compressed asset
+      // variants a CDN would serve, so throttled performance checks measure
+      // production transfer sizes instead of uncompressed development bytes.
+      vinext({ precompress: true }),
       sites(),
       cloudflare({
         viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },

@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
 
+import {
+  ADMIN_PERMISSIONS,
+  ADMIN_ROLES,
+  ROLE_PERMISSIONS,
+} from "@lumeine/contracts";
+
 import type { CatalogFixture } from "./catalog-fixture.js";
 import type {
   categories,
@@ -65,37 +71,6 @@ function skuPart(value: string): string {
 function mediaStorageKey(url: string): string {
   return url.replace(/^\//, "").replace(/\?.*$/, "");
 }
-
-const permissionKeys = [
-  "catalogue.read",
-  "catalogue.write",
-  "inventory.read",
-  "inventory.write",
-  "orders.read",
-  "orders.write",
-  "refunds.create",
-  "shipments.create",
-  "customers.read",
-  "admins.manage",
-  "settings.manage",
-  "audit.read",
-] as const;
-
-const roleDefinitions: Record<string, readonly (typeof permissionKeys)[number][]> = {
-  owner: permissionKeys,
-  manager: permissionKeys.filter((key) => key !== "admins.manage"),
-  catalogue: ["catalogue.read", "catalogue.write", "inventory.read"],
-  fulfilment: [
-    "catalogue.read",
-    "inventory.read",
-    "inventory.write",
-    "orders.read",
-    "orders.write",
-    "shipments.create",
-    "customers.read",
-  ],
-  support: ["catalogue.read", "orders.read", "orders.write", "customers.read"],
-};
 
 export function buildSeedPlan(fixture: CatalogFixture, initialStock = 8): SeedPlan {
   if (!Number.isSafeInteger(initialStock) || initialStock < 0) {
@@ -259,19 +234,19 @@ export function buildSeedPlan(fixture: CatalogFixture, initialStock = 8): SeedPl
     });
   }
 
-  const permissionRows: PermissionInsert[] = permissionKeys.map((key) => ({
+  const permissionRows: PermissionInsert[] = ADMIN_PERMISSIONS.map((key) => ({
     id: deterministicId(`permission:${key}`),
     key,
     description: `Allows ${key.replace(".", " ")}`,
   }));
-  const roleRows: RoleInsert[] = Object.keys(roleDefinitions).map((key) => ({
+  const roleRows: RoleInsert[] = ADMIN_ROLES.map((key) => ({
     id: deterministicId(`role:${key}`),
     key,
     name: key.charAt(0).toUpperCase() + key.slice(1),
     description: `LUMEINE ${key} role`,
     system: true,
   }));
-  const rolePermissionRows: RolePermissionInsert[] = Object.entries(roleDefinitions).flatMap(
+  const rolePermissionRows: RolePermissionInsert[] = Object.entries(ROLE_PERMISSIONS).flatMap(
     ([role, assignedPermissions]) =>
       assignedPermissions.map((permission) => ({
         roleId: deterministicId(`role:${role}`),

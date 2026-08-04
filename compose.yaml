@@ -10,7 +10,7 @@ services:
       MYSQL_PASSWORD: lumeine_local_only
       MYSQL_ROOT_PASSWORD: lumeine_root_local_only
     ports:
-      - "3307:3306"
+      - "127.0.0.1:3307:3306"
     volumes:
       - lumeine_mysql:/var/lib/mysql
     healthcheck:
@@ -18,13 +18,14 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+      start_period: 15s
 
   mailpit:
     image: axllent/mailpit:v1.27
     restart: unless-stopped
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
 
 volumes:
   lumeine_mysql:

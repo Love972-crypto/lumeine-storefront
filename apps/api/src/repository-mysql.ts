@@ -6,6 +6,7 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   lte,
   notInArray,
@@ -34,7 +35,6 @@ import {
   orderStatusHistory,
   outboxMessages,
   payments,
-  permissions,
   productMedia,
   products,
   productTags,
@@ -42,7 +42,6 @@ import {
   refunds,
   returnItems,
   returns,
-  rolePermissions,
   roles,
   shipmentEvents,
   shipments,
@@ -58,7 +57,6 @@ import {
   DomainError,
   type Address,
   type AdminLoginChallenge,
-  type AdminPermission,
   type AdminRole,
   type AdminSession,
   type AdminUser,
@@ -89,7 +87,7 @@ import {
   type WebhookEvent,
   type Wishlist,
 } from "./domain.js";
-import type { CommerceRepository } from "./repository.js";
+import type { CleanupResult, CommerceRepository } from "./repository.js";
 
 type QueryClient = LumeineDatabase | TransactionClient;
 type JsonRecord = Record<string, unknown>;
@@ -170,7 +168,7 @@ const fromDbAddress = (address: {
   country: "IN",
 });
 
-const orderStatusToDb = (status: OrderStatus, _paymentMethod: Order["paymentMethod"]) => status;
+const orderStatusToDb = (status: OrderStatus) => status;
 const paymentStatusToDb = (status: PaymentStatus) => status;
 const fulfillmentStatusToDb = (status: FulfillmentStatus) => status;
 
@@ -1116,47 +1114,47 @@ export class MySqlCommerceRepository implements CommerceRepository {
     return rows.filter((row) => row.orderId).map((row) => this.reservationRecord(row));
   }
 
-  async getGuestSession(id: string): Promise<GuestSession | null> {
+  async getGuestSessionByToken(token: string): Promise<GuestSession | null> {
     const [row] = await this.database.db
       .select()
       .from(guestSessions)
-      .where(eq(guestSessions.id, id))
+      .where(eq(guestSessions.tokenHash, sha256(token)))
       .limit(1);
     if (!row) return null;
     const metadata = (row.metadata ?? {}) as JsonRecord;
-    const encrypted = metadata.csrfTokenEncrypted;
-    if (typeof encrypted !== "string") {
+    const csrfTokenHash = metadata.csrfTokenHash;
+    if (typeof csrfTokenHash !== "string") {
       throw new DomainError(
         500,
         "GUEST_SESSION_DATA_INVALID",
-        "Guest session is missing its encrypted CSRF token",
+        "Guest session is missing its CSRF token hash",
       );
     }
     return {
       id: row.id,
-      csrfToken: this.decrypt(encrypted),
+      csrfTokenHash,
       createdAt: toIso(row.createdAt),
       expiresAt: toIso(row.expiresAt),
     };
   }
 
-  async saveGuestSession(session: GuestSession): Promise<void> {
+  async saveGuestSession(session: GuestSession, token: string): Promise<void> {
     await this.database.db
       .insert(guestSessions)
       .values({
         id: session.id,
-        tokenHash: sha256(session.id),
+        tokenHash: sha256(token),
         expiresAt: asDate(session.expiresAt),
         lastSeenAt: new Date(),
-        metadata: { csrfTokenEncrypted: this.encrypt(session.csrfToken) },
+        metadata: { csrfTokenHash: session.csrfTokenHash },
         createdAt: asDate(session.createdAt),
       })
       .onDuplicateKeyUpdate({
         set: {
-          tokenHash: sha256(session.id),
+          tokenHash: sha256(token),
           expiresAt: asDate(session.expiresAt),
           lastSeenAt: new Date(),
-          metadata: { csrfTokenEncrypted: this.encrypt(session.csrfToken) },
+          metadata: { csrfTokenHash: session.csrfTokenHash },
           updatedAt: new Date(),
         },
       });
@@ -1646,7 +1644,7 @@ export class MySqlCommerceRepository implements CommerceRepository {
         orderNumber: order.publicId,
         guestSessionId: order.sessionId,
         checkoutQuoteId: order.quoteId,
-        status: orderStatusToDb(order.orderStatus, order.paymentMethod),
+        status: orderStatusToDb(order.orderStatus),
         paymentStatus: paymentStatusToDb(order.paymentStatus),
         fulfillmentStatus: fulfillmentStatusToDb(order.fulfillmentStatus),
         paymentMethod: order.paymentMethod === "razorpay" ? "prepaid" : "cod",
@@ -1667,7 +1665,7 @@ export class MySqlCommerceRepository implements CommerceRepository {
       })
       .onDuplicateKeyUpdate({
         set: {
-          status: orderStatusToDb(order.orderStatus, order.paymentMethod),
+          status: orderStatusToDb(order.orderStatus),
           paymentStatus: paymentStatusToDb(order.paymentStatus),
           fulfillmentStatus: fulfillmentStatusToDb(order.fulfillmentStatus),
           paymentMethod: order.paymentMethod === "razorpay" ? "prepaid" : "cod",
@@ -1728,7 +1726,7 @@ export class MySqlCommerceRepository implements CommerceRepository {
         .values({
           id: event.id,
           orderId: order.id,
-          toStatus: orderStatusToDb(event.orderStatus, order.paymentMethod),
+          toStatus: orderStatusToDb(event.orderStatus),
           reason: event.note,
           actorType: "system",
           metadata: {
@@ -1740,7 +1738,7 @@ export class MySqlCommerceRepository implements CommerceRepository {
         })
         .onDuplicateKeyUpdate({
           set: {
-            toStatus: orderStatusToDb(event.orderStatus, order.paymentMethod),
+            toStatus: orderStatusToDb(event.orderStatus),
             reason: event.note,
             metadata: {
               orderStatus: event.orderStatus,
@@ -2012,7 +2010,8 @@ export class MySqlCommerceRepository implements CommerceRepository {
   }
 
   private async persistOutbox(client: QueryClient, message: OutboxMessage): Promise<void> {
-    const terminal = message.status === "sent" || message.status === "failed";
+    const terminal = ["sent", "failed", "dead_letter"].includes(message.status);
+    const databaseStatus = message.status === "dead_letter" ? "dead" : message.status;
     await client
       .insert(outboxMessages)
       .values({
@@ -2021,7 +2020,7 @@ export class MySqlCommerceRepository implements CommerceRepository {
         aggregateType: "notification",
         aggregateId: message.recipient.slice(0, 160),
         payload: { ...message.payload, __recipient: message.recipient },
-        status: message.status,
+        status: databaseStatus,
         attempts: message.attempts,
         availableAt: asDate(message.nextAttemptAt),
         lockedAt: message.status === "processing" ? asDate(message.updatedAt) : null,
@@ -2036,7 +2035,7 @@ export class MySqlCommerceRepository implements CommerceRepository {
           topic: message.topic,
           aggregateId: message.recipient.slice(0, 160),
           payload: { ...message.payload, __recipient: message.recipient },
-          status: message.status,
+          status: databaseStatus,
           attempts: message.attempts,
           availableAt: asDate(message.nextAttemptAt),
           lockedAt: terminal || message.status === "pending" ? null : asDate(message.updatedAt),
@@ -5204,8 +5203,16 @@ export class MySqlCommerceRepository implements CommerceRepository {
     return (await this.loadShipments()).find((shipment) => shipment.id === id) ?? null;
   }
 
-  async getShipmentByOrderId(orderId: string): Promise<Shipment | null> {
-    return (await this.loadShipments()).find((shipment) => shipment.orderId === orderId) ?? null;
+  async getShipmentByOrderId(
+    orderId: string,
+    direction: "outbound" | "reverse",
+  ): Promise<Shipment | null> {
+    const reverse = direction === "reverse";
+    return (
+      (await this.loadShipments()).find(
+        (shipment) => shipment.orderId === orderId && shipment.reverse === reverse,
+      ) ?? null
+    );
   }
 
   async listShipments(): Promise<Shipment[]> {
@@ -5238,6 +5245,9 @@ export class MySqlCommerceRepository implements CommerceRepository {
       totpSecret: this.decrypt(row.totpSecretEncrypted),
       roles: roleRows.map((role) => role.key as AdminRole),
       active: row.status === "active",
+      failedLoginCount: row.failedLoginCount,
+      lockedUntil: row.lockedUntil ? toIso(row.lockedUntil) : null,
+      lastLoginAt: row.lastLoginAt ? toIso(row.lastLoginAt) : null,
       createdAt: toIso(row.createdAt),
     };
   }
@@ -5254,6 +5264,9 @@ export class MySqlCommerceRepository implements CommerceRepository {
           totpSecretEncrypted: this.encrypt(user.totpSecret),
           status: user.active ? "active" : "disabled",
           totpEnabledAt: user.active ? asDate(user.createdAt) : null,
+          failedLoginCount: user.failedLoginCount,
+          lockedUntil: user.lockedUntil ? asDate(user.lockedUntil) : null,
+          lastLoginAt: user.lastLoginAt ? asDate(user.lastLoginAt) : null,
           createdAt: asDate(user.createdAt),
           updatedAt: asDate(user.createdAt),
         })
@@ -5264,24 +5277,40 @@ export class MySqlCommerceRepository implements CommerceRepository {
             passwordHash: JSON.stringify({ salt: user.passwordSalt, hash: user.passwordHash }),
             totpSecretEncrypted: this.encrypt(user.totpSecret),
             status: user.active ? "active" : "disabled",
+            failedLoginCount: user.failedLoginCount,
+            lockedUntil: user.lockedUntil ? asDate(user.lockedUntil) : null,
+            lastLoginAt: user.lastLoginAt ? asDate(user.lastLoginAt) : null,
             deletedAt: null,
             updatedAt: new Date(),
           },
         });
       await tx.delete(adminUserRoles).where(eq(adminUserRoles.adminUserId, user.id));
       for (const role of [...new Set(user.roles)]) {
-        const roleId = stableId(`role:${role}`);
+        const candidateRoleId = stableId(`role:${role}`);
         await tx
           .insert(roles)
           .values({
-            id: roleId,
+            id: candidateRoleId,
             key: role,
             name: role.charAt(0).toUpperCase() + role.slice(1),
             description: `LUMEINE ${role} role`,
             system: true,
           })
           .onDuplicateKeyUpdate({ set: { name: role.charAt(0).toUpperCase() + role.slice(1) } });
-        await tx.insert(adminUserRoles).values({ adminUserId: user.id, roleId });
+        // Seeded roles deliberately have stable IDs generated by the database
+        // package. Never assume this repository's fallback candidate survived
+        // a duplicate-key upsert; resolve the authoritative persisted ID.
+        const [persistedRole] = await tx
+          .select({ id: roles.id })
+          .from(roles)
+          .where(eq(roles.key, role))
+          .limit(1);
+        if (!persistedRole) {
+          throw new DomainError(500, "ADMIN_ROLE_PERSIST_FAILED", "Admin role was not persisted");
+        }
+        await tx
+          .insert(adminUserRoles)
+          .values({ adminUserId: user.id, roleId: persistedRole.id });
       }
     });
   }
@@ -5304,14 +5333,15 @@ export class MySqlCommerceRepository implements CommerceRepository {
     return row ? this.adminRecord(this.database.db, row) : null;
   }
 
-  async saveAdminLoginChallenge(challenge: AdminLoginChallenge): Promise<void> {
+  async saveAdminLoginChallenge(challenge: AdminLoginChallenge, token: string): Promise<void> {
+    const tokenHash = sha256(token);
     await this.database.db
       .insert(idempotencyKeys)
       .values({
-        id: stableId(`admin-login-challenge:${challenge.token}`),
+        id: challenge.id,
         scope: "admin_login_challenge",
-        key: challenge.token,
-        requestHash: sha256(`${challenge.adminUserId}:${challenge.token}`),
+        key: tokenHash,
+        requestHash: sha256(`${challenge.adminUserId}:${tokenHash}`),
         status: challenge.consumedAt ? "completed" : "processing",
         resourceType: "admin_user",
         resourceId: challenge.adminUserId,
@@ -5336,9 +5366,10 @@ export class MySqlCommerceRepository implements CommerceRepository {
     token: string,
     now: Date,
   ): Promise<AdminLoginChallenge | null> {
+    const tokenHash = sha256(token);
     return this.database.transaction(async (tx) => {
       await tx.execute(
-        sql`select id from idempotency_keys where scope = 'admin_login_challenge' and \`key\` = ${token} for update`,
+        sql`select id from idempotency_keys where scope = 'admin_login_challenge' and \`key\` = ${tokenHash} for update`,
       );
       const [row] = await tx
         .select()
@@ -5346,7 +5377,7 @@ export class MySqlCommerceRepository implements CommerceRepository {
         .where(
           and(
             eq(idempotencyKeys.scope, "admin_login_challenge"),
-            eq(idempotencyKeys.key, token),
+            eq(idempotencyKeys.key, tokenHash),
           ),
         )
         .limit(1);
@@ -5366,55 +5397,97 @@ export class MySqlCommerceRepository implements CommerceRepository {
     });
   }
 
-  async saveAdminSession(session: AdminSession): Promise<void> {
+  async saveAdminSession(session: AdminSession, token: string): Promise<void> {
     await this.database.db
       .insert(adminSessions)
       .values({
         id: session.id,
         adminUserId: session.adminUserId,
-        tokenHash: sha256(session.id),
-        csrfTokenHash: sha256(session.csrfToken),
-        userAgent: `csrf:${this.encrypt(session.csrfToken)}`,
+        tokenHash: sha256(token),
+        csrfTokenHash: session.csrfTokenHash,
+        userAgent: null,
         expiresAt: asDate(session.expiresAt),
-        lastSeenAt: asDate(session.createdAt),
+        lastSeenAt: asDate(session.lastSeenAt),
         createdAt: asDate(session.createdAt),
       })
       .onDuplicateKeyUpdate({
         set: {
-          csrfTokenHash: sha256(session.csrfToken),
-          userAgent: `csrf:${this.encrypt(session.csrfToken)}`,
+          tokenHash: sha256(token),
+          csrfTokenHash: session.csrfTokenHash,
+          userAgent: null,
           expiresAt: asDate(session.expiresAt),
-          lastSeenAt: new Date(),
+          lastSeenAt: asDate(session.lastSeenAt),
           revokedAt: null,
         },
       });
   }
 
-  async getAdminSession(id: string): Promise<AdminSession | null> {
+  async getAdminSessionByToken(token: string): Promise<AdminSession | null> {
     const [row] = await this.database.db
       .select()
       .from(adminSessions)
-      .where(and(eq(adminSessions.id, id), isNull(adminSessions.revokedAt)))
+      .where(and(eq(adminSessions.tokenHash, sha256(token)), isNull(adminSessions.revokedAt)))
       .limit(1);
     if (!row) return null;
-    if (!row.userAgent?.startsWith("csrf:")) {
-      throw new DomainError(
-        500,
-        "ADMIN_SESSION_DATA_INVALID",
-        "Admin session is missing encrypted CSRF data",
-      );
-    }
     return {
       id: row.id,
       adminUserId: row.adminUserId,
-      csrfToken: this.decrypt(row.userAgent.slice(5)),
+      csrfTokenHash: row.csrfTokenHash,
       createdAt: toIso(row.createdAt),
+      lastSeenAt: toIso(row.lastSeenAt),
       expiresAt: toIso(row.expiresAt),
     };
   }
 
-  async deleteAdminSession(id: string): Promise<void> {
-    await this.database.db.delete(adminSessions).where(eq(adminSessions.id, id));
+  async touchAdminSession(id: string, now: Date): Promise<void> {
+    await this.database.db
+      .update(adminSessions)
+      .set({ lastSeenAt: now })
+      .where(and(eq(adminSessions.id, id), isNull(adminSessions.revokedAt)));
+  }
+
+  async revokeAdminSession(id: string, now: Date): Promise<void> {
+    await this.database.db
+      .update(adminSessions)
+      .set({ revokedAt: now })
+      .where(eq(adminSessions.id, id));
+  }
+
+  async recordAdminLoginFailure(
+    adminUserId: string,
+    now: Date,
+    maxAttempts: number,
+    lockMinutes: number,
+  ): Promise<AdminUser | null> {
+    await this.database.transaction(async (tx) => {
+      await tx.execute(sql`select id from admin_users where id = ${adminUserId} for update`);
+      const [row] = await tx
+        .select({ failedLoginCount: adminUsers.failedLoginCount })
+        .from(adminUsers)
+        .where(eq(adminUsers.id, adminUserId))
+        .limit(1);
+      if (!row) return;
+      const failedLoginCount = row.failedLoginCount + 1;
+      await tx
+        .update(adminUsers)
+        .set({
+          failedLoginCount,
+          lockedUntil:
+            failedLoginCount >= maxAttempts
+              ? new Date(now.getTime() + lockMinutes * 60_000)
+              : null,
+        })
+        .where(eq(adminUsers.id, adminUserId));
+    });
+    return this.getAdminUserById(adminUserId);
+  }
+
+  async recordAdminLoginSuccess(adminUserId: string, now: Date): Promise<AdminUser | null> {
+    await this.database.db
+      .update(adminUsers)
+      .set({ failedLoginCount: 0, lockedUntil: null, lastLoginAt: now })
+      .where(eq(adminUsers.id, adminUserId));
+    return this.getAdminUserById(adminUserId);
   }
 
   async saveAuditLog(log: AuditLog): Promise<void> {
@@ -5643,7 +5716,7 @@ export class MySqlCommerceRepository implements CommerceRepository {
     id: string;
     workerId: string;
     expectedAttempts: number;
-    status: "sent" | "failed";
+    status: "sent" | "failed" | "dead_letter";
     nextAttemptAt: Date;
     lastError: string | null;
     now: Date;
@@ -5651,11 +5724,12 @@ export class MySqlCommerceRepository implements CommerceRepository {
     const result = await this.database.db
       .update(outboxMessages)
       .set({
-        status: input.status,
+        status: input.status === "dead_letter" ? "dead" : input.status,
         availableAt: input.nextAttemptAt,
         lockedAt: null,
         lockedBy: null,
-        processedAt: input.status === "sent" ? input.now : null,
+        processedAt:
+          input.status === "sent" || input.status === "dead_letter" ? input.now : null,
         lastError: input.lastError,
         updatedAt: input.now,
       })
@@ -5692,6 +5766,7 @@ export class MySqlCommerceRepository implements CommerceRepository {
         .update(outboxMessages)
         .set({
           status: "pending",
+          attempts: row.status === "dead" ? 0 : row.attempts,
           availableAt: now,
           lockedAt: null,
           lockedBy: null,
@@ -5703,6 +5778,7 @@ export class MySqlCommerceRepository implements CommerceRepository {
       return {
         ...current,
         status: "pending",
+        attempts: row.status === "dead" ? 0 : current.attempts,
         nextAttemptAt: now.toISOString(),
         lastError: null,
         updatedAt: now.toISOString(),
@@ -5720,7 +5796,7 @@ export class MySqlCommerceRepository implements CommerceRepository {
       topic: row.topic,
       recipient,
       payload,
-      status: row.status === "dead" ? "failed" : row.status,
+      status: row.status === "dead" ? "dead_letter" : row.status,
       attempts: row.attempts,
       nextAttemptAt: toIso(row.availableAt),
       lastError: row.lastError,
@@ -5744,6 +5820,62 @@ export class MySqlCommerceRepository implements CommerceRepository {
       .from(outboxMessages)
       .orderBy(asc(outboxMessages.availableAt));
     return rows.map((row) => this.outboxRecord(row));
+  }
+
+  async cleanupExpiredData(input: {
+    now: Date;
+    webhookRetentionBefore: Date;
+    revokedSessionRetentionBefore: Date;
+  }): Promise<CleanupResult> {
+    const affectedRows = (value: unknown): number => {
+      const header = (value as [{ affectedRows?: number }, unknown])[0];
+      return header?.affectedRows ?? 0;
+    };
+
+    const expiredChallenges = await this.database.db
+      .select({ id: idempotencyKeys.id })
+      .from(idempotencyKeys)
+      .where(
+        and(
+          eq(idempotencyKeys.scope, "admin_login_challenge"),
+          lte(idempotencyKeys.expiresAt, input.now),
+        ),
+      );
+    const guestResult = await this.database.db
+      .delete(guestSessions)
+      .where(lte(guestSessions.expiresAt, input.now));
+    const adminResult = await this.database.db
+      .delete(adminSessions)
+      .where(
+        or(
+          lte(adminSessions.expiresAt, input.now),
+          and(
+            isNotNull(adminSessions.revokedAt),
+            lte(adminSessions.revokedAt, input.revokedSessionRetentionBefore),
+          ),
+        ),
+      );
+    const idempotencyResult = await this.database.db
+      .delete(idempotencyKeys)
+      .where(lte(idempotencyKeys.expiresAt, input.now));
+    const webhookResult = await this.database.db
+      .delete(webhookEvents)
+      .where(
+        and(
+          inArray(webhookEvents.status, ["processed", "ignored"]),
+          isNotNull(webhookEvents.processedAt),
+          lte(webhookEvents.processedAt, input.webhookRetentionBefore),
+        ),
+      );
+    const removedIdempotency = affectedRows(idempotencyResult);
+
+    return {
+      guestSessions: affectedRows(guestResult),
+      adminSessions: affectedRows(adminResult),
+      loginChallenges: expiredChallenges.length,
+      idempotencyKeys: Math.max(0, removedIdempotency - expiredChallenges.length),
+      webhookEvents: affectedRows(webhookResult),
+    };
   }
 }
 

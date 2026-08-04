@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MoneyPaiseSchema } from "./primitives.js";
+import { IsoDateTimeSchema, MoneyPaiseSchema } from "./primitives.js";
 
 /**
  * Parsing a webhook does not authenticate it. Handlers must verify the HMAC over
@@ -100,7 +100,7 @@ const ProviderNumericIdSchema = z.union([
 
 export const ShiprocketTrackingScanSchema = z
   .object({
-    date: z.string().min(1).max(100),
+    date: IsoDateTimeSchema,
     activity: z.string().min(1).max(500),
     location: z.string().max(300).optional(),
     status: z.string().min(1).max(160).optional(),
@@ -116,7 +116,7 @@ export const ShiprocketWebhookSchema = z
     shipment_status_id: ProviderNumericIdSchema.optional(),
     order_id: z.union([z.string().min(1).max(160), z.number().int().nonnegative()]),
     shipment_id: ProviderNumericIdSchema,
-    current_timestamp: z.string().min(1).max(100).optional(),
+    current_timestamp: IsoDateTimeSchema.optional(),
     etd: z.string().max(100).nullable().optional(),
     scans: z.array(ShiprocketTrackingScanSchema).max(1000).optional(),
   })

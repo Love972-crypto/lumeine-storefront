@@ -17,7 +17,6 @@ export const AddressInputSchema = z.strictObject({
   fullName: z.string().trim().min(2).max(100),
   line1: z.string().trim().min(3).max(160),
   line2: z.string().trim().min(1).max(160).optional(),
-  landmark: z.string().trim().min(1).max(160).optional(),
   city: z.string().trim().min(2).max(100),
   state: z.string().trim().min(2).max(100),
   postalCode: IndiaPostalCodeSchema,
@@ -66,21 +65,14 @@ export const FulfilmentStatusSchema = z.enum([
   "rto",
 ]);
 
-export const ShippingMethodSchema = z.enum(["standard", "express"]);
+/** Day 1-10 checkout intentionally exposes standard shipping only. */
+export const ShippingMethodSchema = z.literal("standard");
 
 /** The API recalculates price and stock; the browser supplies only cart/address data. */
 export const CheckoutQuoteRequestSchema = z.strictObject({
   cartId: EntityIdSchema,
   shippingAddress: AddressInputSchema,
   shippingMethod: ShippingMethodSchema.default("standard"),
-  couponCode: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .min(3)
-    .max(32)
-    .regex(/^[A-Z0-9_-]+$/)
-    .optional(),
 });
 
 export const CheckoutQuoteLineSchema = z.strictObject({
@@ -106,6 +98,28 @@ export const CheckoutQuoteSchema = z.strictObject({
   freeShippingApplied: z.boolean(),
   expiresAt: IsoDateTimeSchema,
   createdAt: IsoDateTimeSchema,
+});
+
+export const ShippingServiceabilityRequestSchema = z.strictObject({
+  postalCode: IndiaPostalCodeSchema,
+  cod: z.boolean().default(false),
+  weightKg: z.number().finite().positive().max(100).default(0.5),
+});
+
+export const ShippingServiceabilityResponseSchema = z.strictObject({
+  serviceable: z.boolean(),
+  postalCode: IndiaPostalCodeSchema,
+  codAvailable: z.boolean(),
+  estimatedDays: z.number().int().nonnegative().max(365),
+  couriers: z
+    .array(
+      z.strictObject({
+        name: z.string().trim().min(1).max(160),
+        ratePaise: MoneyPaiseSchema,
+        estimatedDays: z.number().int().nonnegative().max(365),
+      }),
+    )
+    .max(100),
 });
 
 /**
@@ -352,6 +366,12 @@ export type PaymentStatus = z.infer<typeof PaymentStatusSchema>;
 export type FulfilmentStatus = z.infer<typeof FulfilmentStatusSchema>;
 export type CheckoutQuoteRequest = z.infer<typeof CheckoutQuoteRequestSchema>;
 export type CheckoutQuote = z.infer<typeof CheckoutQuoteSchema>;
+export type ShippingServiceabilityRequest = z.infer<
+  typeof ShippingServiceabilityRequestSchema
+>;
+export type ShippingServiceabilityResponse = z.infer<
+  typeof ShippingServiceabilityResponseSchema
+>;
 export type CreateOrderRequest = z.infer<typeof CreateOrderRequestSchema>;
 export type Order = z.infer<typeof OrderSchema>;
 export type ReturnStatus = z.infer<typeof ReturnStatusSchema>;

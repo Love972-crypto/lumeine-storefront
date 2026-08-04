@@ -234,18 +234,27 @@ export function ThreadRevealHero() {
                     src={frame.src}
                     alt=""
                     aria-hidden="true"
+                    loading="lazy"
+                    fetchPriority="low"
                     decoding="async"
                   />
                 )}
                 <img
                   className={preservesModel ? "thread-film-frame-model" : undefined}
                   src={frame.src}
+                  srcSet={
+                    index === 0
+                      ? "/images/hero-v2/frame-01-thread-mobile.webp 1200w, /images/hero-v2/frame-01-thread.webp 1586w"
+                      : undefined
+                  }
+                  sizes={index === 0 ? "100vw" : undefined}
                   alt={
                     index === frames.length - 1
                       ? "A LUMEINE woman wearing the finished ivory and midnight-plum atelier look"
                       : ""
                   }
                   aria-hidden={index === frames.length - 1 ? undefined : true}
+                  loading={index === 0 ? "eager" : "lazy"}
                   fetchPriority={index === 0 ? "high" : undefined}
                   decoding="async"
                 />

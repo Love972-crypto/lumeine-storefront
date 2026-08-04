@@ -1,0 +1,168 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const storefrontUrl = process.env.PLAYWRIGHT_STOREFRONT_URL ?? "http://127.0.0.1:3000";
+const adminUrl = process.env.PLAYWRIGHT_ADMIN_URL ?? "http://127.0.0.1:3001";
+const apiUrl = process.env.PLAYWRIGHT_API_URL ?? "http://127.0.0.1:4000";
+
+const localApiEnvironment = {
+  NODE_ENV: "development",
+  HOST: "127.0.0.1",
+  PORT: "4000",
+  STORE_DRIVER: "memory",
+  CORS_ORIGINS: `${storefrontUrl},${adminUrl}`,
+  MEDIA_ORIGIN: storefrontUrl,
+  COOKIE_SECRET: "day10-browser-cookie-secret-32-characters",
+  ADMIN_DATA_ENCRYPTION_KEY: "day10-browser-encryption-key-32-characters",
+  INTERNAL_JOB_SECRET: "day10-browser-internal-secret-32-characters",
+  ADMIN_BOOTSTRAP_PASSWORD: "Day10Browser!123",
+  PAYMENT_DRIVER: "mock",
+  SHIPPING_DRIVER: "mock",
+  EMAIL_DRIVER: "memory",
+  SHIPMENT_CREATION_ENABLED: "false",
+};
+
+export default defineConfig({
+  testDir: "./tests/e2e",
+  outputDir: "./docs/evidence/day10/playwright-artifacts",
+  snapshotPathTemplate:
+    "{testDir}/__screenshots__/{projectName}/{testFilePath}/{arg}{ext}",
+  fullyParallel: true,
+  forbidOnly: true,
+  retries: process.env.CI ? 1 : 0,
+  workers: process.env.CI ? 3 : 4,
+  timeout: 45_000,
+  expect: { timeout: 7_500 },
+  reporter: [
+    ["list"],
+    ["html", { outputFolder: "docs/evidence/day10/playwright-report", open: "never" }],
+    ["json", { outputFile: "docs/evidence/day10/playwright-report/results.json" }],
+  ],
+  use: {
+    baseURL: storefrontUrl,
+    locale: "en-IN",
+    timezoneId: "Asia/Kolkata",
+    colorScheme: "light",
+    contextOptions: { reducedMotion: "no-preference" },
+    actionTimeout: 10_000,
+    navigationTimeout: 30_000,
+    screenshot: "only-on-failure",
+    trace: "retain-on-failure",
+    video: "retain-on-failure",
+  },
+  webServer: [
+    {
+      command: "npm run dev:storefront",
+      url: storefrontUrl,
+      reuseExistingServer: true,
+      timeout: 120_000,
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+    {
+      // Exercise the same optimized client bundle and server mode used at release.
+      // This deliberately excludes dev-only HMR traffic from the console-error gate.
+      command: "npm run test:serve --workspace @lumeine/admin",
+      url: adminUrl,
+      reuseExistingServer: true,
+      timeout: 180_000,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: {
+        NEXT_PUBLIC_API_URL: `${apiUrl}/v1`,
+      },
+    },
+    {
+      command: "npm run dev --workspace @lumeine/api",
+      url: `${apiUrl}/v1/health`,
+      reuseExistingServer: true,
+      timeout: 120_000,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: localApiEnvironment,
+    },
+  ],
+  projects: [
+    {
+      name: "chromium-1366x768",
+      use: { browserName: "chromium", viewport: { width: 1366, height: 768 } },
+    },
+    {
+      name: "chrome-1440x900",
+      use: { browserName: "chromium", channel: "chrome", viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: "edge-1440x900",
+      use: { browserName: "chromium", channel: "msedge", viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: "firefox-1440x900",
+      use: { browserName: "firefox", viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: "webkit-1440x900",
+      use: { browserName: "webkit", viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: "chromium-1920x1080",
+      use: { browserName: "chromium", viewport: { width: 1920, height: 1080 } },
+    },
+    {
+      name: "chromium-320x568-touch",
+      use: {
+        ...devices["iPhone SE"],
+        browserName: "chromium",
+        viewport: { width: 320, height: 568 },
+      },
+    },
+    {
+      name: "webkit-390x844-touch",
+      use: {
+        ...devices["iPhone 13"],
+        browserName: "webkit",
+        viewport: { width: 390, height: 844 },
+      },
+    },
+    {
+      name: "chromium-412x915-touch",
+      use: {
+        ...devices["Pixel 7"],
+        browserName: "chromium",
+        viewport: { width: 412, height: 915 },
+      },
+    },
+    {
+      name: "chromium-768x1024-tablet",
+      use: {
+        browserName: "chromium",
+        viewport: { width: 768, height: 1024 },
+        hasTouch: true,
+        isMobile: true,
+      },
+    },
+    {
+      name: "webkit-820x1180-tablet",
+      use: {
+        ...devices["iPad Air"],
+        browserName: "webkit",
+        viewport: { width: 820, height: 1180 },
+      },
+    },
+    {
+      name: "chromium-844x390-landscape",
+      use: {
+        ...devices["iPhone 13 landscape"],
+        browserName: "chromium",
+        viewport: { width: 844, height: 390 },
+      },
+    },
+    {
+      name: "webkit-390x844-reduced-motion",
+      use: {
+        ...devices["iPhone 13"],
+        browserName: "webkit",
+        viewport: { width: 390, height: 844 },
+        contextOptions: { reducedMotion: "reduce" },
+      },
+    },
+  ],
+});

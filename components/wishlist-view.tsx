@@ -8,7 +8,13 @@ import { ProductGrid } from "./product-card";
 
 export function WishlistView() {
   const { wishlist, hydrated } = useStore();
-  if (!hydrated) return <div className="loading-state" aria-label="Loading wishlist" />;
+  if (!hydrated) {
+    return (
+      <div className="loading-state" role="status" aria-live="polite">
+        <span className="sr-only">Loading wishlist</span>
+      </div>
+    );
+  }
   const saved = products.filter((product) => wishlist.includes(product.id));
 
   if (saved.length === 0) {

@@ -1,6 +1,6 @@
+import { randomUUID } from "node:crypto";
 import Fastify, {
   type FastifyInstance,
-  type FastifyReply,
   type FastifyRequest,
 } from "fastify";
 import cookie from "@fastify/cookie";
@@ -42,6 +42,8 @@ import {
   RazorpayWebhookSchema,
   ShiprocketWebhookHeadersSchema,
   ShiprocketWebhookSchema,
+  ShippingServiceabilityRequestSchema,
+  ShippingServiceabilityResponseSchema,
   UpdateCartItemRequestSchema,
   UpdateProductRequestSchema,
   VerifyRazorpayPaymentRequestSchema,
@@ -49,7 +51,6 @@ import {
 } from "@lumeine/contracts";
 import {
   asRecord,
-  assertNonNegativeInteger,
   assertPositiveInteger,
   DomainError,
   requireString,
@@ -74,8 +75,8 @@ import {
   OutboxProcessor,
 } from "./adapters/notification.js";
 import { CommerceService, type FinancialAuditContext } from "./service.js";
-import { AdminAuthService } from "./auth.js";
-import { hashRequest, hmacSha256, randomToken, safeEqualHex } from "./security.js";
+import { AdminAuthService, permissionsFor } from "./auth.js";
+import { hashRequest, hmacSha256, randomToken, safeEqualHex, sha256 } from "./security.js";
 
 export type BuildAppOptions = {
   config?: Partial<AppConfig>;
@@ -143,14 +144,6 @@ const parseAddress = (value: unknown): Address => {
   };
 };
 
-const requireEmail = (value: unknown, field = "email"): string => {
-  const email = requireString(value, field).toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email)) {
-    throw new DomainError(400, "VALIDATION_ERROR", `${field} must be a valid email address`, { field });
-  }
-  return email;
-};
-
 const strictRecord = (value: unknown, allowed: readonly string[], field = "body") => {
   const record = asRecord(value ?? {}, field);
   const extra = Object.keys(record).filter((key) => !allowed.includes(key));
@@ -177,6 +170,52 @@ const parseContract = <T>(schema: SchemaLike<T>, value: unknown): T => {
     (fieldErrors[field] ??= []).push(issue.message);
   }
   throw new DomainError(400, "VALIDATION_FAILED", "Request validation failed", { fieldErrors });
+};
+
+const normalizeShipmentStatus = (value: string): string =>
+  value.trim().toLowerCase().replace(/[\s-]+/gu, "_");
+
+const shipmentEventAdvancesState = (
+  shipment: { status: string; events: ShipmentEvent[] },
+  event: ShipmentEvent,
+): boolean => {
+  const current = normalizeShipmentStatus(shipment.status);
+  const incoming = normalizeShipmentStatus(event.status);
+  const currentIsTerminal =
+    current === "delivered" ||
+    current === "cancelled" ||
+    current === "rto_delivered" ||
+    current === "returned" ||
+    current === "rto";
+  if (currentIsTerminal) return current === incoming;
+
+  const rank: Record<string, number> = {
+    draft: 0,
+    created: 10,
+    return_created: 10,
+    pickup_scheduled: 20,
+    picked_up: 30,
+    in_transit: 40,
+    out_for_delivery: 50,
+    delivery_failed: 50,
+    rto_in_transit: 60,
+    rto: 60,
+    delivered: 70,
+    rto_delivered: 70,
+    cancelled: 70,
+  };
+  const currentRank = rank[current];
+  const incomingRank = rank[incoming];
+  if (currentRank !== undefined && incomingRank !== undefined) {
+    return incomingRank >= currentRank;
+  }
+
+  const incomingTime = Date.parse(event.occurredAt);
+  const latestKnownTime = shipment.events.reduce((latest, existing) => {
+    const timestamp = Date.parse(existing.occurredAt);
+    return Number.isFinite(timestamp) ? Math.max(latest, timestamp) : latest;
+  }, Number.NEGATIVE_INFINITY);
+  return incomingTime >= latestKnownTime;
 };
 
 const validateResponse = <T>(schema: SchemaLike<T>, value: unknown): T => {
@@ -374,15 +413,33 @@ const orderContract = (order: Order) => ({
 export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyInstance> => {
   const config = loadConfig(options.config);
   const now = options.now ?? (() => new Date());
-  let requestSequence = 0;
   const app = Fastify({
-    logger: options.logger ?? false,
+    logger:
+      options.logger === false || (options.logger === undefined && config.logLevel === "silent")
+        ? false
+        : {
+            level: config.logLevel,
+            redact: {
+              paths: [
+                "req.headers.authorization",
+                "req.headers.cookie",
+                "res.headers.set-cookie",
+                "req.headers.x-internal-secret",
+                "req.headers.x-lumeine-csrf",
+                "req.headers.x-lumeine-admin-csrf",
+                "req.body.password",
+                "req.body.code",
+                "req.body.token",
+                "*.password",
+                "*.secret",
+                "*.token",
+              ],
+              censor: "[REDACTED]",
+            },
+          },
     trustProxy: config.nodeEnv === "production",
     bodyLimit: 1_048_576,
-    genReqId: () => {
-      requestSequence += 1;
-      return `req_${requestSequence.toString().padStart(8, "0")}`;
-    },
+    genReqId: () => `req_${randomUUID()}`,
   });
 
   await app.register(helmet, {
@@ -431,10 +488,19 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
 
   const repository = options.repository ?? (await createRepository(config));
   await repository.ping();
+  app.addHook("onClose", async () => {
+    await repository.close();
+  });
   const paymentProvider = options.paymentProvider ?? createPaymentProvider(config);
   const shippingProvider = options.shippingProvider ?? createShippingProvider(config);
   const notificationProvider = options.notificationProvider ?? createNotificationProvider(config);
-  const outbox = new OutboxProcessor(repository, notificationProvider, now);
+  app.addHook("onClose", async () => {
+    await notificationProvider.close?.();
+  });
+  const outbox = new OutboxProcessor(repository, notificationProvider, now, {
+    staleClaimMinutes: config.staleClaimMinutes,
+    maxAttempts: config.outboxMaxAttempts,
+  });
   const commerce = new CommerceService(
     repository,
     config,
@@ -466,6 +532,7 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
     path: "/",
     sameSite: "lax" as const,
     secure: config.nodeEnv === "production",
+    ...(config.cookieDomain ? { domain: config.cookieDomain } : {}),
   };
 
   const shouldHaveGuestSession = (url: string): boolean =>
@@ -480,31 +547,49 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
     if (!shouldHaveGuestSession(request.url.split("?")[0] ?? request.url)) return;
     const signedCookie = request.cookies[config.guestCookieName];
     let session: GuestSession | null = null;
+    let sessionToken: string | null = null;
     if (signedCookie) {
       const parsed = request.unsignCookie(signedCookie);
-      if (parsed.valid && parsed.value) session = await repository.getGuestSession(parsed.value);
+      if (parsed.valid && parsed.value) {
+        sessionToken = parsed.value;
+        session = await repository.getGuestSessionByToken(sessionToken);
+      }
       if (session && Date.parse(session.expiresAt) <= now().getTime()) session = null;
     }
     if (!session) {
       const createdAt = now();
+      sessionToken = randomToken(32);
+      const csrfToken = randomToken(24);
       session = {
         id: repository.nextId("guest"),
-        csrfToken: randomToken(24),
+        csrfTokenHash: sha256(csrfToken),
         createdAt: createdAt.toISOString(),
         expiresAt: new Date(createdAt.getTime() + config.sessionDays * 86_400_000).toISOString(),
       };
-      await repository.saveGuestSession(session);
-      reply.setCookie(config.guestCookieName, session.id, {
+      await repository.saveGuestSession(session, sessionToken);
+      reply.setCookie(config.guestCookieName, sessionToken, {
         ...cookieBase,
         httpOnly: true,
         signed: true,
         maxAge: config.sessionDays * 86_400,
       });
-      reply.setCookie(config.guestCsrfCookieName, session.csrfToken, {
+      reply.setCookie(config.guestCsrfCookieName, csrfToken, {
         ...cookieBase,
         httpOnly: false,
         maxAge: config.sessionDays * 86_400,
       });
+    } else {
+      const csrfCookie = request.cookies[config.guestCsrfCookieName];
+      if (!csrfCookie || !safeEqualHex(session.csrfTokenHash, sha256(csrfCookie))) {
+        const csrfToken = randomToken(24);
+        session = { ...session, csrfTokenHash: sha256(csrfToken) };
+        await repository.saveGuestSession(session, sessionToken!);
+        reply.setCookie(config.guestCsrfCookieName, csrfToken, {
+          ...cookieBase,
+          httpOnly: false,
+          maxAge: config.sessionDays * 86_400,
+        });
+      }
     }
     request.guestSession = session;
   });
@@ -518,13 +603,19 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
   const guestWrite = async (request: FastifyRequest): Promise<void> => {
     const session = request.guestSession;
     const csrf = request.headers["x-lumeine-csrf"];
+    const csrfCookie = request.cookies[config.guestCsrfCookieName];
     if (!session) throw new DomainError(401, "GUEST_SESSION_REQUIRED", "Guest session is required");
-    if (typeof csrf !== "string" || csrf !== session.csrfToken) {
+    if (
+      typeof csrf !== "string" ||
+      typeof csrfCookie !== "string" ||
+      csrf !== csrfCookie ||
+      !safeEqualHex(session.csrfTokenHash, sha256(csrf))
+    ) {
       throw new DomainError(403, "CSRF_INVALID", "Guest CSRF token is missing or invalid");
     }
   };
 
-  const readAdminSessionId = (request: FastifyRequest): string => {
+  const readAdminSessionToken = (request: FastifyRequest): string => {
     const value = request.cookies[config.adminCookieName];
     if (!value) throw new DomainError(401, "ADMIN_UNAUTHENTICATED", "Admin session is required");
     const parsed = request.unsignCookie(value);
@@ -536,11 +627,17 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
 
   const requireAdmin = (permission: AdminPermission, mutation = false) =>
     async (request: FastifyRequest): Promise<void> => {
-      const context = await adminAuth.authenticate(readAdminSessionId(request));
+      const context = await adminAuth.authenticate(readAdminSessionToken(request));
       adminAuth.assertPermission(context.permissions, permission);
       if (mutation) {
         const csrf = request.headers["x-lumeine-admin-csrf"];
-        if (typeof csrf !== "string" || csrf !== context.session.csrfToken) {
+        const csrfCookie = request.cookies[config.adminCsrfCookieName];
+        if (
+          typeof csrf !== "string" ||
+          typeof csrfCookie !== "string" ||
+          csrf !== csrfCookie ||
+          !safeEqualHex(context.session.csrfTokenHash, sha256(csrf))
+        ) {
           throw new DomainError(403, "CSRF_INVALID", "Admin CSRF token is missing or invalid");
         }
       }
@@ -617,14 +714,36 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
   );
   app.get("/ready", async (request) => {
     await repository.ping();
-    return success(request, { status: "ready" });
+    return success(request, {
+      status: "ready",
+      service: "lumeine-api",
+      serviceVersion: config.serviceVersion,
+      releaseCommit: config.releaseCommit,
+      database: {
+        driver: repository.driver,
+        reachable: true,
+        expectedMigration: config.expectedMigration,
+        verification: repository.driver === "mysql" ? "connectivity-only" : "not-applicable",
+      },
+    });
   });
   app.get("/v1/health", async (request) =>
     success(request, { status: "ok", service: "lumeine-api", storeDriver: repository.driver }),
   );
   app.get("/v1/ready", async (request) => {
     await repository.ping();
-    return success(request, { status: "ready" });
+    return success(request, {
+      status: "ready",
+      service: "lumeine-api",
+      serviceVersion: config.serviceVersion,
+      releaseCommit: config.releaseCommit,
+      database: {
+        driver: repository.driver,
+        reachable: true,
+        expectedMigration: config.expectedMigration,
+        verification: repository.driver === "mysql" ? "connectivity-only" : "not-applicable",
+      },
+    });
   });
 
   const sessionHandler = async (request: FastifyRequest) => {
@@ -829,7 +948,7 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
         orderStatus: order.orderStatus,
         paymentStatus: order.paymentStatus,
         fulfilmentStatus: order.fulfillmentStatus,
-        shipment: await repository.getShipmentByOrderId(order.id),
+        shipment: await repository.getShipmentByOrderId(order.id, "outbound"),
       });
     },
   );
@@ -932,20 +1051,14 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
     "/v1/shipping/serviceability",
     { preHandler: guestWrite },
     async (request) => {
-      const body = strictRecord(request.body, ["deliveryPostalCode", "postalCode", "cod", "weightKg"]);
-      const deliveryPostalCode = requireString(body.deliveryPostalCode ?? body.postalCode, "postalCode");
-      if (!/^[1-9]\d{5}$/u.test(deliveryPostalCode)) {
-        throw new DomainError(400, "VALIDATION_ERROR", "A valid Indian PIN code is required");
-      }
-      return success(
-        request,
-        await shippingProvider.serviceability({
-          pickupPostalCode: "110001",
-          deliveryPostalCode,
-          cod: body.cod === true,
-          weightKg: typeof body.weightKg === "number" ? body.weightKg : 0.5,
-        }),
-      );
+      const body = parseContract(ShippingServiceabilityRequestSchema, request.body);
+      const result = await shippingProvider.serviceability({
+        pickupPostalCode: "110001",
+        deliveryPostalCode: body.postalCode,
+        cod: body.cod,
+        weightKg: body.weightKg,
+      });
+      return success(request, validateResponse(ShippingServiceabilityResponseSchema, result));
     },
   );
 
@@ -981,7 +1094,10 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
       token: request.headers["x-shiprocket-token"],
       eventId: request.headers["x-shiprocket-event-id"],
     });
-    if (headers.token !== config.shiprocketWebhookSecret) {
+    if (
+      typeof headers.token !== "string" ||
+      !safeEqualHex(sha256(headers.token), sha256(config.shiprocketWebhookSecret))
+    ) {
       throw new DomainError(401, "WEBHOOK_TOKEN_INVALID", "Shiprocket webhook token is invalid");
     }
     const body = parseContract(ShiprocketWebhookSchema, request.body);
@@ -1006,23 +1122,27 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
       const latestScan = body.scans?.at(-1);
       const event: ShipmentEvent = {
         id: repository.nextId("shipment_event"),
-        status: body.current_status.toLowerCase(),
+        status: normalizeShipmentStatus(body.current_status),
         location: latestScan?.location ?? null,
         message: latestScan?.activity ?? `Shiprocket: ${body.current_status}`,
-        occurredAt: body.current_timestamp ?? now().toISOString(),
+        occurredAt: body.current_timestamp ?? latestScan?.date ?? now().toISOString(),
       };
+      const advancesState = shipmentEventAdvancesState(shipment, event);
       shipment.events.push(event);
-      shipment.status = event.status;
+      shipment.events.sort((left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt));
+      if (advancesState) shipment.status = event.status;
       shipment.updatedAt = now().toISOString();
       const order = await repository.getOrderById(shipment.orderId);
       if (!order) throw new DomainError(404, "ORDER_NOT_FOUND", "Webhook order was not found");
-      if (event.status === "delivered") {
-        order.fulfillmentStatus = shipment.reverse ? "returned" : "delivered";
-        if (!shipment.reverse) order.orderStatus = "completed";
-      } else if (event.status === "rto" || event.status.includes("rto")) {
-        order.fulfillmentStatus = "rto";
-      } else if (event.status === "in_transit" || event.status.includes("transit")) {
-        order.fulfillmentStatus = shipment.reverse ? "return_in_transit" : "shipped";
+      if (advancesState) {
+        if (event.status === "delivered") {
+          order.fulfillmentStatus = shipment.reverse ? "returned" : "delivered";
+          if (!shipment.reverse) order.orderStatus = "completed";
+        } else if (!shipment.reverse && (event.status === "rto" || event.status.includes("rto"))) {
+          order.fulfillmentStatus = "rto";
+        } else if (event.status === "in_transit" || event.status.includes("transit")) {
+          order.fulfillmentStatus = shipment.reverse ? "return_in_transit" : "shipped";
+        }
       }
       order.updatedAt = now().toISOString();
       await repository.finalizeShipment({
@@ -1033,7 +1153,7 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
         webhook: { provider: "shiprocket", externalId },
         now: now(),
       });
-      return success(request, { duplicate: false, shipment });
+      return success(request, { duplicate: false, applied: advancesState, shipment });
     } catch (error) {
       await repository.completeWebhookEvent("shiprocket", externalId, {
         status: "failed",
@@ -1067,18 +1187,16 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
         body.challengeToken,
         parseContract(AdminTwoFactorCodeSchema, body.code),
       );
-      reply.setCookie(config.adminCookieName, verified.session.id, {
-        path: "/",
+      reply.setCookie(config.adminCookieName, verified.sessionToken, {
+        ...cookieBase,
         httpOnly: true,
-        secure: config.nodeEnv === "production",
         sameSite: "strict",
         signed: true,
         maxAge: config.adminSessionHours * 3600,
       });
       reply.setCookie(config.adminCsrfCookieName, verified.csrfToken, {
-        path: "/",
+        ...cookieBase,
         httpOnly: false,
-        secure: config.nodeEnv === "production",
         sameSite: "strict",
         maxAge: config.adminSessionHours * 3600,
       });
@@ -1089,7 +1207,7 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
           email: verified.user.email,
           displayName: verified.user.displayName,
           roles: verified.user.roles,
-          permissions: (await adminAuth.authenticate(verified.session.id)).permissions,
+          permissions: permissionsFor(verified.user.roles),
           twoFactorEnabled: true,
           active: verified.user.active,
           lastLoginAt: now().toISOString(),
@@ -1097,7 +1215,9 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
           updatedAt: verified.user.createdAt,
         },
         expiresAt: verified.session.expiresAt,
-        idleExpiresAt: verified.session.expiresAt,
+        idleExpiresAt: new Date(
+          Date.parse(verified.session.lastSeenAt) + config.adminSessionIdleMinutes * 60_000,
+        ).toISOString(),
       }));
     },
   );
@@ -1115,21 +1235,30 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
           permissions: request.adminContext!.permissions,
           twoFactorEnabled: true,
           active: request.adminContext!.user.active,
-          lastLoginAt: request.adminContext!.session.createdAt,
+          lastLoginAt: request.adminContext!.user.lastLoginAt,
           createdAt: request.adminContext!.user.createdAt,
           updatedAt: request.adminContext!.user.createdAt,
         },
         expiresAt: request.adminContext!.session.expiresAt,
-        idleExpiresAt: request.adminContext!.session.expiresAt,
+        idleExpiresAt: new Date(
+          Date.parse(request.adminContext!.session.lastSeenAt) +
+            config.adminSessionIdleMinutes * 60_000,
+        ).toISOString(),
       })),
   );
   app.post(
     "/v1/admin/auth/logout",
     { preHandler: requireAdmin("catalogue.read", true) },
     async (request, reply) => {
-      await repository.deleteAdminSession(request.adminContext!.session.id);
-      reply.clearCookie(config.adminCookieName, { path: "/" });
-      reply.clearCookie(config.adminCsrfCookieName, { path: "/" });
+      await repository.revokeAdminSession(request.adminContext!.session.id, now());
+      reply.clearCookie(config.adminCookieName, {
+        path: "/",
+        ...(config.cookieDomain ? { domain: config.cookieDomain } : {}),
+      });
+      reply.clearCookie(config.adminCsrfCookieName, {
+        path: "/",
+        ...(config.cookieDomain ? { domain: config.cookieDomain } : {}),
+      });
       return success(request, { loggedOut: true });
     },
   );
@@ -1393,7 +1522,8 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
       return success(request, {
         order,
         payment: await repository.getPaymentByOrderId(order.id),
-        shipment: await repository.getShipmentByOrderId(order.id),
+        shipment: await repository.getShipmentByOrderId(order.id, "outbound"),
+        reverseShipment: await repository.getShipmentByOrderId(order.id, "reverse"),
       });
     },
   );
@@ -1519,7 +1649,7 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
     async (request) => success(request, await outbox.processDue()),
   );
 
-  app.setNotFoundHandler(async (request, _reply) => {
+  app.setNotFoundHandler(async (request) => {
     throw new DomainError(404, "ROUTE_NOT_FOUND", "API route was not found", { method: request.method });
   });
   app.setErrorHandler(async (error, request, reply) => {

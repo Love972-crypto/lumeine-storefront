@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 const revealSelector = [
   "[data-site-reveal]",
@@ -52,6 +52,41 @@ type ConnectionNavigator = Navigator & {
 };
 
 export function SiteMotion() {
+  const [offlineMessage, setOfflineMessage] = useState("");
+
+  useEffect(() => {
+    const preventUncachedNavigation = (event: MouseEvent) => {
+      if (navigator.onLine || event.defaultPrevented || event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!(event.target instanceof Element)) return;
+
+      const link = event.target.closest<HTMLAnchorElement>("a[href]");
+      if (!link || link.download || (link.target && link.target !== "_self")) return;
+
+      const destination = new URL(link.href, window.location.href);
+      if (destination.origin !== window.location.origin) return;
+
+      const sameDocument =
+        destination.pathname === window.location.pathname &&
+        destination.search === window.location.search;
+      if (sameDocument && destination.hash) return;
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setOfflineMessage(
+        "You are offline. This page is still available; reconnect before opening another page.",
+      );
+    };
+    const clearOfflineMessage = () => setOfflineMessage("");
+
+    document.addEventListener("click", preventUncachedNavigation, true);
+    window.addEventListener("online", clearOfflineMessage);
+    return () => {
+      document.removeEventListener("click", preventUncachedNavigation, true);
+      window.removeEventListener("online", clearOfflineMessage);
+    };
+  }, []);
+
   useEffect(() => {
     const motionPreference = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
@@ -154,5 +189,14 @@ export function SiteMotion() {
     };
   }, []);
 
-  return null;
+  return (
+    <p
+      className="offline-navigation-notice"
+      role="status"
+      aria-live="polite"
+      hidden={!offlineMessage}
+    >
+      {offlineMessage}
+    </p>
+  );
 }
