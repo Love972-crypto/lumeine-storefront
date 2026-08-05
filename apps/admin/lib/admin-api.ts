@@ -1,0 +1,150 @@
+"use client";
+
+export type AdminRole = "owner" | "manager" | "catalogue_editor" | "fulfilment" | "support" | "analyst";
+
+export type AdminSession = {
+  id: string;
+  user: {
+    id: string;
+    email: string;
+    displayName: string;
+    roles: AdminRole[];
+    permissions: string[];
+    twoFactorEnabled: boolean;
+    active: boolean;
+    lastLoginAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+  };
+  expiresAt: string;
+  idleExpiresAt: string;
+};
+
+export type AdminLoginChallenge = {
+  challengeToken: string;
+  expiresAt: string;
+  method: "totp";
+};
+
+type ApiEnvelope<T> = {
+  ok: boolean;
+  data?: T;
+  error?: {
+    code?: string;
+    message?: string;
+    details?: unknown;
+  };
+  requestId?: string;
+};
+
+const configuredApiBase = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/u, "");
+
+export class AdminApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code = "ADMIN_REQUEST_FAILED",
+    readonly requestId?: string,
+  ) {
+    super(message);
+    this.name = "AdminApiError";
+  }
+}
+
+export function adminApiBase(): string {
+  if (configuredApiBase) {
+    try {
+      const configured = new URL(configuredApiBase);
+      if (
+        typeof window !== "undefined" &&
+        ["localhost", "127.0.0.1"].includes(configured.hostname) &&
+        !["localhost", "127.0.0.1"].includes(window.location.hostname)
+      ) {
+        configured.hostname = window.location.hostname;
+      }
+      return configured.toString().replace(/\/$/u, "");
+    } catch {
+      return configuredApiBase;
+    }
+  }
+  if (typeof window === "undefined") return "http://127.0.0.1:4000/v1";
+  return `${window.location.protocol}//${window.location.hostname}:4000/v1`;
+}
+
+function readCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const prefix = `${encodeURIComponent(name)}=`;
+  const entry = document.cookie.split("; ").find((item) => item.startsWith(prefix));
+  return entry ? decodeURIComponent(entry.slice(prefix.length)) : null;
+}
+
+async function adminRequest<T>(
+  path: string,
+  init: RequestInit = {},
+  options: { mutation?: boolean } = {},
+): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body !== undefined) headers.set("content-type", "application/json");
+  if (options.mutation) {
+    const csrf = readCookie("lumeine_admin_csrf");
+    if (!csrf) {
+      throw new AdminApiError("Your secure admin session has expired. Sign in again.", 401, "ADMIN_CSRF_MISSING");
+    }
+    headers.set("x-lumeine-admin-csrf", csrf);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${adminApiBase()}${path}`, {
+      ...init,
+      headers,
+      credentials: "include",
+      cache: "no-store",
+    });
+  } catch {
+    throw new AdminApiError("The LUMEINE API is unavailable. Check System status and retry.", 503);
+  }
+
+  let payload: ApiEnvelope<T> | null = null;
+  try {
+    payload = (await response.json()) as ApiEnvelope<T>;
+  } catch {
+    throw new AdminApiError("The API returned an unreadable response.", response.status);
+  }
+
+  if (!response.ok || !payload.ok || payload.data === undefined) {
+    throw new AdminApiError(
+      payload.error?.message ?? `Admin request failed with HTTP ${response.status}.`,
+      response.status,
+      payload.error?.code,
+      payload.requestId,
+    );
+  }
+  return payload.data;
+}
+
+export function beginAdminLogin(email: string, password: string): Promise<AdminLoginChallenge> {
+  return adminRequest<AdminLoginChallenge>("/admin/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function verifyAdminTwoFactor(challengeToken: string, code: string): Promise<AdminSession> {
+  return adminRequest<AdminSession>("/admin/auth/2fa/verify", {
+    method: "POST",
+    body: JSON.stringify({ challengeToken, code }),
+  });
+}
+
+export function readAdminSession(): Promise<AdminSession> {
+  return adminRequest<AdminSession>("/admin/auth/session");
+}
+
+export function logoutAdmin(): Promise<{ loggedOut: true }> {
+  return adminRequest<{ loggedOut: true }>(
+    "/admin/auth/logout",
+    { method: "POST" },
+    { mutation: true },
+  );
+}

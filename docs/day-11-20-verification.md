@@ -179,3 +179,70 @@ and retested before the next day begins.
 - Screenshots:
   - `docs/screenshots/day13-server-checkout-desktop.png`
   - `docs/screenshots/day13-order-tracking-mobile.png`
+
+## Day 14 — secure admin authentication and session shell
+
+### Delivered
+
+- The separate admin application now enforces a real two-step owner sign-in:
+  password credentials create a five-minute single-use challenge and the current
+  six-digit TOTP opens the console.
+- Authentication uses the API's signed HttpOnly session cookie plus its separate
+  readable CSRF cookie. Passwords, bearer values, CSRF values and challenge tokens
+  are never persisted to localStorage or sessionStorage by the admin application.
+- Failed credentials, consumed/expired TOTP challenges, account lock and rate-limit
+  states receive intentional user-safe messages without exposing provider or stack
+  detail. A submitted password is removed from React state immediately.
+- Secure logout submits the CSRF header, revokes the backend session, clears both
+  cookies and returns to the authentication boundary. Replaying the former signed
+  session cookie remains unauthorized.
+- The authenticated overview exposes the active identity, owner role, permission
+  count, idle/absolute expiry and four staged operations modules without direct
+  database access.
+- The admin API origin adapts local `localhost`/`127.0.0.1` configuration to the
+  browser's LAN hostname, matching the storefront handoff behavior.
+- Desktop, touch, tablet, landscape and reduced-motion authentication layouts share
+  the same keyboard-accessible controls and remain free of horizontal overflow.
+
+### Defects closed
+
+- **D14-001 / P1 — authentication matrix exhausted the shared login limiter.**
+  - Reproduction: an incorrectly forwarded Playwright project argument fanned the
+    three mutation journeys across all 13 projects and produced rate-limit replies.
+  - Root cause: authentication mutations shared one memory API and IP-level limiter.
+  - Fix: mutation journeys execute once in the canonical Chrome project while the
+    anonymous boundary and responsive overflow proof still run on every declared
+    project. The direct Playwright command now receives its project arguments.
+- **D14-002 / P3 — valid error copy collided with Next's route announcer.**
+  - Reproduction: a generic `getByRole("alert")` matched both the product alert and
+    Next's empty accessibility announcer.
+  - Fix: regression assertions target the visible form alert while the announcer
+    remains intact for navigation accessibility.
+- **D14-003 / P3 — development instrumentation produced false security failures.**
+  - Reproduction: Next development mode owns one internal sessionStorage entry and
+    a 32px DevTools control, failing zero-storage and 44px product-control checks.
+  - Fix: storage proof now forbids sensitive admin/auth keys and actual cookie,
+    password or CSRF values; touch-target proof excludes only the framework-owned
+    shadow-root instrumentation. Production UI controls retain the 44px gate.
+- **D14-004 / P3 — full-page capture stitching distorted sticky admin evidence.**
+  - Reproduction: the in-app browser's full-page stitching duplicated the sticky
+    mobile header and clipped grid paint despite correct computed 375px boxes.
+  - Fix: admin visual evidence uses exact viewport captures; computed client/scroll
+    widths and the cross-browser overflow assertions remain the layout authority.
+
+### Gate evidence
+
+- Day 14 canonical authentication regression: **4/4 passed**.
+- Cross-device authentication matrix: **16 passed, 36 intentionally skipped**;
+  anonymous/responsive proof ran in all 13 projects and shared auth mutations once.
+- Day 11–14 plus commerce cumulative regression: **22/22 passed**.
+- Complete API security and commerce regression: **64/64 passed**.
+- All-workspace typecheck: passed.
+- Zero-warning lint: passed.
+- Storefront, admin, API and shared-package production builds: passed.
+- Desktop 1440×900 authenticated console: `scrollWidth === clientWidth`.
+- Mobile 390×844 authenticated console: `scrollWidth === clientWidth`.
+- Screenshots:
+  - `docs/screenshots/day14-admin-signin-desktop.png`
+  - `docs/screenshots/day14-admin-dashboard-desktop.png`
+  - `docs/screenshots/day14-admin-dashboard-mobile.png`

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { adminApiBase } from "../../lib/admin-api";
 
 type ApiHealth = {
   status: string;
@@ -38,11 +39,8 @@ const initialSnapshot: StatusSnapshot = {
   lastChecked: null,
 };
 
-const apiBase = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:4000/v1")
-  .replace(/\/$/u, "");
-
 async function readApi<T>(path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(`${apiBase}${path}`, {
+  const response = await fetch(`${adminApiBase()}${path}`, {
     cache: "no-store",
     credentials: "include",
     signal,

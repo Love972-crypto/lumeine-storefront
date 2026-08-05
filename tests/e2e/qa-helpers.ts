@@ -181,6 +181,13 @@ export async function assertMinimumTouchTargets(page: Page, minimum = 44): Promi
   const undersized = await page.locator("button:visible, input:visible, select:visible, [role='button']:visible")
     .evaluateAll((nodes, min) =>
       nodes
+        .filter((node) => {
+          const root = node.getRootNode();
+          return !(
+            root instanceof ShadowRoot &&
+            root.host.tagName.toLowerCase() === "nextjs-portal"
+          );
+        })
         .map((node) => {
           const rect = node.getBoundingClientRect();
           return {
