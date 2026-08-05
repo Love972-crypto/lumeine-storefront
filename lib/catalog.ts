@@ -1,38 +1,7 @@
-export type ProductColor = {
-  id: string;
-  name: string;
-  value: string;
-};
+import type { Product } from "./catalog-model";
 
-export type Product = {
-  id: string;
-  slug: string;
-  name: string;
-  category:
-    | "suit-sets"
-    | "kurta-sets"
-    | "lehengas"
-    | "fusion"
-    | "sarees"
-    | "dresses"
-    | "denim"
-    | "tailoring"
-    | "tops";
-  categoryLabel: string;
-  price: number;
-  compareAt?: number;
-  badge?: "New" | "Bestseller" | "Limited";
-  image: string;
-  alternateImage?: string;
-  colors: ProductColor[];
-  sizes: string[];
-  occasions: string[];
-  tags: string[];
-  fabric: string;
-  fit: string;
-  care: string;
-  description: string;
-};
+export { formatINR } from "./catalog-model";
+export type { Product, ProductColor, ProductVariant } from "./catalog-model";
 
 const standardSizes = ["XS", "S", "M", "L", "XL", "2XL", "3XL"];
 
@@ -1171,14 +1140,6 @@ export const collections = [
     image: "/images/editorial/teen-edit.webp",
   },
 ];
-
-export function formatINR(value: number) {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(value);
-}
 
 export function getProduct(slug: string) {
   return products.find((product) => product.slug === slug);

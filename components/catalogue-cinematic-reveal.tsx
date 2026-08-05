@@ -7,7 +7,7 @@ import { ArrowDown, ArrowUpRight } from "lucide-react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
-import type { Product } from "@/lib/catalog";
+import type { Product } from "@/lib/catalog-model";
 import { formatINR } from "@/lib/catalog";
 
 if (typeof window !== "undefined") {

@@ -1,21 +1,19 @@
 import Link from "next/link";
 import { Search, SlidersHorizontal } from "lucide-react";
-import { products } from "@/lib/catalog";
+import type { ProductColor } from "@/lib/catalog-model";
 import type { CatalogQuery } from "@/lib/catalog-filter";
 import { getCatalogState } from "@/lib/catalog-filter";
-
-const colourOptions = Array.from(
-  new Map(products.flatMap((product) => product.colors).map((colour) => [colour.id, colour])).values(),
-).toSorted((a, b) => a.name.localeCompare(b.name));
 
 export function FilterBar({
   query,
   action,
   showCategory = true,
+  colourOptions,
 }: {
   query: CatalogQuery;
   action: string;
   showCategory?: boolean;
+  colourOptions: ProductColor[];
 }) {
   const state = getCatalogState(query);
   const stateKey = [
@@ -91,12 +89,13 @@ export function FilterBar({
           <span className="filter-label">Occasion</span>
           <select name="occasion" defaultValue={state.occasion}>
             <option value="">Every occasion</option>
-            <option value="Everyday">Everyday</option>
-            <option value="Festive">Festive</option>
-            <option value="Party">Party</option>
-            <option value="Wedding Guest">Wedding guest</option>
-            <option value="Work">Work</option>
-            <option value="Night Out">Night out</option>
+            <option value="everyday">Everyday</option>
+            <option value="work">Work</option>
+            <option value="brunch">Brunch</option>
+            <option value="evening">Evening</option>
+            <option value="festive">Festive</option>
+            <option value="wedding">Wedding</option>
+            <option value="vacation">Vacation</option>
           </select>
         </label>
         <label className="catalogue-refine__field">

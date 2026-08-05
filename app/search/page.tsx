@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { CatalogueResultMeta } from "@/components/catalogue-result-meta";
+import { CatalogueUnavailable } from "@/components/catalogue-unavailable";
 import { FilterBar } from "@/components/filter-bar";
 import { ProductGrid } from "@/components/product-card";
-import { products } from "@/lib/catalog";
 import type { CatalogQuery } from "@/lib/catalog-filter";
-import { filterCatalog, getCatalogState } from "@/lib/catalog-filter";
+import { getCatalogState } from "@/lib/catalog-filter";
+import { getProducts, searchProducts } from "@/lib/commerce-api";
 
 export const metadata: Metadata = { title: "Search" };
 
@@ -17,14 +18,26 @@ export default async function SearchPage({
 }) {
   const query = await searchParams;
   const state = getCatalogState(query);
-  const items = filterCatalog(query);
+  let catalogue;
+  let complete;
+  try {
+    [catalogue, complete] = await Promise.all([searchProducts(query), getProducts()]);
+  } catch (error) {
+    return <CatalogueUnavailable message={error instanceof Error ? error.message : undefined} />;
+  }
+  const { items, total } = catalogue;
+  const colourOptions = Array.from(
+    new Map(
+      complete.items.flatMap((product) => product.colors).map((colour) => [colour.id, colour]),
+    ).values(),
+  ).toSorted((a, b) => a.name.localeCompare(b.name));
 
   return (
     <div className="inner-page search-page catalogue-route catalogue-route--search">
       <header className="catalog-hero catalogue-search-hero">
         <div className="catalogue-search-hero__index" aria-hidden="true">
           <span>Index</span>
-          <span>{String(products.length).padStart(2, "0")}</span>
+          <span>{String(complete.total).padStart(2, "0")}</span>
         </div>
         <div className="catalogue-search-hero__copy">
           <p className="eyebrow">Search LUMEINE</p>
@@ -56,12 +69,12 @@ export default async function SearchPage({
             {state.q ? `${items.length} considered matches` : "Explore every silhouette"}
           </h2>
         </div>
-        <FilterBar query={query} action="/search" />
+        <FilterBar query={query} action="/search" colourOptions={colourOptions} />
         <CatalogueResultMeta
           query={query}
           action="/search"
           count={items.length}
-          total={products.length}
+          total={total}
         />
         <ProductGrid items={items} />
       </section>

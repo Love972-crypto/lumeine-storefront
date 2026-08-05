@@ -1,4 +1,4 @@
-import { products, type Product } from "./catalog";
+import type { Product } from "./catalog-model";
 
 export type CatalogQuery = Record<string, string | string[] | undefined>;
 
@@ -20,7 +20,7 @@ export function getCatalogState(query: CatalogQuery) {
 
 export function filterCatalog(
   query: CatalogQuery,
-  source: Product[] = products,
+  source: Product[],
   lockedCollection?: string,
 ) {
   const state = getCatalogState(query);

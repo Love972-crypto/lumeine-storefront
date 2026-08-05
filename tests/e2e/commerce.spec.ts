@@ -86,7 +86,10 @@ test.describe("device-local storefront commerce", () => {
     await page.getByRole("button", { name: /Apply selection/iu }).click();
     await expect(page).toHaveURL(/\/search\?.*q=saree/iu);
     await expect(page).toHaveURL(/category=sarees/iu);
-    const expectedMatches = filterCatalog({ q: "saree", category: "sarees", size: "S" });
+    const expectedMatches = filterCatalog(
+      { q: "saree", category: "sarees", size: "S" },
+      products,
+    );
     await expect(page.locator("[data-testid^='product-card-']"))
       .toHaveCount(expectedMatches.length);
     await expect(page.getByRole("heading", { name: `${expectedMatches.length} considered matches` }))

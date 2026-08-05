@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { ArrowUpRight, Check, Heart, Plus } from "lucide-react";
 import { useRef, useState } from "react";
-import type { Product } from "@/lib/catalog";
-import { formatINR } from "@/lib/catalog";
+import { formatINR, type Product } from "@/lib/catalog-model";
 import { useStore } from "@/lib/store";
 
 // Interaction architecture adapted from 21st.dev component 5650.

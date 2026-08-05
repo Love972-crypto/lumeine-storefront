@@ -4,11 +4,11 @@ import { ArrowRight } from "lucide-react";
 import { CatalogueCategoryIndex } from "@/components/catalogue-category-index";
 import { CatalogueCinematicReveal } from "@/components/catalogue-cinematic-reveal";
 import { CatalogueResultMeta } from "@/components/catalogue-result-meta";
+import { CatalogueUnavailable } from "@/components/catalogue-unavailable";
 import { FilterBar } from "@/components/filter-bar";
 import { ProductGrid } from "@/components/product-card";
-import { products } from "@/lib/catalog";
 import type { CatalogQuery } from "@/lib/catalog-filter";
-import { filterCatalog } from "@/lib/catalog-filter";
+import { getCollections, getProducts } from "@/lib/commerce-api";
 
 export const metadata: Metadata = {
   title: "Shop",
@@ -22,12 +22,29 @@ export default async function ShopPage({
   searchParams: Promise<CatalogQuery>;
 }) {
   const query = await searchParams;
-  const items = filterCatalog(query);
+  let catalogue;
+  let complete;
+  let collections;
+  try {
+    [catalogue, complete, collections] = await Promise.all([
+      getProducts(query),
+      getProducts(),
+      getCollections(),
+    ]);
+  } catch (error) {
+    return <CatalogueUnavailable message={error instanceof Error ? error.message : undefined} />;
+  }
+  const { items, total } = catalogue;
   const featuredProduct =
-    products.find((product) => product.id === "lum-039") ?? products[0];
-  const featureCompanions = products.filter((product) =>
+    complete.items.find((product) => product.id === "lum-039") ?? complete.items[0];
+  const featureCompanions = complete.items.filter((product) =>
     ["lum-039", "lum-041", "lum-046", "lum-047"].includes(product.id),
   );
+  const colourOptions = Array.from(
+    new Map(
+      complete.items.flatMap((product) => product.colors).map((colour) => [colour.id, colour]),
+    ).values(),
+  ).toSorted((a, b) => a.name.localeCompare(b.name));
 
   return (
     <div className="inner-page catalogue-route catalogue-route--shop">
@@ -37,7 +54,7 @@ export default async function ShopPage({
             <span>Edition 01</span>
             <span>Woven in light</span>
           </div>
-          <p className="eyebrow">The complete wardrobe / {products.length} looks</p>
+          <p className="eyebrow">The complete wardrobe / {complete.total} looks</p>
           <h1>Nothing ordinary enters the room.</h1>
           <p className="catalogue-editorial-hero__lede">
             Dresses after dark. Denim cut like tailoring. Indian handwork made for now.
@@ -81,13 +98,15 @@ export default async function ShopPage({
           <span>Campaign 02 / After-light</span>
         </div>
       </header>
-      <CatalogueCinematicReveal
-        product={featuredProduct}
-        collectionName="The complete wardrobe"
-        collectionNumber={1}
-        related={featureCompanions}
-      />
-      <CatalogueCategoryIndex />
+      {featuredProduct && (
+        <CatalogueCinematicReveal
+          product={featuredProduct}
+          collectionName="The complete wardrobe"
+          collectionNumber={1}
+          related={featureCompanions}
+        />
+      )}
+      <CatalogueCategoryIndex collections={collections} />
       <section className="catalogue-route__collection" aria-labelledby="complete-edit-title">
         <div className="catalogue-route__introduction">
           <p className="eyebrow">The LUMEINE index</p>
@@ -97,12 +116,12 @@ export default async function ShopPage({
             occasionwear.
           </p>
         </div>
-        <FilterBar query={query} action="/shop" />
+        <FilterBar query={query} action="/shop" colourOptions={colourOptions} />
         <CatalogueResultMeta
           query={query}
           action="/shop"
           count={items.length}
-          total={products.length}
+          total={total}
         />
         <ProductGrid items={items} />
       </section>

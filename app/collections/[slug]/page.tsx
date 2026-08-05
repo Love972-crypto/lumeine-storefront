@@ -5,15 +5,11 @@ import { ArrowLeft } from "lucide-react";
 import { CatalogueCategoryIndex } from "@/components/catalogue-category-index";
 import { CatalogueCinematicReveal } from "@/components/catalogue-cinematic-reveal";
 import { CatalogueResultMeta } from "@/components/catalogue-result-meta";
+import { CatalogueUnavailable } from "@/components/catalogue-unavailable";
 import { FilterBar } from "@/components/filter-bar";
 import { ProductGrid } from "@/components/product-card";
-import { collections, getCollection, productsForCollection } from "@/lib/catalog";
 import type { CatalogQuery } from "@/lib/catalog-filter";
-import { filterCatalog } from "@/lib/catalog-filter";
-
-export function generateStaticParams() {
-  return collections.map((collection) => ({ slug: collection.slug }));
-}
+import { getCollectionProducts, getCollections, getProduct } from "@/lib/commerce-api";
 
 export async function generateMetadata({
   params,
@@ -21,10 +17,10 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const collection = getCollection(slug);
+  const result = await getCollectionProducts(slug).catch(() => null);
   return {
-    title: collection?.name ?? "Collection",
-    description: collection?.description,
+    title: result?.collection.name ?? "Collection",
+    description: result?.collection.description,
   };
 }
 
@@ -37,13 +33,23 @@ export default async function CollectionPage({
 }) {
   const { slug } = await params;
   const query = await searchParams;
-  const collection = getCollection(slug);
-  if (!collection) notFound();
-  const items = filterCatalog(query, undefined, slug);
-  const collectionProducts = productsForCollection(slug);
-  const collectionTotal = collectionProducts.length;
+  let result;
+  let collections;
+  try {
+    [result, collections] = await Promise.all([
+      getCollectionProducts(slug, query),
+      getCollections(),
+    ]);
+  } catch (error) {
+    return <CatalogueUnavailable message={error instanceof Error ? error.message : undefined} />;
+  }
+  if (!result) notFound();
+  const { collection, items, total: collectionTotal } = result;
   const collectionNumber = collections.findIndex((item) => item.slug === slug) + 1;
-  const featuredProduct = collectionProducts[0];
+  const featuredProduct = items[0] ? await getProduct(items[0].slug) : null;
+  const colourOptions = Array.from(
+    new Map(items.flatMap((product) => product.colors).map((colour) => [colour.id, colour])).values(),
+  ).toSorted((a, b) => a.name.localeCompare(b.name));
 
   return (
     <div className="inner-page catalogue-route catalogue-route--collection">
@@ -94,10 +100,10 @@ export default async function CollectionPage({
           product={featuredProduct}
           collectionName={collection.name}
           collectionNumber={collectionNumber}
-          related={collectionProducts}
+          related={items}
         />
       )}
-      <CatalogueCategoryIndex currentSlug={slug} />
+      <CatalogueCategoryIndex currentSlug={slug} collections={collections} />
       <section
         className="catalogue-route__collection"
         aria-labelledby={`${slug}-collection-title`}
@@ -107,7 +113,12 @@ export default async function CollectionPage({
           <h2 id={`${slug}-collection-title`}>Explore {collection.name}</h2>
           <p>Refine by mood, colour, size, or price. Every piece is shown in full.</p>
         </div>
-        <FilterBar query={query} action={`/collections/${slug}`} showCategory={false} />
+        <FilterBar
+          query={query}
+          action={`/collections/${slug}`}
+          showCategory={false}
+          colourOptions={colourOptions}
+        />
         <CatalogueResultMeta
           query={query}
           action={`/collections/${slug}`}

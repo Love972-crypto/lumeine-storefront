@@ -1,35 +1,26 @@
 import Link from "next/link";
-
-const categoryLinks = [
-  ["gen-z-edit", "Gen Z"],
-  ["dresses", "Dresses"],
-  ["denim", "Denim"],
-  ["tailoring", "Tailoring"],
-  ["tops", "Tops"],
-  ["suit-sets", "Suit sets"],
-  ["lehengas", "Lehengas"],
-  ["fusion", "Fusion"],
-  ["sarees", "Sarees"],
-] as const;
+import type { Collection } from "@/lib/catalog-model";
 
 export function CatalogueCategoryIndex({
   currentSlug,
+  collections,
 }: {
   currentSlug?: string;
+  collections: Collection[];
 }) {
   return (
     <nav
       className="shop-category-strip catalogue-category-index"
       aria-label="Shop by category"
     >
-      {categoryLinks.map(([slug, label], index) => (
+      {collections.map((collection, index) => (
         <Link
-          href={`/collections/${slug}`}
-          key={slug}
-          aria-current={currentSlug === slug ? "page" : undefined}
+          href={`/collections/${collection.slug}`}
+          key={collection.id}
+          aria-current={currentSlug === collection.slug ? "page" : undefined}
         >
           <span>{String(index + 1).padStart(2, "0")}</span>
-          {label}
+          {collection.name}
           <i aria-hidden="true" />
         </Link>
       ))}

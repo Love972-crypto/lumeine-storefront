@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { Check, ChevronLeft, ChevronRight, Heart, Minus, Plus, ShoppingBag } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import type { Product } from "@/lib/catalog";
-import { formatINR } from "@/lib/catalog";
+import { formatINR, type Product } from "@/lib/catalog-model";
 import { useStore } from "@/lib/store";
 
 const productTabs = [
