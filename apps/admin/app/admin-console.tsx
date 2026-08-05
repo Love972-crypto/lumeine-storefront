@@ -12,9 +12,10 @@ import {
   verifyAdminTwoFactor,
 } from "../lib/admin-api";
 import CatalogueWorkspace from "./catalogue-workspace";
+import InventoryWorkspace from "./inventory-workspace";
 
 type ConsolePhase = "checking" | "anonymous" | "authenticated";
-type ConsoleView = "overview" | "catalogue";
+type ConsoleView = "overview" | "catalogue" | "inventory";
 
 const modules = [
   { code: "01", title: "Catalogue", copy: "Products, collections and campaign media", state: "Day 15" },
@@ -279,9 +280,12 @@ export default function AdminConsole() {
               className={activeView === module.title.toLowerCase() ? "is-active" : undefined}
               type="button"
               key={module.title}
-              aria-label={module.title === "Catalogue" ? "Open Catalogue" : `${module.title}, opens on ${module.state}`}
-              onClick={() => module.title === "Catalogue" && setActiveView("catalogue")}
-              disabled={module.title !== "Catalogue"}
+              aria-label={["Catalogue", "Inventory"].includes(module.title) ? `Open ${module.title}` : `${module.title}, opens on ${module.state}`}
+              onClick={() => {
+                if (module.title === "Catalogue") setActiveView("catalogue");
+                if (module.title === "Inventory") setActiveView("inventory");
+              }}
+              disabled={!["Catalogue", "Inventory"].includes(module.title)}
             >
               <span>{module.title}</span><i>0{index + 2}</i>
             </button>
@@ -321,6 +325,16 @@ export default function AdminConsole() {
               setError("Your secure session has expired. Sign in again.");
             }}
           />
+        ) : activeView === "inventory" ? (
+          <InventoryWorkspace
+            onBack={() => setActiveView("overview")}
+            onSessionExpired={() => {
+              setSession(null);
+              setActiveView("overview");
+              setPhase("anonymous");
+              setError("Your secure session has expired. Sign in again.");
+            }}
+          />
         ) : (
           <>
         <section className="dashboard-hero">
@@ -351,9 +365,13 @@ export default function AdminConsole() {
                 <h2>{module.title}</h2>
                 <p>{module.copy}</p>
               </div>
-              {module.title === "Catalogue" ? (
-                <button className="module-launch" type="button" onClick={() => setActiveView("catalogue")}>
-                  Open Catalogue <span aria-hidden="true">↗</span>
+              {["Catalogue", "Inventory"].includes(module.title) ? (
+                <button
+                  className="module-launch"
+                  type="button"
+                  onClick={() => setActiveView(module.title.toLowerCase() as ConsoleView)}
+                >
+                  Open {module.title} <span aria-hidden="true">↗</span>
                 </button>
               ) : <span className="module-arrow" aria-hidden="true">↗</span>}
             </article>

@@ -61,6 +61,41 @@ export type AdminProduct = {
   updatedAt: string;
 };
 
+export type AdminInventoryRecord = {
+  variantId: string;
+  onHand: number;
+  reserved: number;
+  available: number;
+  version: number;
+  updatedAt: string;
+};
+
+export type AdminInventoryMovement = {
+  id: string;
+  variantId: string;
+  delta: number;
+  reason: string;
+  reference: string | null;
+  note: string | null;
+  createdBy: string;
+  createdAt: string;
+};
+
+export type AdminInventoryAdjustment = {
+  inventory: Omit<AdminInventoryRecord, "available">;
+  movement: AdminInventoryMovement;
+};
+
+export type AdminInventoryAdjustmentReason =
+  | "initial_stock"
+  | "purchase_receipt"
+  | "manual_correction"
+  | "damage"
+  | "loss"
+  | "return_restock"
+  | "order_commit"
+  | "order_release";
+
 type ApiEnvelope<T> = {
   ok: boolean;
   data?: T;
@@ -203,6 +238,25 @@ export function publishAdminProduct(productId: string): Promise<AdminProduct> {
   return adminRequest<AdminProduct>(
     `/admin/products/${encodeURIComponent(productId)}/publish`,
     { method: "POST", body: JSON.stringify({}) },
+    { mutation: true },
+  );
+}
+
+export function listAdminInventory(): Promise<AdminInventoryRecord[]> {
+  return adminRequest<AdminInventoryRecord[]>("/admin/inventory");
+}
+
+export function adjustAdminInventory(input: {
+  variantId: string;
+  delta: number;
+  reason: AdminInventoryAdjustmentReason;
+  reference?: string;
+  note?: string;
+  expectedVersion: number;
+}): Promise<AdminInventoryAdjustment> {
+  return adminRequest<AdminInventoryAdjustment>(
+    "/admin/inventory/adjustments",
+    { method: "POST", body: JSON.stringify(input) },
     { mutation: true },
   );
 }

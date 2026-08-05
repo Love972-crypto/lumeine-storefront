@@ -14,9 +14,9 @@ and retested before the next day begins.
 | 11 | Storefront catalogue API handoff | Closed |
 | 12 | Guest-session Bag and Wishlist | Closed |
 | 13 | Server quote, order, payment and tracking checkout | Closed |
-| 14 | Secure admin login, TOTP and session shell | Pending |
-| 15 | Admin catalogue and media operations | Pending |
-| 16 | Admin inventory operations | Pending |
+| 14 | Secure admin login, TOTP and session shell | Closed |
+| 15 | Admin catalogue and media operations | Closed |
+| 16 | Admin inventory operations | Closed |
 | 17 | Admin order, fulfilment and payment operations | Pending |
 | 18 | Admin returns, refunds, notifications and audit | Pending |
 | 19 | Integrated responsive, accessibility and failure hardening | Pending |
@@ -311,3 +311,67 @@ and retested before the next day begins.
 - Screenshots:
   - `docs/screenshots/day15-catalogue-desktop.png`
   - `docs/screenshots/day15-catalogue-mobile.png`
+
+## Day 16 — admin inventory operations
+
+### Delivered
+
+- The authenticated console now opens an Inventory workspace backed by the real
+  catalogue and inventory APIs. All 660 size/colour variants are joined to their
+  product, SKU, media, colour and size metadata without a second source of stock
+  truth.
+- On-hand, reserved, available and optimistic-lock version values remain distinct.
+  Aggregate variant, on-hand, reserved and low/out counts are calculated from the
+  live response; search and availability filters cover the full variant set.
+- Stock changes are append-only movements rather than direct overwrites. Every
+  mutation requires a non-zero integer delta, an operational reason, an optional
+  reference/note, the admin CSRF token and the exact loaded `expectedVersion`.
+- Client validation prevents a movement below active reservations. The API remains
+  authoritative and rejects negative stock, stale versions, unknown variants and
+  malformed fields.
+- A successful movement immediately replaces the selected live snapshot and shows
+  its immutable movement id. A stale concurrent write reloads the latest version,
+  presents a visible conflict message and requires a human to review and retry.
+- The real browser gate added one unit to Noor XS, proved the public storefront
+  availability increased by one, then restored the same unit and proved the public
+  value returned to its original quantity.
+- Desktop uses a two-pane stock ledger and adjustment editor. Tablet, mobile and
+  short landscape use an intentionally stacked control surface with no horizontal
+  overflow and native keyboard/touch inputs.
+
+### Defects closed
+
+- **D16-001 / P2 — inventory workspace overflowed at tablet and short-landscape widths.**
+  - Reproduction: 820×1180 WebKit and 844×390 Chromium measured 97px and 74px of
+    horizontal overflow after the persistent admin sidebar reduced usable canvas
+    width.
+  - Root cause: the inventory hero metrics and two-pane ledger used viewport-only
+    breakpoints instead of accounting for the 200px console navigation rail.
+  - Fix: the inventory hero, metric strip, index and editor switch to their stacked
+    operational layout at the 1100px admin-canvas breakpoint. Both failed devices
+    passed targeted retest and the full matrix.
+- **D16-002 / P3 — stale-conflict assertion collided with the route announcer.**
+  - Reproduction: a generic alert query matched both the visible inventory conflict
+    and Next's empty navigation announcer.
+  - Fix: regression evidence targets the visible inventory message while preserving
+    the framework announcer for assistive navigation.
+
+### Gate evidence
+
+- Day 16 canonical inventory regression: **3/3 passed**.
+- Cross-device inventory matrix: **15 passed, 24 intentionally skipped**; the
+  responsive workspace proof ran in all 13 projects and shared mutations once.
+- Day 11–16 plus commerce cumulative regression: **28/28 passed**.
+- Complete API security and commerce regression: **64/64 passed**.
+- Reversible stock proof: public Noor XS availability **8 → 9 → 8** with audited
+  version increments and CSRF-protected requests.
+- All-workspace typecheck: passed.
+- Zero-warning lint: passed.
+- Storefront, admin, API and shared-package production builds: passed.
+- Desktop 1440×900 Inventory workspace: 660 variants, zero console warnings/errors
+  and `scrollWidth === clientWidth`.
+- Mobile 390×844 Inventory workspace: stacked metrics and controls, zero console
+  warnings/errors and `scrollWidth === clientWidth`.
+- Screenshots:
+  - `docs/screenshots/day16-inventory-desktop.png`
+  - `docs/screenshots/day16-inventory-mobile.png`
