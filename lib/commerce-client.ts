@@ -49,6 +49,151 @@ export type ApiWishlist = {
   updatedAt: string;
 };
 
+export type CheckoutAddress = {
+  fullName: string;
+  line1: string;
+  line2?: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: "IN";
+  phone: string;
+};
+
+export type ApiCheckoutQuote = {
+  id: string;
+  token: string;
+  cartId: string;
+  lines: Array<{
+    cartItemId: string;
+    variantId: string;
+    quantity: number;
+    unitPricePaise: number;
+    lineTotalPaise: number;
+  }>;
+  subtotalPaise: number;
+  discountPaise: number;
+  shippingPaise: number;
+  taxPaise: number;
+  totalPaise: number;
+  currency: "INR";
+  shippingMethod: "standard";
+  freeShippingApplied: boolean;
+  expiresAt: string;
+  createdAt: string;
+};
+
+export type ApiOrderStatus =
+  | "draft"
+  | "payment_pending"
+  | "confirmed"
+  | "processing"
+  | "completed"
+  | "cancelled";
+
+export type ApiPaymentStatus =
+  | "not_required"
+  | "pending"
+  | "authorized"
+  | "captured"
+  | "failed"
+  | "partially_refunded"
+  | "refunded";
+
+export type ApiFulfilmentStatus =
+  | "unfulfilled"
+  | "reserved"
+  | "picking"
+  | "packed"
+  | "shipped"
+  | "delivered"
+  | "cancelled"
+  | "return_requested"
+  | "return_in_transit"
+  | "returned"
+  | "rto";
+
+export type ApiOrder = {
+  id: string;
+  number: string;
+  customerEmail: string;
+  shippingAddress: CheckoutAddress;
+  billingAddress: CheckoutAddress | null;
+  paymentMethod: "razorpay" | "cod";
+  orderStatus: ApiOrderStatus;
+  paymentStatus: ApiPaymentStatus;
+  fulfilmentStatus: ApiFulfilmentStatus;
+  items: Array<{
+    id: string;
+    variantId: string | null;
+    sku: string;
+    productName: string;
+    productSlug: string;
+    size: string;
+    colourName: string;
+    quantity: number;
+    unitPricePaise: number;
+    discountPaise: number;
+    lineTotalPaise: number;
+    imageUrl: string | null;
+  }>;
+  subtotalPaise: number;
+  discountPaise: number;
+  shippingPaise: number;
+  taxPaise: number;
+  totalPaise: number;
+  currency: "INR";
+  history: Array<{
+    id: string;
+    orderStatus: ApiOrderStatus;
+    paymentStatus: ApiPaymentStatus;
+    fulfilmentStatus: ApiFulfilmentStatus;
+    note: string | null;
+    occurredAt: string;
+  }>;
+  placedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ApiServiceability = {
+  serviceable: boolean;
+  postalCode: string;
+  codAvailable: boolean;
+  estimatedDays: number;
+  couriers: Array<{ name: string; ratePaise: number; estimatedDays: number }>;
+};
+
+export type ApiRazorpayCheckout = {
+  orderId: string;
+  providerOrderId: string;
+  amountPaise: number;
+  currency: "INR";
+  publicKeyId: string;
+  customerEmail: string;
+  customerPhone: string;
+  expiresAt: string;
+};
+
+export type ApiOrderTracking = {
+  orderNumber: string;
+  orderStatus: ApiOrderStatus;
+  paymentStatus: ApiPaymentStatus;
+  fulfilmentStatus: ApiFulfilmentStatus;
+  shipment: {
+    id?: string;
+    status?: string;
+    awb?: string | null;
+    courier?: string | null;
+    events?: Array<{
+      status: string;
+      location: string | null;
+      message: string | null;
+      occurredAt: string;
+    }>;
+  } | null;
+};
+
 type ApiEnvelope<T> = {
   ok: boolean;
   data?: T;
@@ -109,6 +254,7 @@ export class CommerceClientError extends Error {
     this.name = "CommerceClientError";
   }
 }
+
 function apiBase(): string {
   if (configuredApiBase) {
     try {
@@ -320,6 +466,62 @@ export async function ensureGuestSession(): Promise<void> {
 
 export async function readCart(): Promise<ApiCart> {
   return request<ApiCart>("/cart");
+}
+
+export async function checkServiceability(
+  postalCode: string,
+  paymentMethod: "razorpay" | "cod",
+): Promise<ApiServiceability> {
+  return request<ApiServiceability>("/shipping/serviceability", {
+    method: "POST",
+    body: JSON.stringify({
+      postalCode,
+      cod: paymentMethod === "cod",
+      weightKg: 0.5,
+    }),
+  });
+}
+
+export async function createCheckoutQuote(
+  cartId: string,
+  shippingAddress: CheckoutAddress,
+): Promise<ApiCheckoutQuote> {
+  return request<ApiCheckoutQuote>("/checkout/quote", {
+    method: "POST",
+    body: JSON.stringify({ cartId, shippingAddress, shippingMethod: "standard" }),
+  });
+}
+
+export async function createCustomerOrder(
+  input: {
+    cartId: string;
+    quoteToken: string;
+    customerEmail: string;
+    shippingAddress: CheckoutAddress;
+    paymentMethod: "razorpay" | "cod";
+  },
+  idempotencyKey: string,
+): Promise<ApiOrder> {
+  return request<ApiOrder>("/orders", {
+    method: "POST",
+    headers: { "idempotency-key": idempotencyKey },
+    body: JSON.stringify({ ...input, termsAccepted: true }),
+  });
+}
+
+export async function createRazorpayCheckout(orderId: string): Promise<ApiRazorpayCheckout> {
+  return request<ApiRazorpayCheckout>("/payments/razorpay/order", {
+    method: "POST",
+    body: JSON.stringify({ orderId }),
+  });
+}
+
+export async function readOrder(orderNumber: string): Promise<ApiOrder> {
+  return request<ApiOrder>(`/orders/${encodeURIComponent(orderNumber)}`);
+}
+
+export async function readOrderTracking(orderNumber: string): Promise<ApiOrderTracking> {
+  return request<ApiOrderTracking>(`/orders/${encodeURIComponent(orderNumber)}/track`);
 }
 
 export async function addCartItem(variantId: string, quantity: number): Promise<ApiCart> {

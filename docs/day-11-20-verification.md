@@ -13,7 +13,7 @@ and retested before the next day begins.
 | --- | --- | --- |
 | 11 | Storefront catalogue API handoff | Closed |
 | 12 | Guest-session Bag and Wishlist | Closed |
-| 13 | Server quote, order, payment and tracking checkout | Pending |
+| 13 | Server quote, order, payment and tracking checkout | Closed |
 | 14 | Secure admin login, TOTP and session shell | Pending |
 | 15 | Admin catalogue and media operations | Pending |
 | 16 | Admin inventory operations | Pending |
@@ -130,3 +130,52 @@ and retested before the next day begins.
 - Screenshots:
   - `docs/screenshots/day12-bag-api-desktop.png`
   - `docs/screenshots/day12-bag-api-mobile.png`
+
+## Day 13 — server quote, order, payment intent and tracking
+
+### Delivered
+
+- Checkout now verifies the delivery PIN through the shipping-provider boundary,
+  obtains a signed server quote, and requires an explicit second confirmation
+  before order creation.
+- The browser submits only cart identity, address, payment method and quote token;
+  product lines, prices, shipping and totals remain server-authoritative.
+- Order creation uses a stable per-attempt idempotency key and retains the signed
+  quote across a retry, protecting double-submit and lost-response recovery.
+- Cash on delivery creates a confirmed local backend order, commits inventory,
+  clears the server Bag and produces a durable order number.
+- Razorpay selection creates only a mock provider order in the local environment.
+  It never renders card, UPI or banking fields and clearly leaves payment pending.
+- The success route reads both the authoritative order and tracking endpoints,
+  displays order/payment/fulfilment status and permits an explicit refresh.
+- `sessionStorage` retains only a safe order reference and status summary; customer
+  email, phone and shipping address are not copied into browser storage.
+- Unsupported local PIN codes stop at serviceability and never create a quote or
+  order.
+
+### Defect closed
+
+- **D13-001 / P3 — cumulative checkout assertion rejected the new safe URL.**
+  - Reproduction: the legacy commerce test required `/order/success` to end the URL,
+    while the API checkout intentionally adds the non-sensitive public order number
+    as `?order=LM-…` for authoritative tracking reloads.
+  - Root cause: the test froze the former sessionStorage-only demo route rather than
+    the new server-order contract.
+  - Fix: the assertion now validates the complete public order-number pattern. The
+    failed journey passed targeted and the entire cumulative suite passed again.
+
+### Gate evidence
+
+- Day 13 targeted browser tests: **4/4 passed**.
+- Failed cumulative journey retest: **1/1 passed**.
+- Day 11–13 plus commerce cumulative regression: **18/18 passed**.
+- Storefront and browser-test typechecks: passed.
+- Zero-warning lint: passed.
+- Storefront, admin, API and shared-package production builds: passed.
+- Desktop 1440×900 reviewed-checkout inspection: serviceability, server total and
+  idempotent confirmation render with no horizontal overflow.
+- Mobile 390×844 success inspection: public order number and all three tracking
+  states render with `scrollWidth === clientWidth`.
+- Screenshots:
+  - `docs/screenshots/day13-server-checkout-desktop.png`
+  - `docs/screenshots/day13-order-tracking-mobile.png`

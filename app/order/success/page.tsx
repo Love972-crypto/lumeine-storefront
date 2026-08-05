@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { OrderSuccessView } from "@/components/order-success-view";
 
-export const metadata: Metadata = { title: "Demo order complete" };
+export const metadata: Metadata = { title: "Order status" };
 
 export default function OrderSuccessPage() {
   return (
@@ -22,7 +22,7 @@ export default function OrderSuccessPage() {
         </li>
       </ol>
 
-      <section className="success-stage" aria-label="Demo order confirmation">
+      <section className="success-stage" aria-label="Local order confirmation and tracking">
         <OrderSuccessView />
       </section>
 
@@ -46,8 +46,8 @@ export default function OrderSuccessPage() {
           </Link>
         </div>
         <p className="success-disclaimer">
-          This confirmation belongs to the LUMEINE prototype only. No payment,
-          fulfilment, or real-world order has been created.
+          This confirmation belongs to the local LUMEINE technical environment.
+          No real payment, external shipment, or production fulfilment is created.
         </p>
       </section>
     </div>

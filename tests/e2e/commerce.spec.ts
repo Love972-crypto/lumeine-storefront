@@ -131,7 +131,7 @@ test.describe("API-backed storefront commerce", () => {
     browser.assertClean();
   });
 
-  test("checkout validates details, stores only demo order data, and clears API Bag", async ({ page }) => {
+  test("checkout validates details, stores only a safe order reference, and clears COD Bag", async ({ page }) => {
     const browser = observeBrowserIssues(page);
     await addFromShop(page, noor.name, "S");
     await page.goto("/checkout");
@@ -139,7 +139,7 @@ test.describe("API-backed storefront commerce", () => {
     await expect(page.locator("input[type='text'][name*='card' i], input[name*='upi' i]"))
       .toHaveCount(0);
 
-    await page.getByRole("button", { name: "Place demo order" }).click();
+    await page.getByRole("button", { name: "Review server total" }).click();
     await expect(page.locator("form :invalid")).not.toHaveCount(0);
     await expect(page).toHaveURL(/\/checkout$/u);
 
@@ -151,14 +151,22 @@ test.describe("API-backed storefront commerce", () => {
     await page.getByLabel("City").fill("Chandigarh");
     await page.getByLabel("State").fill("Chandigarh");
     await page.getByLabel("PIN code").fill("160017");
-    await page.getByRole("button", { name: "Place demo order" }).click();
+    await page.getByRole("checkbox", { name: /local technical test order/iu }).check();
+    await page.getByRole("button", { name: "Review server total" }).click();
+    await expect(page.getByRole("button", { name: "Confirm reviewed order" })).toBeVisible();
+    await page.getByRole("button", { name: "Confirm reviewed order" }).click();
 
-    await expect(page).toHaveURL(/\/order\/success$/u);
+    await expect(page).toHaveURL(/\/order\/success\?order=LM-\d{4}-\d{6,12}$/u);
     const stored = await page.evaluate(() => ({
       order: sessionStorage.getItem("lumeine:order:v1"),
       cart: localStorage.getItem("lumeine:cart:v1"),
     }));
-    expect(JSON.parse(stored.order ?? "null")).toMatchObject({ itemCount: 1, total: 8990 });
+    expect(JSON.parse(stored.order ?? "null")).toMatchObject({
+      itemCount: 1,
+      totalPaise: 899_000,
+      paymentMethod: "cod",
+      orderStatus: "confirmed",
+    });
     expect(stored.cart).toBeNull();
     expect((await apiCart(page)).items).toEqual([]);
     expect(stored.order).not.toContain("proof@example.test");

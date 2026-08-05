@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { CheckoutForm } from "@/components/checkout-form";
 
-export const metadata: Metadata = { title: "Demo checkout" };
+export const metadata: Metadata = { title: "Secure local checkout" };
 
 export default function CheckoutPage() {
   return (
@@ -11,8 +11,8 @@ export default function CheckoutPage() {
           <p className="eyebrow">Private fitting room / Details</p>
           <h1>One final look.</h1>
           <p className="commerce-hero__lede">
-            Review the edit and complete a safe storefront demonstration. No payment
-            details are requested or stored.
+            Review the edit against a signed server quote, then create a protected local
+            order. No card, UPI, or bank details are requested or stored.
           </p>
         </div>
         <ol className="commerce-steps" aria-label="Checkout progress">
