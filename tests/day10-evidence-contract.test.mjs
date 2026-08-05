@@ -263,6 +263,27 @@ test("storage exhaustion fails before cloning and gate-log errors stay inside ve
   assert.match(verifierSource, /await finishLog\(\);/u);
 });
 
+test("full verification fails before services when any required browser engine cannot launch", async () => {
+  const repositoryRoot = path.resolve(import.meta.dirname, "..");
+  const verifierSource = await readFile(
+    path.join(repositoryRoot, "scripts", "verify-day10.mjs"),
+    "utf8",
+  );
+  assert.match(verifierSource, /async function verifyBrowserEngineLaunches\(log\)/u);
+  for (const engine of ["chromium", "firefox", "webkit"]) {
+    assert.match(verifierSource, new RegExp(`\\["${engine}", ${engine}\\]`, "u"));
+  }
+  assert.match(verifierSource, /Required Playwright engines cannot launch/u);
+  assert.match(verifierSource, /Do not substitute a different engine/u);
+  const preflightGate = verifierSource.indexOf('id: "browser-engine-preflight"');
+  const browserServicesGate = verifierSource.indexOf('id: "browser-services"', preflightGate);
+  assert.ok(preflightGate >= 0, "full verifier must declare the engine preflight gate");
+  assert.ok(
+    browserServicesGate > preflightGate,
+    "engine launch proof must precede verifier-owned browser services",
+  );
+});
+
 test("a partial clean-room copy without wrapper import commit is rejected", async (t) => {
   const data = await fixture(t);
   const inspected = await inspectCleanRoomImportCommit({

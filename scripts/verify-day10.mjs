@@ -117,7 +117,7 @@ const expectedTapTotals = Object.freeze({
   api: 63,
   storefront: 9,
   "mail-capture-harness": 5,
-  "closure-harness": 17,
+  "closure-harness": 18,
   mysql: 9,
   mailpit: 1,
   "compiled-processes": 2,
@@ -418,6 +418,45 @@ function playwrightCounts(report) {
   };
   for (const suite of report.suites ?? []) visit(suite);
   return counts;
+}
+
+async function verifyBrowserEngineLaunches(log) {
+  const { chromium, firefox, webkit } = await import("playwright");
+  const results = [];
+  for (const [name, launcher] of [
+    ["chromium", chromium],
+    ["firefox", firefox],
+    ["webkit", webkit],
+  ]) {
+    let browser;
+    try {
+      browser = await launcher.launch({ headless: true });
+      await browser.close();
+      browser = null;
+      results.push({ name, status: "passed", executablePath: launcher.executablePath() });
+    } catch (error) {
+      await browser?.close().catch(() => undefined);
+      results.push({
+        name,
+        status: "failed",
+        executablePath: launcher.executablePath(),
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  const summary = { platform: process.platform, engines: results };
+  const serialized = `${JSON.stringify(summary, null, 2)}\n`;
+  log.write(serialized);
+  const failures = results.filter((entry) => entry.status !== "passed");
+  if (failures.length > 0) {
+    throw new Error(
+      `Required Playwright engines cannot launch: ${failures
+        .map((entry) => `${entry.name}: ${entry.error}`)
+        .join(" | ")}. Do not substitute a different engine; on managed Windows inspect ` +
+      "Code Integrity event IDs 3033/3077 or run the same frozen candidate on an approved Linux runner.",
+    );
+  }
+  return { code: 0, stdout: serialized, stderr: "", summary };
 }
 
 function assertPlaywrightCoverage(counts) {
@@ -2734,6 +2773,16 @@ async function main() {
       },
     },
   ];
+
+  if (isFull) {
+    staticGates.unshift({
+      id: "browser-engine-preflight",
+      label: "required Chromium, Firefox and WebKit executable launch proof",
+      display: "launch and close every required Playwright engine",
+      custom: verifyBrowserEngineLaunches,
+      after: async (result) => result.summary,
+    });
+  }
 
   for (const gate of staticGates) {
     await runGate(gate);
