@@ -7,8 +7,16 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $workRoot = Split-Path $repoRoot -Parent
-$toolRoot = Join-Path $workRoot "lumeine-day10-toolchains"
-$runtimeRoot = Join-Path $workRoot "lumeine-day10-runtime"
+$toolRoot = if ($env:DAY10_TOOLCHAIN_ROOT) {
+  [IO.Path]::GetFullPath($env:DAY10_TOOLCHAIN_ROOT)
+} else {
+  Join-Path $workRoot "lumeine-day10-toolchains"
+}
+$runtimeRoot = if ($env:DAY10_RUNTIME_ROOT) {
+  [IO.Path]::GetFullPath($env:DAY10_RUNTIME_ROOT)
+} else {
+  Join-Path $workRoot "lumeine-day10-runtime"
+}
 $mysqlRoot = Join-Path $toolRoot "mysql-8.4.9-winx64"
 $mysqlData = Join-Path $runtimeRoot "mysql-data"
 $mysqlLog = Join-Path $runtimeRoot "mysql-error.log"

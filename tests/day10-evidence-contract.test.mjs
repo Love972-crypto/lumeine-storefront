@@ -211,6 +211,38 @@ test("cold workspace lifecycle and verifier order build contracts before typeche
   );
 });
 
+test("clean-room verification pins shared toolchain and runtime roots outside the clone", async () => {
+  const repositoryRoot = path.resolve(import.meta.dirname, "..");
+  const wrapperSource = await readFile(
+    path.join(repositoryRoot, "scripts", "run-day10-clean-room.mjs"),
+    "utf8",
+  );
+  const verifierSource = await readFile(
+    path.join(repositoryRoot, "scripts", "verify-day10.mjs"),
+    "utf8",
+  );
+  const backupSource = await readFile(
+    path.join(repositoryRoot, "scripts", "day10-backup-restore-mysql.mjs"),
+    "utf8",
+  );
+  const nativeServicesSource = await readFile(
+    path.join(repositoryRoot, "scripts", "day10-native-services.ps1"),
+    "utf8",
+  );
+
+  for (const variable of ["DAY10_TOOLCHAIN_ROOT", "DAY10_RUNTIME_ROOT"]) {
+    assert.match(wrapperSource, new RegExp(`${variable}:`, "u"));
+    assert.match(nativeServicesSource, new RegExp(`\\$env:${variable}`, "u"));
+  }
+  assert.match(verifierSource, /process\.env\.DAY10_RUNTIME_ROOT/u);
+  assert.match(backupSource, /process\.env\.DAY10_TOOLCHAIN_ROOT/u);
+  assert.match(backupSource, /process\.env\.DAY10_RUNTIME_ROOT/u);
+  assert.doesNotMatch(
+    nativeServicesSource,
+    /\$toolRoot = Join-Path \$workRoot "lumeine-day10-toolchains"/u,
+  );
+});
+
 test("a partial clean-room copy without wrapper import commit is rejected", async (t) => {
   const data = await fixture(t);
   const inspected = await inspectCleanRoomImportCommit({

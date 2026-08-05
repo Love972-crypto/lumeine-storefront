@@ -15,10 +15,13 @@ import {
 
 const databaseUrl = testDatabaseUrl();
 const parsed = new URL(databaseUrl);
-const runtimeRoot = path.join(path.dirname(repoRoot), "lumeine-day10-runtime");
+const runtimeRoot = path.resolve(
+  process.env.DAY10_RUNTIME_ROOT ?? path.join(path.dirname(repoRoot), "lumeine-day10-runtime"),
+);
 const toolBin = path.join(
-  path.dirname(repoRoot),
-  "lumeine-day10-toolchains",
+  path.resolve(
+    process.env.DAY10_TOOLCHAIN_ROOT ?? path.join(path.dirname(repoRoot), "lumeine-day10-toolchains"),
+  ),
   "mysql-8.4.9-winx64",
   "bin",
 );

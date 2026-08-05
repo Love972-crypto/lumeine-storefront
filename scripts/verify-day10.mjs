@@ -116,7 +116,7 @@ const expectedTapTotals = Object.freeze({
   api: 63,
   storefront: 9,
   "mail-capture-harness": 5,
-  "closure-harness": 15,
+  "closure-harness": 16,
   mysql: 9,
   mailpit: 1,
   "compiled-processes": 2,
@@ -527,7 +527,9 @@ async function httpReachable(url, timeoutMs = 1_500) {
   }
 }
 
-const day10RuntimeRoot = path.resolve(root, "..", "lumeine-day10-runtime");
+const day10RuntimeRoot = path.resolve(
+  process.env.DAY10_RUNTIME_ROOT ?? path.join(root, "..", "lumeine-day10-runtime"),
+);
 const expectedNativeMailpitDatabases = new Set([
   "/data/mailpit.db",
   path.join(day10RuntimeRoot, "mailpit.db").replaceAll("\\", "/").toLowerCase(),

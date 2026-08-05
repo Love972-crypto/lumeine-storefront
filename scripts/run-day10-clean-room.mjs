@@ -29,6 +29,12 @@ const npmCli = process.env.npm_execpath;
 const runtimeBase = path.resolve(
   process.env.DAY10_CLEAN_ROOM_ROOT ?? path.join(sourceRoot, "..", "lumeine-day10-clean-room"),
 );
+const toolchainRoot = path.resolve(
+  process.env.DAY10_TOOLCHAIN_ROOT ?? path.join(sourceRoot, "..", "lumeine-day10-toolchains"),
+);
+const sharedRuntimeRoot = path.resolve(
+  process.env.DAY10_RUNTIME_ROOT ?? path.join(sourceRoot, "..", "lumeine-day10-runtime"),
+);
 const wrapperStartedAt = new Date().toISOString();
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const comparablePath = (value) =>
@@ -375,11 +381,17 @@ const cleanupActiveChild = async () => {
 
 const execute = async () => {
   const sourcePrefix = `${comparablePath(sourceRoot)}${path.sep}`;
-  if (
-    comparablePath(runtimeBase) === comparablePath(sourceRoot) ||
-    comparablePath(runtimeBase).startsWith(sourcePrefix)
-  ) {
-    throw new Error("DAY10_CLEAN_ROOM_ROOT must be outside the source repository");
+  for (const [name, target] of [
+    ["DAY10_CLEAN_ROOM_ROOT", runtimeBase],
+    ["DAY10_TOOLCHAIN_ROOT", toolchainRoot],
+    ["DAY10_RUNTIME_ROOT", sharedRuntimeRoot],
+  ]) {
+    if (
+      comparablePath(target) === comparablePath(sourceRoot) ||
+      comparablePath(target).startsWith(sourcePrefix)
+    ) {
+      throw new Error(`${name} must be outside the source repository`);
+    }
   }
 
   await mkdir(runtimeBase, { recursive: true });
@@ -496,6 +508,8 @@ const execute = async () => {
       DAY10_CLEAN_ROOM: "1",
       DAY10_CLEAN_ROOM_PROVENANCE: provenancePath,
       DAY10_CLEAN_ROOM_ROOT: runtimeBase,
+      DAY10_TOOLCHAIN_ROOT: toolchainRoot,
+      DAY10_RUNTIME_ROOT: sharedRuntimeRoot,
     },
   });
   if (verification.code !== 0) {
