@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
-import { formatINR } from "@/lib/catalog";
+import { formatINR } from "@/lib/catalog-model";
 
 type DemoOrder = { reference: string; itemCount: number; total: number };
 

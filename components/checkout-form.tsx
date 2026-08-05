@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,25 +11,19 @@ import {
   PackageCheck,
   ShieldCheck,
 } from "lucide-react";
-import { formatINR, products } from "@/lib/catalog";
+import { formatINR } from "@/lib/catalog-model";
+import { storefrontMediaUrl } from "@/lib/commerce-client";
 import { useStore } from "@/lib/store";
 
 export function CheckoutForm() {
   const router = useRouter();
-  const { cart, clearCart, hydrated } = useStore();
+  const { cart, clearCart, hydrated, pending, error: storeError } = useStore();
   const [error, setError] = useState("");
-  const subtotal = useMemo(
-    () =>
-      cart.reduce((total, line) => {
-        const product = products.find((item) => item.id === line.productId);
-        return total + (product?.price ?? 0) * line.quantity;
-      }, 0),
-    [cart],
-  );
-  const itemCount = cart.reduce((total, line) => total + line.quantity, 0);
+  const subtotal = cart.subtotalPaise / 100;
+  const itemCount = cart.itemCount;
   const shipping = subtotal > 0 && subtotal < 2999 ? 149 : 0;
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.checkValidity()) {
@@ -37,7 +31,7 @@ export function CheckoutForm() {
       setError("Please complete the highlighted details.");
       return;
     }
-    if (cart.length === 0) {
+    if (cart.items.length === 0) {
       setError("Your Bag is empty.");
       return;
     }
@@ -46,11 +40,11 @@ export function CheckoutForm() {
       "lumeine:order:v1",
       JSON.stringify({
         reference,
-        itemCount: cart.reduce((total, line) => total + line.quantity, 0),
+        itemCount: cart.itemCount,
         total: subtotal + shipping,
       }),
     );
-    clearCart();
+    await clearCart();
     router.push("/order/success");
   };
 
@@ -67,7 +61,7 @@ export function CheckoutForm() {
     );
   }
 
-  if (cart.length === 0) {
+  if (cart.items.length === 0) {
     return (
       <section className="empty-state cart-empty commerce-empty commerce-empty--checkout">
         <div className="commerce-empty__mark" aria-hidden="true">
@@ -271,20 +265,17 @@ export function CheckoutForm() {
           </span>
         </header>
         <div className="checkout-items">
-          {cart.map((line) => {
-            const product = products.find((item) => item.id === line.productId);
-            if (!product) return null;
-            const color = product.colors.find((item) => item.id === line.colorId);
+          {cart.items.map((line) => {
             return (
-              <div key={`${line.productId}-${line.colorId}-${line.size}`}>
-                <img src={product.image} alt="" loading="lazy" decoding="async" />
+              <div key={line.id}>
+                <img src={storefrontMediaUrl(line.imageUrl)} alt="" loading="lazy" decoding="async" />
                 <span>
-                  <strong>{product.name}</strong>
+                  <strong>{line.productName}</strong>
                   <small>
-                    {color?.name} · {line.size} · Qty {line.quantity}
+                    {line.colourName} · {line.size} · Qty {line.quantity}
                   </small>
                 </span>
-                <b>{formatINR(product.price * line.quantity)}</b>
+                <b>{formatINR(line.lineTotalPaise / 100)}</b>
               </div>
             );
           })}
@@ -303,10 +294,11 @@ export function CheckoutForm() {
             <dd>{formatINR(subtotal + shipping)}</dd>
           </div>
         </dl>
-        <button className="primary-button" type="submit">
+        <button className="primary-button" type="submit" disabled={pending}>
           Place demo order
           <ArrowRight aria-hidden="true" size={15} />
         </button>
+        {storeError && <p className="form-error" role="alert">{storeError}</p>}
         <p className="summary-note">
           By continuing, you create only a temporary demonstration reference.
         </p>

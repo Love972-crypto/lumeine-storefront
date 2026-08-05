@@ -35,7 +35,7 @@ Keep these values while developing without external providers:
 HOST=0.0.0.0
 PORT=4000
 STORE_DRIVER=memory
-CORS_ORIGINS=http://localhost:3000,http://localhost:3001
+CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001
 MEDIA_ORIGIN=http://localhost:3000
 PAYMENT_DRIVER=mock
 SHIPPING_DRIVER=mock

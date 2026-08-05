@@ -230,8 +230,8 @@ export function SiteHeader() {
               aria-current={pathname === "/wishlist" ? "page" : undefined}
             >
               <Heart aria-hidden="true" size={20} strokeWidth={1.45} />
-              {hydrated && wishlist.length > 0 && (
-                <span className="action-count">{wishlist.length}</span>
+              {hydrated && wishlist.items.length > 0 && (
+                <span className="action-count">{wishlist.items.length}</span>
               )}
             </Link>
             <Link

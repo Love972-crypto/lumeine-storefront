@@ -5,12 +5,27 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useMemo,
+  useRef,
   useState,
 } from "react";
-import { products } from "./catalog";
+import type { Product, ProductVariant } from "./catalog-model";
+import {
+  addCartItem,
+  addWishlistItem,
+  type ApiCart,
+  type ApiWishlist,
+  CommerceClientError,
+  ensureGuestSession,
+  legacyProductSlugs,
+  readCart,
+  readProductDetail,
+  readWishlist,
+  removeCartItem,
+  removeWishlistItem,
+  updateCartItem,
+} from "./commerce-client";
 
-export type CartLine = {
+type LegacyCartLine = {
   productId: string;
   colorId: string;
   size: string;
@@ -18,80 +33,211 @@ export type CartLine = {
 };
 
 type StoreContextValue = {
-  cart: CartLine[];
-  wishlist: string[];
+  cart: ApiCart;
+  wishlist: ApiWishlist;
+  productsBySlug: Record<string, Product>;
   cartCount: number;
   hydrated: boolean;
-  addToCart: (line: Omit<CartLine, "quantity">, quantity?: number) => void;
-  removeFromCart: (index: number) => void;
-  updateQuantity: (index: number, quantity: number) => void;
-  updateSize: (index: number, size: string) => void;
-  toggleWishlist: (productId: string) => void;
-  moveToWishlist: (index: number) => void;
-  clearCart: () => void;
+  pending: boolean;
+  error: string;
+  addToCart: (
+    product: Product,
+    selection: { colorId: string; size: string },
+    quantity?: number,
+  ) => Promise<void>;
+  removeFromCart: (itemId: string) => Promise<void>;
+  updateQuantity: (itemId: string, quantity: number) => Promise<void>;
+  updateSize: (
+    itemId: string,
+    productSlug: string,
+    colourName: string,
+    size: string,
+  ) => Promise<void>;
+  toggleWishlist: (product: Product, colorId?: string, size?: string) => Promise<void>;
+  moveToWishlist: (itemId: string) => Promise<void>;
+  clearCart: () => Promise<void>;
+  retry: () => Promise<void>;
 };
 
-const CART_KEY = "lumeine:cart:v1";
-const WISHLIST_KEY = "lumeine:wishlist:v1";
+const emptyCart: ApiCart = {
+  id: "",
+  sessionId: "",
+  items: [],
+  itemCount: 0,
+  subtotalPaise: 0,
+  currency: "INR",
+  updatedAt: "",
+};
+
+const emptyWishlist: ApiWishlist = {
+  id: "",
+  sessionId: "",
+  items: [],
+  updatedAt: "",
+};
+
+const LEGACY_CART_KEY = "lumeine:cart:v1";
+const LEGACY_WISHLIST_KEY = "lumeine:wishlist:v1";
 const StoreContext = createContext<StoreContextValue | null>(null);
 
-function isCartLine(value: unknown): value is CartLine {
-  if (!value || typeof value !== "object") return false;
-  const line = value as Partial<CartLine>;
-  const product = products.find((item) => item.id === line.productId);
-  return (
-    Boolean(product) &&
-    typeof line.productId === "string" &&
-    typeof line.colorId === "string" &&
-    typeof line.size === "string" &&
-    typeof line.quantity === "number" &&
-    Number.isInteger(line.quantity) &&
-    line.quantity > 0 &&
-    line.quantity <= 10 &&
-    Boolean(product?.colors.some((color) => color.id === line.colorId)) &&
-    Boolean(product?.sizes.includes(line.size))
-  );
-}
-
-function isWishlist(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (id) => typeof id === "string" && products.some((product) => product.id === id),
-    )
-  );
-}
-
-function readJson<T>(key: string, validate: (value: unknown) => value is T, fallback: T): T {
+function readLegacyCart(): LegacyCartLine[] {
   try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed: unknown = JSON.parse(raw);
-    return validate(parsed) ? parsed : fallback;
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(LEGACY_CART_KEY) ?? "[]");
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((value): value is LegacyCartLine => {
+      if (!value || typeof value !== "object") return false;
+      const line = value as Partial<LegacyCartLine>;
+      return (
+        typeof line.productId === "string" &&
+        typeof line.colorId === "string" &&
+        typeof line.size === "string" &&
+        typeof line.quantity === "number" &&
+        Number.isInteger(line.quantity) &&
+        line.quantity > 0 &&
+        line.quantity <= 10
+      );
+    });
   } catch {
-    return fallback;
+    return [];
   }
 }
 
+function readLegacyWishlist(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(LEGACY_WISHLIST_KEY) ?? "[]");
+    return Array.isArray(parsed)
+      ? parsed.filter((value): value is string => typeof value === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function findVariant(
+  product: Product,
+  colorId?: string,
+  size?: string,
+): ProductVariant | undefined {
+  const variants = product.variants ?? [];
+  return (
+    variants.find(
+      (variant) =>
+        variant.inStock &&
+        (!colorId || variant.colorId === colorId) &&
+        (!size || variant.size === size),
+    ) ?? variants.find((variant) => variant.inStock)
+  );
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof CommerceClientError) return error.message;
+  return error instanceof Error ? error.message : "The commerce service could not be reached.";
+}
+
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [cart, setCart] = useState<CartLine[]>([]);
-  const [wishlist, setWishlist] = useState<string[]>([]);
+  const [cart, setCart] = useState<ApiCart>(emptyCart);
+  const [wishlist, setWishlist] = useState<ApiWishlist>(emptyWishlist);
+  const [productsBySlug, setProductsBySlug] = useState<Record<string, Product>>({});
   const [hydrated, setHydrated] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const broadcast = useRef<BroadcastChannel | null>(null);
+  const disposed = useRef(false);
+
+  const loadCartProducts = useCallback(async (nextCart: ApiCart) => {
+    const slugs = [...new Set(nextCart.items.map((item) => item.productSlug))];
+    const products = await Promise.all(slugs.map((slug) => readProductDetail(slug)));
+    if (!disposed.current) {
+      setProductsBySlug((current) => ({
+        ...current,
+        ...Object.fromEntries(products.map((product) => [product.slug, product])),
+      }));
+    }
+  }, []);
+
+  const publishState = useCallback(
+    async (nextCart: ApiCart, nextWishlist: ApiWishlist, announce = true) => {
+      if (disposed.current) return;
+      setCart(nextCart);
+      setWishlist(nextWishlist);
+      await loadCartProducts(nextCart);
+      if (announce) broadcast.current?.postMessage("refresh");
+    },
+    [loadCartProducts],
+  );
+
+  const refresh = useCallback(async (announce = false) => {
+    const [nextCart, nextWishlist] = await Promise.all([readCart(), readWishlist()]);
+    await publishState(nextCart, nextWishlist, announce);
+  }, [publishState]);
+
+  const migrateLegacy = useCallback(async () => {
+    const legacyCart = readLegacyCart();
+    const legacyWishlist = readLegacyWishlist();
+    if (legacyCart.length === 0 && legacyWishlist.length === 0) return;
+
+    const slugs = await legacyProductSlugs();
+    let currentCart = await readCart();
+    let currentWishlist = await readWishlist();
+
+    for (const line of legacyCart) {
+      const slug = slugs.get(line.productId);
+      if (!slug) continue;
+      const product = await readProductDetail(slug);
+      const variant = findVariant(product, line.colorId, line.size);
+      if (!variant) continue;
+      const existing = currentCart.items.find((item) => item.variantId === variant.id);
+      currentCart = existing
+        ? existing.quantity >= line.quantity
+          ? currentCart
+          : await updateCartItem(existing.id, { quantity: line.quantity })
+        : await addCartItem(variant.id, line.quantity);
+    }
+
+    for (const productId of legacyWishlist) {
+      const slug = slugs.get(productId);
+      if (!slug || currentWishlist.items.some((item) => item.productSlug === slug)) continue;
+      const product = await readProductDetail(slug);
+      const variant = findVariant(product);
+      if (variant) currentWishlist = await addWishlistItem(variant.id);
+    }
+
+    window.localStorage.removeItem(LEGACY_CART_KEY);
+    window.localStorage.removeItem(LEGACY_WISHLIST_KEY);
+    await publishState(currentCart, currentWishlist, true);
+  }, [publishState]);
+
+  const initialize = useCallback(async () => {
+    setPending(true);
+    setError("");
+    try {
+      await ensureGuestSession();
+      await migrateLegacy();
+      await refresh();
+    } catch (initializationError) {
+      if (!disposed.current) setError(errorMessage(initializationError));
+    } finally {
+      if (!disposed.current) {
+        setHydrated(true);
+        setPending(false);
+      }
+    }
+  }, [migrateLegacy, refresh]);
 
   useEffect(() => {
-    const hydrationTask = window.setTimeout(() => {
-      setCart(
-        readJson(
-          CART_KEY,
-          (value): value is CartLine[] => Array.isArray(value) && value.every(isCartLine),
-          [],
-        ),
-      );
-      setWishlist(readJson(WISHLIST_KEY, isWishlist, []));
-      setHydrated(true);
-    }, 0);
-    return () => window.clearTimeout(hydrationTask);
-  }, []);
+    disposed.current = false;
+    broadcast.current = new BroadcastChannel("lumeine:commerce:v1");
+    broadcast.current.addEventListener("message", () => void refresh().catch(() => undefined));
+    const onFocus = () => void refresh().catch(() => undefined);
+    window.addEventListener("focus", onFocus);
+    queueMicrotask(() => void initialize());
+    return () => {
+      disposed.current = true;
+      window.removeEventListener("focus", onFocus);
+      broadcast.current?.close();
+      broadcast.current = null;
+    };
+  }, [initialize, refresh]);
 
   useEffect(() => {
     document.documentElement.dataset.storeHydrated = hydrated ? "true" : "false";
@@ -100,143 +246,161 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, [hydrated]);
 
-  useEffect(() => {
-    if (hydrated) window.localStorage.setItem(CART_KEY, JSON.stringify(cart));
-  }, [cart, hydrated]);
-
-  useEffect(() => {
-    if (hydrated) window.localStorage.setItem(WISHLIST_KEY, JSON.stringify(wishlist));
-  }, [wishlist, hydrated]);
-
-  useEffect(() => {
-    const sync = (event: StorageEvent) => {
-      if (event.key === CART_KEY) {
-        setCart(
-          readJson(
-            CART_KEY,
-            (value): value is CartLine[] => Array.isArray(value) && value.every(isCartLine),
-            [],
-          ),
-        );
-      }
-      if (event.key === WISHLIST_KEY) {
-        setWishlist(readJson(WISHLIST_KEY, isWishlist, []));
-      }
-    };
-    window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
+  const runMutation = useCallback(async <T,>(mutation: () => Promise<T>, apply: (value: T) => void) => {
+    setPending(true);
+    setError("");
+    try {
+      const value = await mutation();
+      if (!disposed.current) apply(value);
+      broadcast.current?.postMessage("refresh");
+    } catch (mutationError) {
+      const message = errorMessage(mutationError);
+      if (!disposed.current) setError(message);
+      throw mutationError;
+    } finally {
+      if (!disposed.current) setPending(false);
+    }
   }, []);
 
-  const addToCart = useCallback(
-    (line: Omit<CartLine, "quantity">, quantity = 1) => {
-      if (!hydrated) return;
-      setCart((current) => {
-        const index = current.findIndex(
-          (item) =>
-            item.productId === line.productId &&
-            item.colorId === line.colorId &&
-            item.size === line.size,
-        );
-        if (index === -1) return [...current, { ...line, quantity }];
-        return current.map((item, itemIndex) =>
-          itemIndex === index
-            ? { ...item, quantity: Math.min(10, item.quantity + quantity) }
-            : item,
-        );
-      });
-    },
-    [hydrated],
-  );
+  const resolveVariant = useCallback(async (
+    product: Product,
+    colorId?: string,
+    size?: string,
+  ) => {
+    const detailed = product.variants ? product : await readProductDetail(product.slug);
+    const variant = findVariant(detailed, colorId, size);
+    if (!variant) {
+      throw new CommerceClientError("That size and colour is unavailable.", 409, "VARIANT_UNAVAILABLE");
+    }
+    setProductsBySlug((current) => ({ ...current, [detailed.slug]: detailed }));
+    return variant;
+  }, []);
 
-  const removeFromCart = useCallback((index: number) => {
-    if (!hydrated) return;
-    setCart((current) => current.filter((_, itemIndex) => itemIndex !== index));
-  }, [hydrated]);
-
-  const updateQuantity = useCallback((index: number, quantity: number) => {
-    if (!hydrated) return;
-    setCart((current) =>
-      current.map((item, itemIndex) =>
-        itemIndex === index ? { ...item, quantity: Math.max(1, Math.min(10, quantity)) } : item,
-      ),
+  const addToCart = useCallback(async (
+    product: Product,
+    selection: { colorId: string; size: string },
+    quantity = 1,
+  ) => {
+    const variant = await resolveVariant(product, selection.colorId, selection.size);
+    await runMutation(
+      () => addCartItem(variant.id, quantity),
+      (nextCart) => {
+        setCart(nextCart);
+        void loadCartProducts(nextCart);
+      },
     );
-  }, [hydrated]);
+  }, [loadCartProducts, resolveVariant, runMutation]);
 
-  const updateSize = useCallback((index: number, size: string) => {
-    if (!hydrated) return;
-    setCart((current) => {
-      const target = current[index];
-      if (!target || target.size === size) return current;
-      const withoutTarget = current.filter((_, itemIndex) => itemIndex !== index);
-      const duplicateIndex = withoutTarget.findIndex(
-        (item) =>
-          item.productId === target.productId &&
-          item.colorId === target.colorId &&
-          item.size === size,
-      );
-      if (duplicateIndex === -1) {
-        return current.map((item, itemIndex) =>
-          itemIndex === index ? { ...item, size } : item,
-        );
-      }
-      return withoutTarget.map((item, itemIndex) =>
-        itemIndex === duplicateIndex
-          ? { ...item, quantity: Math.min(10, item.quantity + target.quantity) }
-          : item,
-      );
-    });
-  }, [hydrated]);
-
-  const toggleWishlist = useCallback((productId: string) => {
-    if (!hydrated) return;
-    setWishlist((current) =>
-      current.includes(productId)
-        ? current.filter((id) => id !== productId)
-        : [...current, productId],
+  const removeFromCart = useCallback(async (itemId: string) => {
+    await runMutation(
+      () => removeCartItem(itemId),
+      (nextCart) => setCart(nextCart),
     );
-  }, [hydrated]);
+  }, [runMutation]);
 
-  const moveToWishlist = useCallback((index: number) => {
-    if (!hydrated) return;
-    const line = cart[index];
+  const updateQuantity = useCallback(async (itemId: string, quantity: number) => {
+    await runMutation(
+      () => updateCartItem(itemId, { quantity: Math.max(1, Math.min(10, quantity)) }),
+      (nextCart) => setCart(nextCart),
+    );
+  }, [runMutation]);
+
+  const updateSize = useCallback(async (
+    itemId: string,
+    productSlug: string,
+    colourName: string,
+    size: string,
+  ) => {
+    const product = await readProductDetail(productSlug);
+    const variant = findVariant(
+      product,
+      product.colors.find((colour) => colour.name === colourName)?.id,
+      size,
+    );
+    if (!variant) {
+      throw new CommerceClientError("That size is unavailable in this colour.", 409, "VARIANT_UNAVAILABLE");
+    }
+    await runMutation(
+      () => updateCartItem(itemId, { variantId: variant.id }),
+      (nextCart) => setCart(nextCart),
+    );
+  }, [runMutation]);
+
+  const toggleWishlist = useCallback(async (
+    product: Product,
+    colorId?: string,
+    size?: string,
+  ) => {
+    const existing = wishlist.items.filter((item) => item.productSlug === product.slug);
+    if (existing.length > 0) {
+      await runMutation(
+        async () => {
+          let next = wishlist;
+          for (const item of existing) next = await removeWishlistItem(item.variantId);
+          return next;
+        },
+        (nextWishlist) => setWishlist(nextWishlist),
+      );
+      return;
+    }
+    const variant = await resolveVariant(product, colorId, size);
+    await runMutation(
+      () => addWishlistItem(variant.id),
+      (nextWishlist) => setWishlist(nextWishlist),
+    );
+  }, [resolveVariant, runMutation, wishlist]);
+
+  const moveToWishlist = useCallback(async (itemId: string) => {
+    const line = cart.items.find((item) => item.id === itemId);
     if (!line) return;
-    setWishlist((saved) =>
-      saved.includes(line.productId) ? saved : [...saved, line.productId],
-    );
-    setCart((current) => current.filter((_, itemIndex) => itemIndex !== index));
-  }, [cart, hydrated]);
+    setPending(true);
+    setError("");
+    try {
+      let nextWishlist = wishlist;
+      if (!wishlist.items.some((item) => item.productSlug === line.productSlug)) {
+        nextWishlist = await addWishlistItem(line.variantId);
+      }
+      const nextCart = await removeCartItem(line.id);
+      setWishlist(nextWishlist);
+      setCart(nextCart);
+      broadcast.current?.postMessage("refresh");
+    } catch (moveError) {
+      setError(errorMessage(moveError));
+      throw moveError;
+    } finally {
+      setPending(false);
+    }
+  }, [cart, wishlist]);
 
-  const clearCart = useCallback(() => {
-    if (hydrated) setCart([]);
-  }, [hydrated]);
+  const clearCart = useCallback(async () => {
+    setPending(true);
+    try {
+      let nextCart = cart;
+      for (const item of cart.items) nextCart = await removeCartItem(item.id);
+      setCart(nextCart);
+      broadcast.current?.postMessage("refresh");
+    } finally {
+      setPending(false);
+    }
+  }, [cart]);
 
-  const value = useMemo(
-    () => ({
-      cart,
-      wishlist,
-      cartCount: cart.reduce((total, line) => total + line.quantity, 0),
-      hydrated,
-      addToCart,
-      removeFromCart,
-      updateQuantity,
-      updateSize,
-      toggleWishlist,
-      moveToWishlist,
-      clearCart,
-    }),
-    [
-      cart,
-      wishlist,
-      hydrated,
-      addToCart,
-      removeFromCart,
-      updateQuantity,
-      updateSize,
-      toggleWishlist,
-      moveToWishlist,
-      clearCart,
-    ],
-  );
+  const value: StoreContextValue = {
+    cart,
+    wishlist,
+    productsBySlug,
+    cartCount: cart.itemCount,
+    hydrated,
+    pending,
+    error,
+    addToCart,
+    removeFromCart,
+    updateQuantity,
+    updateSize,
+    toggleWishlist,
+    moveToWishlist,
+    clearCart,
+    retry: initialize,
+  };
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

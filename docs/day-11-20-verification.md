@@ -12,7 +12,7 @@ and retested before the next day begins.
 | Day | Scope | Status |
 | --- | --- | --- |
 | 11 | Storefront catalogue API handoff | Closed |
-| 12 | Guest-session Bag and Wishlist | In progress |
+| 12 | Guest-session Bag and Wishlist | Closed |
 | 13 | Server quote, order, payment and tracking checkout | Pending |
 | 14 | Secure admin login, TOTP and session shell | Pending |
 | 15 | Admin catalogue and media operations | Pending |
@@ -67,3 +67,66 @@ and retested before the next day begins.
   - `docs/screenshots/day11-shop-api-desktop.png`
   - `docs/screenshots/day11-collection-api-mobile.png`
 
+## Day 12 — guest-session Bag and Wishlist
+
+### Delivered
+
+- Bag and Wishlist now read and mutate the commerce API under a signed, HttpOnly
+  guest-session bearer and readable double-submit CSRF cookie.
+- Prices, stock flags, line totals, item counts and Bag subtotal are rendered from
+  server responses; browser-injected product prices are no longer consumed.
+- The former `lumeine:cart:v1` and `lumeine:wishlist:v1` values are accepted only
+  as a one-time compatibility migration, removed after success and never written
+  again.
+- Product cards, product detail, header counts, Bag editing, Wishlist rendering,
+  move-to-Wishlist and checkout review use API product/variant identities.
+- Duplicate quick-adds merge on the server, size changes select a real variant,
+  mutations synchronize across tabs through `BroadcastChannel`, and focus refresh
+  recovers changes made while a tab was inactive.
+- API unavailability produces an intentional retry state. A stale/corrupt CSRF
+  cookie is rotated and one mutation retry is performed automatically.
+- Local documentation and copy now describe guest-session persistence rather than
+  claiming the Bag is stored on-device.
+
+### Defects closed
+
+- **D12-001 / P1 — loopback storefront could not call the API.**
+  - Reproduction: a storefront opened at `http://127.0.0.1:3000` received no CORS
+    permission from a default API configured only for `localhost`.
+  - Root cause: the two valid local hostname forms were not both present in the
+    canonical development origins.
+  - Fix: root/API environment examples and API defaults now include localhost and
+    127.0.0.1 for storefront and admin; an API config regression test freezes the
+    four-origin development set.
+- **D12-002 / P0 — API failed after a clean restart.**
+  - Reproduction: restarting the memory API after Day 11 produced an invalid
+    relative import from the database catalogue fixture's data URL.
+  - Root cause: `lib/catalog.ts` gained a runtime re-export when the Day 11 model
+    types were split; the deterministic seed loader intentionally supports a
+    self-contained TypeScript fixture.
+  - Fix: the catalogue fixture retains type-only imports; UI currency formatting
+    imports from `catalog-model.ts`. The 48-product/660-variant deterministic loader
+    and a real API restart are green.
+- **D12-003 / P2 — React commerce provider failed zero-warning lint.**
+  - Reproduction: the new provider synchronously entered its stateful initializer
+    from an effect and wrapped the context object in memoization the compiler could
+    not preserve.
+  - Fix: initialization is scheduled as an external-system callback and the
+    unnecessary context-object memoization was removed.
+
+### Gate evidence
+
+- Day 12 targeted browser tests: **5/5 passed**.
+- Day 11 + Day 12 + commerce cumulative regression: **14/14 passed**.
+- Complete memory/API security and commerce regression: **64/64 passed**.
+- Deterministic database catalogue loader regression: **6/6 passed**.
+- All-workspace typecheck: passed.
+- Zero-warning lint: passed.
+- Storefront, admin, contracts, database and API production builds: passed.
+- API restart/readiness and `127.0.0.1:3000` credentialed CORS probe: passed.
+- Desktop 1440×900 Bag inspection: server totals and guest-session assurance render.
+- Mobile 390×844 Bag inspection: complete product editor and summary render with
+  `scrollWidth === clientWidth` and no horizontal overflow.
+- Screenshots:
+  - `docs/screenshots/day12-bag-api-desktop.png`
+  - `docs/screenshots/day12-bag-api-mobile.png`

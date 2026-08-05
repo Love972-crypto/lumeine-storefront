@@ -14,7 +14,7 @@ const productTabs = [
 
 // Gallery, variant and purchase flow adapted from 21st.dev component 7820.
 export function ProductDetailView({ product }: { product: Product }) {
-  const { addToCart, wishlist, toggleWishlist, hydrated } = useStore();
+  const { addToCart, wishlist, toggleWishlist, hydrated, pending, error } = useStore();
   const [view, setView] = useState(0);
   const [colorId, setColorId] = useState(product.colors[0].id);
   const [size, setSize] = useState("");
@@ -23,18 +23,23 @@ export function ProductDetailView({ product }: { product: Product }) {
   const [message, setMessage] = useState("");
   const [added, setAdded] = useState(false);
   const addedTimer = useRef<number | null>(null);
-  const saved = wishlist.includes(product.id);
+  const saved = wishlist.items.some((item) => item.productSlug === product.slug);
   const views = product.alternateImage ? ["Full look", "Alternate view"] : ["Full look"];
 
-  const add = () => {
+  const add = async () => {
     if (!hydrated) return;
     if (!size) {
       setMessage("Choose a size before adding this piece.");
       return;
     }
-    addToCart({ productId: product.id, colorId, size }, quantity);
-    setMessage(`${product.name} was added to your Bag.`);
-    setAdded(true);
+    try {
+      await addToCart(product, { colorId, size }, quantity);
+      setMessage(`${product.name} was added to your Bag.`);
+      setAdded(true);
+    } catch {
+      setMessage("This selection could not be added. Please try again.");
+      return;
+    }
 
     if (addedTimer.current !== null) {
       window.clearTimeout(addedTimer.current);
@@ -166,10 +171,10 @@ export function ProductDetailView({ product }: { product: Product }) {
           <button
             className={`detail-wishlist ${saved ? "is-saved" : ""}`}
             type="button"
-            onClick={() => toggleWishlist(product.id)}
+            onClick={() => void toggleWishlist(product, colorId, size || undefined)}
             aria-label={saved ? "Remove from wishlist" : "Add to wishlist"}
             aria-pressed={saved}
-            disabled={!hydrated}
+            disabled={!hydrated || pending}
           >
             <Heart aria-hidden="true" fill={saved ? "currentColor" : "none"} />
           </button>
@@ -305,8 +310,8 @@ export function ProductDetailView({ product }: { product: Product }) {
           <button
             className={`primary-button add-to-bag ${added ? "is-added" : ""}`}
             type="button"
-            disabled={!hydrated}
-            onClick={add}
+            disabled={!hydrated || pending}
+            onClick={() => void add()}
           >
             {added ? (
               <>
@@ -322,7 +327,7 @@ export function ProductDetailView({ product }: { product: Product }) {
           </button>
         </div>
         <p className="purchase-message" role="status" aria-live="polite">
-          {message}
+          {error || message}
         </p>
         <div className="product-assurance">
           <span>

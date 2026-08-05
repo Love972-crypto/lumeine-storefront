@@ -82,7 +82,13 @@ const apiKeys = [
 ];
 
 const adminKeys = ["RELEASE_COMMIT", "LUMEINE_BUILD_ID", "NEXT_PUBLIC_API_URL"];
-const storefrontKeys = ["RELEASE_COMMIT", "LUMEINE_BUILD_ID", "NEXT_PUBLIC_SITE_URL"];
+const storefrontKeys = [
+  "RELEASE_COMMIT",
+  "LUMEINE_BUILD_ID",
+  "NEXT_PUBLIC_SITE_URL",
+  "COMMERCE_API_URL",
+  "NEXT_PUBLIC_API_URL",
+];
 const databaseKeys = [
   "DATABASE_URL",
   "DATABASE_POOL_SIZE",
@@ -206,7 +212,7 @@ const compareSourceUsage = async (expected, name, directories, derived = []) => 
 await compareSourceUsage(apiKeys, "API", ["apps/api/src"]);
 await compareSourceUsage(adminKeys, "admin", ["apps/admin/app"], embeddedBuildKeys);
 await compareSourceUsage(databaseKeys, "database", ["packages/database/src"]);
-await compareSourceUsage(storefrontKeys, "storefront", ["app"], embeddedBuildKeys);
+await compareSourceUsage(storefrontKeys, "storefront", ["app", "lib"], embeddedBuildKeys);
 
 const compose = await readFile(resolve(root, "compose.yaml"), "utf8");
 for (const expected of [

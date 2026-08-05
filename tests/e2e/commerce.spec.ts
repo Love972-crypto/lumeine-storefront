@@ -1,22 +1,48 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { products } from "../../lib/catalog";
 import { filterCatalog } from "../../lib/catalog-filter";
 import {
   assertNoHorizontalOverflow,
-  clearPrototypeState,
   observeBrowserIssues,
-  setPrototypeState,
   waitForStoreHydration,
 } from "./qa-helpers";
 
 const noor = products.find((product) => product.id === "lum-001")!;
 const naira = products.find((product) => product.id === "lum-009")!;
+const inr = (value: number) => new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 0,
+}).format(value);
 
-test.describe("device-local storefront commerce", () => {
-  test.beforeEach(async ({ page }) => {
-    await clearPrototypeState(page);
+type CartSnapshot = {
+  itemCount: number;
+  subtotalPaise: number;
+  items: Array<{ productSlug: string; size: string; quantity: number }>;
+};
+
+async function apiCart(page: Page): Promise<CartSnapshot> {
+  return page.evaluate(async () => {
+    const response = await fetch(
+      `${window.location.protocol}//${window.location.hostname}:4000/v1/cart`,
+      { credentials: "include", cache: "no-store" },
+    );
+    if (!response.ok) throw new Error(`Cart API returned ${response.status}`);
+    return (await response.json()).data;
   });
+}
 
+async function addFromShop(page: Page, productName: string, size = "S"): Promise<void> {
+  await page.goto("/shop");
+  await waitForStoreHydration(page);
+  await page.getByRole("button", { name: `Quick add ${productName} to Bag` }).click();
+  const chooser = page.getByRole("group", { name: `Choose a size for ${productName}` });
+  await chooser.getByRole("button", { name: size, exact: true }).click();
+  await chooser.getByRole("button", { name: `Add size ${size}` }).click();
+  await expect.poll(async () => (await apiCart(page)).itemCount).toBeGreaterThan(0);
+}
+
+test.describe("API-backed storefront commerce", () => {
   test("wishlist survives reload and is rendered on its dedicated page", async ({ page }) => {
     const browser = observeBrowserIssues(page);
     await page.goto("/shop");
@@ -26,13 +52,15 @@ test.describe("device-local storefront commerce", () => {
     await expect(page.getByRole("button", { name: `Remove ${noor.name} from wishlist` }))
       .toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => page.evaluate(() => localStorage.getItem("lumeine:wishlist:v1")))
-      .toContain(noor.id);
+      .toBeNull();
 
     await page.reload();
+    await waitForStoreHydration(page);
     await expect(page.getByRole("button", { name: `Remove ${noor.name} from wishlist` }))
       .toHaveAttribute("aria-pressed", "true");
     await page.goto("/wishlist");
-    await expect(page.getByTestId(`product-card-${noor.id}`)).toBeVisible();
+    await waitForStoreHydration(page);
+    await expect(page.getByRole("listitem", { name: noor.name })).toBeVisible();
     browser.assertClean();
   });
 
@@ -45,36 +73,42 @@ test.describe("device-local storefront commerce", () => {
     await expect(chooser.getByRole("button", { name: "Choose a size" })).toBeDisabled();
     await chooser.getByRole("button", { name: "S", exact: true }).click();
     await chooser.getByRole("button", { name: "Add size S" }).click();
-    await expect.poll(() => page.evaluate(() => localStorage.getItem("lumeine:cart:v1")))
-      .toContain(noor.id);
+    await expect.poll(async () => (await apiCart(page)).items).toMatchObject([
+      { productSlug: noor.slug, size: "S", quantity: 1 },
+    ]);
+
+    await addFromShop(page, noor.name, "S");
+    await expect.poll(async () => (await apiCart(page)).items).toMatchObject([
+      { productSlug: noor.slug, size: "S", quantity: 2 },
+    ]);
 
     await page.goto("/cart");
-    await expect(page.getByRole("heading", { name: "1 piece" })).toBeVisible();
-    await page.getByRole("button", { name: `Increase ${noor.name} quantity` }).click();
+    await waitForStoreHydration(page);
     await expect(page.getByRole("heading", { name: "2 pieces" })).toBeVisible();
     await page.getByLabel(`Size for ${noor.name}`).selectOption("M");
-    await expect.poll(async () => JSON.parse(
-      (await page.evaluate(() => localStorage.getItem("lumeine:cart:v1"))) ?? "[]",
-    )).toMatchObject([{ productId: noor.id, size: "M", quantity: 2 }]);
+    await expect.poll(async () => (await apiCart(page)).items).toMatchObject([
+      { productSlug: noor.slug, size: "M", quantity: 2 },
+    ]);
+    await page.reload();
+    await waitForStoreHydration(page);
+    await expect(page.getByRole("heading", { name: "2 pieces" })).toBeVisible();
     await assertNoHorizontalOverflow(page);
     browser.assertClean();
   });
 
   test("shipping boundary is ₹149 below ₹2,999 and free at or above it", async ({ page }) => {
-    await setPrototypeState(page, {
-      cart: [{ productId: naira.id, colorId: naira.colors[0].id, size: "S", quantity: 1 }],
-    });
+    await addFromShop(page, naira.name, "S");
     await page.goto("/cart");
     await waitForStoreHydration(page);
     const summary = page.locator(".cart-summary");
-    await expect(summary.locator(".summary-total dd")).toHaveText("₹2,639");
+    await expect(summary.locator(".summary-total dd")).toHaveText(inr(2_639));
     await expect(summary.locator("dl > div").filter({ hasText: "Delivery" }).locator("dd"))
-      .toHaveText("₹149");
+      .toHaveText(inr(149));
 
     await page.getByRole("button", { name: `Increase ${naira.name} quantity` }).click();
     await expect(summary.locator("dl > div").filter({ hasText: "Delivery" }).locator("dd"))
       .toHaveText("Complimentary");
-    await expect(summary.locator(".summary-total dd")).toHaveText("₹4,980");
+    await expect(summary.locator(".summary-total dd")).toHaveText(inr(4_980));
   });
 
   test("search and filters create deterministic catalogue URLs and results", async ({ page }) => {
@@ -97,11 +131,9 @@ test.describe("device-local storefront commerce", () => {
     browser.assertClean();
   });
 
-  test("checkout validates details, stores only demo order data, and clears Bag", async ({ page }) => {
+  test("checkout validates details, stores only demo order data, and clears API Bag", async ({ page }) => {
     const browser = observeBrowserIssues(page);
-    await setPrototypeState(page, {
-      cart: [{ productId: noor.id, colorId: noor.colors[0].id, size: "S", quantity: 1 }],
-    });
+    await addFromShop(page, noor.name, "S");
     await page.goto("/checkout");
     await waitForStoreHydration(page);
     await expect(page.locator("input[type='text'][name*='card' i], input[name*='upi' i]"))
@@ -127,7 +159,8 @@ test.describe("device-local storefront commerce", () => {
       cart: localStorage.getItem("lumeine:cart:v1"),
     }));
     expect(JSON.parse(stored.order ?? "null")).toMatchObject({ itemCount: 1, total: 8990 });
-    expect(JSON.parse(stored.cart ?? "null")).toEqual([]);
+    expect(stored.cart).toBeNull();
+    expect((await apiCart(page)).items).toEqual([]);
     expect(stored.order).not.toContain("proof@example.test");
     expect(stored.order).not.toContain("21 Atelier Road");
     browser.assertClean();

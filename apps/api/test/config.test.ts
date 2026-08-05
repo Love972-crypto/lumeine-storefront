@@ -31,6 +31,15 @@ const productionOverrides: Partial<AppConfig> = {
 };
 
 describe("production configuration safety", () => {
+  it("accepts both local hostname forms in the default development origin set", () => {
+    assert.deepEqual(loadConfig({ nodeEnv: "development" }).corsOrigins, [
+      "http://localhost:3000",
+      "http://127.0.0.1:3000",
+      "http://localhost:3001",
+      "http://127.0.0.1:3001",
+    ]);
+  });
+
   it("accepts a fail-closed production boot with unique secrets and commerce disabled", () => {
     const config = loadConfig(productionOverrides);
     assert.equal(config.checkoutEnabled, false);

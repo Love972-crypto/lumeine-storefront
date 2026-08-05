@@ -56,7 +56,7 @@ export default function CartPage() {
         </div>
         <p>
           Compare silhouettes in your wishlist, check the fit guide, or return to the
-          complete wardrobe. Your Bag remains saved on this device.
+          complete wardrobe. Your Bag remains attached to this private guest session.
         </p>
         <div className="commerce-aftercare__links">
           <Link className="text-link" href="/wishlist">

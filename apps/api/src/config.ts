@@ -175,7 +175,12 @@ export const loadConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
       "mysql://lumeine:lumeine_local_only@127.0.0.1:3307/lumeine",
     databaseSsl: boolean(process.env.DATABASE_SSL, false, "DATABASE_SSL"),
     databasePoolSize: integer(process.env.DATABASE_POOL_SIZE, 10, "DATABASE_POOL_SIZE"),
-    corsOrigins: list(process.env.CORS_ORIGINS, ["http://localhost:3000", "http://localhost:3001"]),
+    corsOrigins: list(process.env.CORS_ORIGINS, [
+      "http://localhost:3000",
+      "http://127.0.0.1:3000",
+      "http://localhost:3001",
+      "http://127.0.0.1:3001",
+    ]),
     mediaOrigin: process.env.MEDIA_ORIGIN || "http://localhost:3000",
     cookieSecret: process.env.COOKIE_SECRET || "local-only-cookie-secret-change-before-production",
     cookieDomain: cookieDomain(process.env.COOKIE_DOMAIN),

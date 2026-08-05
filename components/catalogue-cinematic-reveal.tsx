@@ -8,7 +8,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import type { Product } from "@/lib/catalog-model";
-import { formatINR } from "@/lib/catalog";
+import { formatINR } from "@/lib/catalog-model";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger, useGSAP);

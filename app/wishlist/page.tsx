@@ -9,11 +9,11 @@ export default function WishlistPage() {
     <div className="inner-page utility-page commerce-page commerce-page--wishlist">
       <header className="utility-heading commerce-hero commerce-hero--wishlist">
         <div className="commerce-hero__copy">
-          <p className="eyebrow">Private edit / Saved on this device</p>
+          <p className="eyebrow">Private edit / Guest session</p>
           <h1>The pieces that stayed with you.</h1>
           <p className="commerce-hero__lede">
-            A personal rail of silhouettes worth returning to—kept locally, never tied
-            to an account.
+            A personal rail of silhouettes worth returning to—held securely for this
+            private guest session, never tied to an account.
           </p>
         </div>
         <div className="wishlist-ritual" aria-label="How wishlist works">
@@ -32,7 +32,7 @@ export default function WishlistPage() {
         </div>
         <p>
           Move between modern drapes, after-dark tailoring, and the newest Gen Z
-          silhouettes. Every saved piece remains private to this browser.
+          silhouettes. Every saved piece remains private to this guest session.
         </p>
         <div className="commerce-aftercare__links">
           <Link className="text-link" href="/collections/gen-z-edit">

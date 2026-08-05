@@ -1,0 +1,130 @@
+import { readFile } from "node:fs/promises";
+import { expect, test, type Page } from "@playwright/test";
+import { products } from "../../lib/catalog";
+import { observeBrowserIssues, waitForStoreHydration } from "./qa-helpers";
+
+const noor = products.find((product) => product.id === "lum-001")!;
+const naira = products.find((product) => product.id === "lum-009")!;
+
+async function addFromShop(page: Page, productName: string, size = "S"): Promise<void> {
+  await page.goto("/shop");
+  await waitForStoreHydration(page);
+  await page.getByRole("button", { name: `Quick add ${productName} to Bag` }).click();
+  const chooser = page.getByRole("group", { name: `Choose a size for ${productName}` });
+  await chooser.getByRole("button", { name: size, exact: true }).click();
+  await chooser.getByRole("button", { name: `Add size ${size}` }).click();
+}
+
+async function state(page: Page) {
+  return page.evaluate(async () => {
+    const origin = `${window.location.protocol}//${window.location.hostname}:4000/v1`;
+    const [sessionResponse, cartResponse, wishlistResponse] = await Promise.all([
+      fetch(`${origin}/sessions/guest`, { credentials: "include", cache: "no-store" }),
+      fetch(`${origin}/cart`, { credentials: "include", cache: "no-store" }),
+      fetch(`${origin}/wishlist`, { credentials: "include", cache: "no-store" }),
+    ]);
+    return {
+      session: (await sessionResponse.json()).data,
+      cart: (await cartResponse.json()).data,
+      wishlist: (await wishlistResponse.json()).data,
+      cookies: document.cookie,
+      legacyCart: localStorage.getItem("lumeine:cart:v1"),
+      legacyWishlist: localStorage.getItem("lumeine:wishlist:v1"),
+    };
+  });
+}
+
+test.describe("Day 12 guest session, Bag and wishlist handoff", () => {
+  test("storefront state is server-backed and the session bearer remains HttpOnly", async ({ page, context }) => {
+    const browser = observeBrowserIssues(page);
+    await addFromShop(page, noor.name);
+    await page.getByRole("button", { name: `Save ${noor.name}` }).click();
+    const snapshot = await state(page);
+
+    expect(snapshot.session.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu,
+    );
+    expect(snapshot.cart).toMatchObject({ itemCount: 1, subtotalPaise: 899_000 });
+    expect(snapshot.wishlist.items).toHaveLength(1);
+    expect(snapshot.legacyCart).toBeNull();
+    expect(snapshot.legacyWishlist).toBeNull();
+    expect(snapshot.cookies).toContain("lumeine_csrf=");
+    expect(snapshot.cookies).not.toContain("lumeine_guest=");
+    const cookies = await context.cookies();
+    expect(cookies.find((item) => item.name === "lumeine_guest")?.httpOnly).toBe(true);
+    browser.assertClean();
+  });
+
+  test("legacy device state migrates once without incrementing duplicates", async ({ page }) => {
+    await page.goto("/");
+    await waitForStoreHydration(page);
+    await page.evaluate(({ cart, wishlist }) => {
+      localStorage.setItem("lumeine:cart:v1", JSON.stringify(cart));
+      localStorage.setItem("lumeine:wishlist:v1", JSON.stringify(wishlist));
+    }, {
+      cart: [{ productId: noor.id, colorId: noor.colors[0].id, size: "M", quantity: 2 }],
+      wishlist: [naira.id],
+    });
+
+    await page.reload();
+    await waitForStoreHydration(page);
+    await expect.poll(async () => state(page)).toMatchObject({
+      cart: { itemCount: 2, items: [{ productSlug: noor.slug, size: "M", quantity: 2 }] },
+      wishlist: { items: [{ productSlug: naira.slug }] },
+      legacyCart: null,
+      legacyWishlist: null,
+    });
+
+    await page.reload();
+    await waitForStoreHydration(page);
+    expect((await state(page)).cart).toMatchObject({ itemCount: 2, items: [{ quantity: 2 }] });
+  });
+
+  test("wishlist changes synchronize across two tabs and survive navigation", async ({ page, context }) => {
+    const second = await context.newPage();
+    await Promise.all([page.goto("/shop"), second.goto("/shop")]);
+    await Promise.all([waitForStoreHydration(page), waitForStoreHydration(second)]);
+    await page.getByRole("button", { name: `Save ${noor.name}` }).click();
+    await expect(second.getByRole("button", { name: `Remove ${noor.name} from wishlist` }))
+      .toHaveAttribute("aria-pressed", "true");
+    await second.goto("/wishlist");
+    await waitForStoreHydration(second);
+    await expect(second.getByRole("listitem", { name: noor.name })).toBeVisible();
+    await second.close();
+  });
+
+  test("a corrupted CSRF cookie is rotated and the customer mutation is retried once", async ({ page, context }) => {
+    const browser = observeBrowserIssues(page, {
+      allowHttp: (status, url) => status === 403 && url.includes("/v1/cart/items"),
+    });
+    await page.goto("/shop");
+    await waitForStoreHydration(page);
+    await page.getByRole("button", { name: `Quick add ${noor.name} to Bag` }).click();
+    const chooser = page.getByRole("group", { name: `Choose a size for ${noor.name}` });
+    await chooser.getByRole("button", { name: "S", exact: true }).click();
+    await context.addCookies([{
+      name: "lumeine_csrf",
+      value: "corrupted-token",
+      domain: "127.0.0.1",
+      path: "/",
+      sameSite: "Lax",
+    }]);
+    await chooser.getByRole("button", { name: "Add size S" }).click();
+    await expect.poll(async () => (await state(page)).cart.itemCount).toBe(1);
+    expect((await state(page)).cookies).not.toContain("corrupted-token");
+    browser.assertClean();
+  });
+
+  test("localStorage is migration-only and Bag/Wishlist views consume API payloads", async () => {
+    const [store, cartView, wishlistView] = await Promise.all([
+      readFile("lib/store.tsx", "utf8"),
+      readFile("components/cart-view.tsx", "utf8"),
+      readFile("components/wishlist-view.tsx", "utf8"),
+    ]);
+    expect(store.match(/localStorage\.setItem/gu) ?? []).toHaveLength(0);
+    expect(store).toContain("removeItem(LEGACY_CART_KEY)");
+    expect(store).toContain("BroadcastChannel");
+    expect(cartView).not.toMatch(/from ["']@\/lib\/catalog["']/u);
+    expect(wishlistView).not.toMatch(/from ["']@\/lib\/catalog["']/u);
+  });
+});

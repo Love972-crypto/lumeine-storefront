@@ -3,7 +3,8 @@ import { ArrowRight } from "lucide-react";
 import { CinematicFashionStage } from "@/components/cinematic-fashion-stage";
 import { HomeMotion } from "@/components/home-motion";
 import { ThreadRevealHero } from "@/components/thread-reveal-hero";
-import { formatINR, products } from "@/lib/catalog";
+import { products } from "@/lib/catalog";
+import { formatINR } from "@/lib/catalog-model";
 
 export default function Home() {
   const runway = products.filter((product) =>

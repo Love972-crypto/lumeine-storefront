@@ -1,6 +1,5 @@
 import type { Product } from "./catalog-model";
 
-export { formatINR } from "./catalog-model";
 export type { Product, ProductColor, ProductVariant } from "./catalog-model";
 
 const standardSizes = ["XS", "S", "M", "L", "XL", "2XL", "3XL"];
