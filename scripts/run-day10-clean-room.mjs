@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readFile,
   rename,
+  statfs,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
@@ -35,6 +36,7 @@ const toolchainRoot = path.resolve(
 const sharedRuntimeRoot = path.resolve(
   process.env.DAY10_RUNTIME_ROOT ?? path.join(sourceRoot, "..", "lumeine-day10-runtime"),
 );
+const minimumCleanRoomFreeBytes = 3n * 1024n * 1024n * 1024n;
 const wrapperStartedAt = new Date().toISOString();
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const comparablePath = (value) =>
@@ -56,6 +58,7 @@ const lifecycle = {
   signals: [],
   childCleanup: [],
   asynchronousErrors: [],
+  storagePreflight: null,
 };
 
 class InterruptedError extends Error {
@@ -354,6 +357,7 @@ const writeTerminalEvidence = async (status, error = null) => {
     signals: lifecycle.signals,
     childCleanup: lifecycle.childCleanup,
     asynchronousErrors: lifecycle.asynchronousErrors,
+    storagePreflight: lifecycle.storagePreflight,
     importCommit: finalPayload?.cleanRoomImportCommit ?? null,
     error: error ? errorDetails(error) : null,
   });
@@ -395,6 +399,21 @@ const execute = async () => {
   }
 
   await mkdir(runtimeBase, { recursive: true });
+  const filesystem = await statfs(runtimeBase, { bigint: true });
+  const availableBytes = filesystem.bavail * filesystem.bsize;
+  lifecycle.storagePreflight = {
+    path: runtimeBase,
+    availableBytes: availableBytes.toString(),
+    minimumBytes: minimumCleanRoomFreeBytes.toString(),
+    passed: availableBytes >= minimumCleanRoomFreeBytes,
+    checkedAt: new Date().toISOString(),
+  };
+  if (!lifecycle.storagePreflight.passed) {
+    throw new Error(
+      `Clean-room storage preflight requires at least ${minimumCleanRoomFreeBytes} free bytes ` +
+      `at ${runtimeBase}; received ${availableBytes}`,
+    );
+  }
   cloneRoot = await mkdtemp(path.join(runtimeBase, "candidate-"));
   evidenceRoot = path.join(runtimeBase, "provenance", path.basename(cloneRoot));
   await mkdir(evidenceRoot, { recursive: true });
@@ -713,6 +732,7 @@ const execute = async () => {
       preImport: preImportSourceFreeze,
       terminal: null,
     },
+    storagePreflight: lifecycle.storagePreflight,
     imported,
     note:
       "Clean-room automation passed and the clone is retained for audit. " +

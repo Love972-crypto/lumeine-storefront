@@ -8,6 +8,7 @@ import {
   readFile,
   readdir,
   rename,
+  statfs,
   stat,
   unlink,
   writeFile,
@@ -116,7 +117,7 @@ const expectedTapTotals = Object.freeze({
   api: 63,
   storefront: 9,
   "mail-capture-harness": 5,
-  "closure-harness": 16,
+  "closure-harness": 17,
   mysql: 9,
   mailpit: 1,
   "compiled-processes": 2,
@@ -281,13 +282,31 @@ async function preflight() {
   if (nodeVersion[0] !== 22 || !atLeast(nodeVersion, [22, 23, 1])) {
     throw new Error(`Node >=22.23.1 <23 is required; running ${process.version}`);
   }
+  const minimumVerifierFreeBytes = 1536n * 1024n * 1024n;
+  const filesystem = await statfs(root, { bigint: true });
+  const availableBytes = filesystem.bavail * filesystem.bsize;
+  if (availableBytes < minimumVerifierFreeBytes) {
+    throw new Error(
+      `Day-10 storage preflight requires at least ${minimumVerifierFreeBytes} free bytes ` +
+      `at ${root}; received ${availableBytes}`,
+    );
+  }
   const npmResult = await runNpmProcess(["--version"], { echo: false });
   if (npmResult.code !== 0) throw new Error(`Unable to read npm version: ${npmResult.stderr}`);
   const npmVersion = parseVersion(npmResult.stdout);
   if (npmVersion[0] !== 10 || !atLeast(npmVersion, [10, 9, 8])) {
     throw new Error(`npm >=10.9.8 <11 is required; running ${npmResult.stdout.trim()}`);
   }
-  return { node: process.versions.node, npm: npmResult.stdout.trim() };
+  return {
+    node: process.versions.node,
+    npm: npmResult.stdout.trim(),
+    storage: {
+      path: root,
+      availableBytes: availableBytes.toString(),
+      minimumBytes: minimumVerifierFreeBytes.toString(),
+      passed: true,
+    },
+  };
 }
 
 function tapCounts(output, gateId) {
@@ -470,6 +489,25 @@ async function runGate(definition) {
   const id = definition.id;
   const logPath = path.join(logsRoot, `${safeId(id)}.log`);
   const log = createWriteStream(logPath, { encoding: "utf8" });
+  const logErrors = [];
+  log.on("error", (error) => logErrors.push(error));
+  const finishLog = () =>
+    new Promise((resolve) => {
+      if (log.destroyed || log.writableFinished) {
+        resolve();
+        return;
+      }
+      let settled = false;
+      const settle = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      log.once("finish", settle);
+      log.once("close", settle);
+      log.once("error", settle);
+      log.end();
+    });
   const gate = {
     id,
     label: definition.label,
@@ -488,6 +526,13 @@ async function runGate(definition) {
       throw new Error(`${gate.command} failed (${result.signal ?? `exit ${result.code}`})`);
     }
     if (definition.after) gate.summary = await definition.after(result, gate);
+    await finishLog();
+    if (logErrors.length > 0) {
+      const first = logErrors[0];
+      throw new Error(
+        `Gate ${id} log write failed: ${first instanceof Error ? first.message : String(first)}`,
+      );
+    }
     gate.status = "passed";
     gate.exitCode = 0;
     return gate;
@@ -499,7 +544,7 @@ async function runGate(definition) {
   } finally {
     gate.completedAt = new Date().toISOString();
     gate.durationMs = new Date(gate.completedAt).getTime() - gateStarted.getTime();
-    await new Promise((resolve) => log.end(resolve));
+    await finishLog();
   }
 }
 

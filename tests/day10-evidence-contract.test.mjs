@@ -243,6 +243,26 @@ test("clean-room verification pins shared toolchain and runtime roots outside th
   );
 });
 
+test("storage exhaustion fails before cloning and gate-log errors stay inside verifier cleanup", async () => {
+  const repositoryRoot = path.resolve(import.meta.dirname, "..");
+  const wrapperSource = await readFile(
+    path.join(repositoryRoot, "scripts", "run-day10-clean-room.mjs"),
+    "utf8",
+  );
+  const verifierSource = await readFile(
+    path.join(repositoryRoot, "scripts", "verify-day10.mjs"),
+    "utf8",
+  );
+  const storageCheck = wrapperSource.indexOf("await statfs(runtimeBase");
+  const cloneCreation = wrapperSource.indexOf("cloneRoot = await mkdtemp");
+  assert.ok(storageCheck >= 0, "clean-room wrapper must inspect free storage");
+  assert.ok(cloneCreation > storageCheck, "storage preflight must run before clone creation");
+  assert.match(wrapperSource, /minimumCleanRoomFreeBytes = 3n \* 1024n \* 1024n \* 1024n/u);
+  assert.match(verifierSource, /minimumVerifierFreeBytes = 1536n \* 1024n \* 1024n/u);
+  assert.match(verifierSource, /log\.on\("error", \(error\) => logErrors\.push\(error\)\)/u);
+  assert.match(verifierSource, /await finishLog\(\);/u);
+});
+
 test("a partial clean-room copy without wrapper import commit is rejected", async (t) => {
   const data = await fixture(t);
   const inspected = await inspectCleanRoomImportCommit({
