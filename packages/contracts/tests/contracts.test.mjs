@@ -26,6 +26,7 @@ import {
   ROLE_PERMISSIONS,
   ShippingServiceabilityRequestSchema,
   SizeCodeSchema,
+  UpdateProductRequestSchema,
   apiPathBuilders,
 } from "../dist/index.js";
 
@@ -177,6 +178,20 @@ test("cart add request rejects injected price and accepts only variant plus quan
       quantity: 2,
       unitPricePaise: 1,
     }).success,
+    false,
+  );
+});
+
+test("catalogue PATCH keeps omitted create defaults absent", () => {
+  const patch = {
+    name: "Noor Zari Straight Suit",
+    description: "Updated catalogue copy.",
+    status: "active",
+  };
+  assert.deepEqual(UpdateProductRequestSchema.parse(patch), patch);
+  assert.equal(UpdateProductRequestSchema.safeParse({}).success, false);
+  assert.equal(
+    UpdateProductRequestSchema.safeParse({ ...patch, unknownField: true }).success,
     false,
   );
 });

@@ -26,6 +26,41 @@ export type AdminLoginChallenge = {
   method: "totp";
 };
 
+export type AdminProductStatus = "draft" | "active" | "archived";
+
+export type AdminProduct = {
+  id: string;
+  slug: string;
+  name: string;
+  category: string;
+  categoryLabel: string;
+  description: string;
+  fabric: string;
+  fit: string;
+  care: string;
+  image: string;
+  alternateImage: string | null;
+  badge: "New" | "Bestseller" | "Limited" | null;
+  occasions: string[];
+  tags: string[];
+  collectionSlugs: string[];
+  status: AdminProductStatus;
+  variants: Array<{
+    id: string;
+    productId: string;
+    sku: string;
+    size: string;
+    colorId: string;
+    colorName: string;
+    colorHex: string;
+    pricePaise: number;
+    compareAtPaise: number | null;
+    active: boolean;
+  }>;
+  createdAt: string;
+  updatedAt: string;
+};
+
 type ApiEnvelope<T> = {
   ok: boolean;
   data?: T;
@@ -147,4 +182,39 @@ export function logoutAdmin(): Promise<{ loggedOut: true }> {
     { method: "POST" },
     { mutation: true },
   );
+}
+
+export function listAdminProducts(): Promise<AdminProduct[]> {
+  return adminRequest<AdminProduct[]>("/admin/products");
+}
+
+export function updateAdminProduct(
+  productId: string,
+  patch: { name?: string; description?: string; status?: AdminProductStatus },
+): Promise<AdminProduct> {
+  return adminRequest<AdminProduct>(
+    `/admin/products/${encodeURIComponent(productId)}`,
+    { method: "PATCH", body: JSON.stringify(patch) },
+    { mutation: true },
+  );
+}
+
+export function publishAdminProduct(productId: string): Promise<AdminProduct> {
+  return adminRequest<AdminProduct>(
+    `/admin/products/${encodeURIComponent(productId)}/publish`,
+    { method: "POST", body: JSON.stringify({}) },
+    { mutation: true },
+  );
+}
+
+export function adminMediaUrl(value: string): string {
+  if (/^https?:\/\//u.test(value)) return value;
+  if (typeof window === "undefined") return value;
+  const normalized = value.startsWith("/") ? value : `/${value}`;
+  return `${window.location.protocol}//${window.location.hostname}:3000${normalized}`;
+}
+
+export function adminStorefrontProductUrl(slug: string): string {
+  if (typeof window === "undefined") return `/product/${slug}`;
+  return `${window.location.protocol}//${window.location.hostname}:3000/product/${encodeURIComponent(slug)}`;
 }

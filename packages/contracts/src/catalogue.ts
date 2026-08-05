@@ -198,24 +198,35 @@ const ProductVariantInputSchema = z
     }
   });
 
-export const CreateProductRequestSchema = z.strictObject({
+const ProductWriteShape = {
   slug: SlugSchema,
   name: z.string().trim().min(1).max(160),
-  tagline: z.string().trim().max(200).nullable().default(null),
+  tagline: z.string().trim().max(200).nullable(),
   description: z.string().trim().min(1).max(10_000),
-  story: z.string().trim().max(10_000).nullable().default(null),
+  story: z.string().trim().max(10_000).nullable(),
   categorySlug: SlugSchema,
-  collectionSlugs: z.array(SlugSchema).max(20).default([]),
-  occasions: z.array(OccasionSchema).max(10).default([]),
+  collectionSlugs: z.array(SlugSchema).max(20),
+  occasions: z.array(OccasionSchema).max(10),
   fabric: z.array(z.string().trim().min(1).max(120)).min(1).max(20),
   care: z.array(z.string().trim().min(1).max(240)).min(1).max(20),
-  badge: ProductBadgeSchema.nullable().default(null),
-  status: ProductStatusSchema.default("draft"),
+  badge: ProductBadgeSchema.nullable(),
+  status: ProductStatusSchema,
   media: z.array(ProductMediaInputSchema).min(1).max(30),
   variants: z.array(ProductVariantInputSchema).min(1).max(200),
+};
+
+export const CreateProductRequestSchema = z.strictObject({
+  ...ProductWriteShape,
+  tagline: ProductWriteShape.tagline.default(null),
+  story: ProductWriteShape.story.default(null),
+  collectionSlugs: ProductWriteShape.collectionSlugs.default([]),
+  occasions: ProductWriteShape.occasions.default([]),
+  badge: ProductWriteShape.badge.default(null),
+  status: ProductWriteShape.status.default("draft"),
 });
 
-export const UpdateProductRequestSchema = CreateProductRequestSchema.partial()
+export const UpdateProductRequestSchema = z.strictObject(ProductWriteShape)
+  .partial()
   .strict()
   .refine((value) => Object.keys(value).length > 0, "At least one field is required");
 

@@ -246,3 +246,68 @@ and retested before the next day begins.
   - `docs/screenshots/day14-admin-signin-desktop.png`
   - `docs/screenshots/day14-admin-dashboard-desktop.png`
   - `docs/screenshots/day14-admin-dashboard-mobile.png`
+
+## Day 15 — admin catalogue and media operations
+
+### Delivered
+
+- The authenticated console now opens a real catalogue workspace backed only by
+  `GET /v1/admin/products`: 48 products, lifecycle counts, search by name/slug/SKU/
+  category, status filtering and explicit API refresh.
+- Each product has an operational editor for the fields the current backend truly
+  supports: name, description and lifecycle status. Save requests include the admin
+  CSRF token and create the existing immutable API audit record.
+- Draft and archived products expose a separate publish confirmation. Publication
+  uses the dedicated permissioned endpoint and customer product visibility changes
+  immediately through the public catalogue API.
+- Primary and alternate fashion assets render through the storefront media origin
+  with garment-specific accessible descriptions. The selected product's complete
+  variant/SKU/colour/price matrix is inspectable without inventing unsupported write
+  controls.
+- Product media upload, variant mutation and price mutation remain visibly read-only
+  because the current API slice does not persist those writes; no fake upload or
+  silently ignored admin action is presented.
+- Desktop uses a two-pane product index/editor. Tablet and mobile stack the index and
+  editor, scroll selected products into focus and preserve native input/select/textarea
+  behavior with no horizontal overflow.
+
+### Defects closed
+
+- **D15-001 / P2 — product draft state was synchronized by a cascading effect.**
+  - Reproduction: zero-warning lint rejected synchronous editor state writes inside
+    the selected-product effect.
+  - Fix: load, select and refresh transitions now initialize draft state explicitly;
+    dirty/reset/confirm behavior is deterministic without the render cascade.
+- **D15-002 / P3 — alternate media verification assumed one aspect ratio.**
+  - Reproduction: Noor's primary asset is 960×1200 while its alternate fashion view
+    is the valid 960×1501 source image.
+  - Fix: regression evidence records each source's exact natural dimensions and the
+    editor uses non-distorting `object-fit: cover` presentation.
+- **D15-003 / P1 — catalogue PATCH inherited create-only defaults.**
+  - Reproduction: `{name, description, status}` parsed into additional absent fields
+    such as collections/occasions/badge, causing the route to reject a supported
+    edit as `UNSUPPORTED_PRODUCT_FIELDS`.
+  - Root cause: `UpdateProductRequestSchema` was a partial view of a schema whose
+    fields retained create-time `.default(...)` behavior.
+  - Fix: shared no-default write fields now derive a create schema with defaults and
+    an independent strict optional PATCH schema. A contract regression proves omitted
+    fields remain absent and unknown fields still fail.
+
+### Gate evidence
+
+- Day 15 canonical catalogue regression: **3/3 passed**.
+- Cross-device catalogue matrix: **15 passed, 24 intentionally skipped**; responsive
+  workspace proof ran in all 13 projects and shared mutations once.
+- Shared contract regression: **14/14 passed**.
+- Day 11–15 plus commerce cumulative regression: **25/25 passed**.
+- Complete API security and commerce regression: **64/64 passed**.
+- All-workspace typecheck: passed.
+- Zero-warning lint: passed.
+- Storefront, admin, API and shared-package production builds: passed.
+- Desktop 1440×900 catalogue/media workspace: 48 API rows, healthy media and
+  `scrollWidth === clientWidth`.
+- Mobile 390×844 selected product editor: 333px editor inside a 375px client width,
+  healthy primary/alternate media and no horizontal overflow.
+- Screenshots:
+  - `docs/screenshots/day15-catalogue-desktop.png`
+  - `docs/screenshots/day15-catalogue-mobile.png`

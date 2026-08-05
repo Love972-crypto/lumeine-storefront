@@ -11,8 +11,10 @@ import {
   readAdminSession,
   verifyAdminTwoFactor,
 } from "../lib/admin-api";
+import CatalogueWorkspace from "./catalogue-workspace";
 
 type ConsolePhase = "checking" | "anonymous" | "authenticated";
+type ConsoleView = "overview" | "catalogue";
 
 const modules = [
   { code: "01", title: "Catalogue", copy: "Products, collections and campaign media", state: "Day 15" },
@@ -44,6 +46,7 @@ function messageFor(error: unknown): string {
 
 export default function AdminConsole() {
   const [phase, setPhase] = useState<ConsolePhase>("checking");
+  const [activeView, setActiveView] = useState<ConsoleView>("overview");
   const [session, setSession] = useState<AdminSession | null>(null);
   const [challenge, setChallenge] = useState<AdminLoginChallenge | null>(null);
   const [email, setEmail] = useState("owner@lumeine.local");
@@ -131,6 +134,7 @@ export default function AdminConsole() {
       }
     }
     setSession(null);
+    setActiveView("overview");
     setChallenge(null);
     setPassword("");
     setCode("");
@@ -265,11 +269,22 @@ export default function AdminConsole() {
           <p className="sidebar-label">ATELIER CONSOLE</p>
         </div>
         <nav aria-label="Admin modules">
-          <a className="is-active" href="#overview"><span>Overview</span><i>01</i></a>
+          <button
+            className={activeView === "overview" ? "is-active" : undefined}
+            type="button"
+            onClick={() => setActiveView("overview")}
+          ><span>Overview</span><i>01</i></button>
           {modules.map((module, index) => (
-            <a href={`#${module.title.toLowerCase()}`} key={module.title} aria-label={`${module.title}, opens on ${module.state}`}>
+            <button
+              className={activeView === module.title.toLowerCase() ? "is-active" : undefined}
+              type="button"
+              key={module.title}
+              aria-label={module.title === "Catalogue" ? "Open Catalogue" : `${module.title}, opens on ${module.state}`}
+              onClick={() => module.title === "Catalogue" && setActiveView("catalogue")}
+              disabled={module.title !== "Catalogue"}
+            >
               <span>{module.title}</span><i>0{index + 2}</i>
-            </a>
+            </button>
           ))}
         </nav>
         <div className="sidebar-foot">
@@ -281,7 +296,7 @@ export default function AdminConsole() {
       <section className="console-main" id="overview">
         <header className="console-topbar">
           <div>
-            <p className="topbar-kicker">OPERATIONS / OVERVIEW</p>
+            <p className="topbar-kicker">OPERATIONS / {activeView.toUpperCase()}</p>
             <p>{new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "2-digit", month: "long" }).format(new Date())}</p>
           </div>
           <div className="account-menu">
@@ -296,6 +311,18 @@ export default function AdminConsole() {
 
         {error ? <p className="form-error dashboard-error" role="alert">{error}</p> : null}
 
+        {activeView === "catalogue" ? (
+          <CatalogueWorkspace
+            onBack={() => setActiveView("overview")}
+            onSessionExpired={() => {
+              setSession(null);
+              setActiveView("overview");
+              setPhase("anonymous");
+              setError("Your secure session has expired. Sign in again.");
+            }}
+          />
+        ) : (
+          <>
         <section className="dashboard-hero">
           <div>
             <p className="eyebrow">GOOD TO SEE YOU / OWNER</p>
@@ -324,7 +351,11 @@ export default function AdminConsole() {
                 <h2>{module.title}</h2>
                 <p>{module.copy}</p>
               </div>
-              <span className="module-arrow" aria-hidden="true">↗</span>
+              {module.title === "Catalogue" ? (
+                <button className="module-launch" type="button" onClick={() => setActiveView("catalogue")}>
+                  Open Catalogue <span aria-hidden="true">↗</span>
+                </button>
+              ) : <span className="module-arrow" aria-hidden="true">↗</span>}
             </article>
           ))}
         </section>
@@ -334,6 +365,8 @@ export default function AdminConsole() {
           <span>API-BOUND / NO DIRECT DATABASE ACCESS</span>
           <Link href="/status">View system pulse →</Link>
         </footer>
+          </>
+        )}
       </section>
     </main>
   );
