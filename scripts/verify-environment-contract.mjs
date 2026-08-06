@@ -210,7 +210,12 @@ const compareSourceUsage = async (expected, name, directories, derived = []) => 
 };
 
 await compareSourceUsage(apiKeys, "API", ["apps/api/src"]);
-await compareSourceUsage(adminKeys, "admin", ["apps/admin/app"], embeddedBuildKeys);
+await compareSourceUsage(
+  adminKeys,
+  "admin",
+  ["apps/admin/app", "apps/admin/lib"],
+  embeddedBuildKeys,
+);
 await compareSourceUsage(databaseKeys, "database", ["packages/database/src"]);
 await compareSourceUsage(storefrontKeys, "storefront", ["app", "lib"], embeddedBuildKeys);
 
