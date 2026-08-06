@@ -225,10 +225,184 @@ export const CreateProductRequestSchema = z.strictObject({
   status: ProductWriteShape.status.default("draft"),
 });
 
-export const UpdateProductRequestSchema = z.strictObject(ProductWriteShape)
+export const UpdateProductRequestSchema = z.strictObject({
+  ...ProductWriteShape,
+  // Publication is intentionally available only through the dedicated,
+  // catalogue.publish-protected endpoint.
+  status: z.enum(["draft", "archived"]),
+})
   .partial()
   .strict()
   .refine((value) => Object.keys(value).length > 0, "At least one field is required");
+
+export const AdminProductMediaInputSchema = z.strictObject({
+  id: EntityIdSchema,
+  url: z.string().url().max(2048),
+  alt: z.string().trim().min(1).max(240),
+  width: z.number().int().positive().max(20_000),
+  height: z.number().int().positive().max(20_000),
+  position: z.number().int().nonnegative().max(1),
+});
+
+export const normalizeProductColourId = (name: string, hex: string): string =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, "-")
+    .replace(/^-|-$/gu, "") || `colour-${hex.slice(1).toLowerCase()}`;
+
+export const AdminProductVariantInputSchema = z
+  .strictObject({
+    sku: SkuSchema,
+    size: SizeCodeSchema,
+    colour: ProductColourSchema,
+    pricePaise: MoneyPaiseSchema.refine((value) => value > 0, "Price must be greater than zero"),
+    compareAtPricePaise: MoneyPaiseSchema.nullable().default(null),
+    openingStock: InventoryQuantitySchema,
+    active: z.boolean().default(true),
+  })
+  .superRefine((value, context) => {
+    if (
+      value.compareAtPricePaise !== null &&
+      value.compareAtPricePaise <= value.pricePaise
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["compareAtPricePaise"],
+        message: "Compare-at price must be greater than the selling price",
+      });
+    }
+  });
+
+/**
+ * Admin onboarding always creates a draft. Publication remains a separate,
+ * permission-gated action so catalogue writers cannot bypass catalogue.publish.
+ */
+export const AdminCreateProductRequestSchema = z
+  .strictObject({
+    slug: SlugSchema,
+    name: z.string().trim().min(1).max(160),
+    categorySlug: SlugSchema,
+    categoryName: z.string().trim().min(1).max(100),
+    description: z.string().trim().min(1).max(10_000),
+    fabric: z.string().trim().min(1).max(120),
+    fit: z.string().trim().min(1).max(200),
+    care: z.string().trim().min(1).max(240),
+    badge: z.enum(["new", "bestseller", "limited"]).nullable().default(null),
+    occasions: z.array(OccasionSchema).max(10).default([]),
+    tags: z.array(SlugSchema).max(30).default([]),
+    collectionSlugs: z.array(SlugSchema).max(20).default([]),
+    media: z.array(AdminProductMediaInputSchema).min(1).max(2),
+    variants: z.array(AdminProductVariantInputSchema).min(1).max(200),
+  })
+  .superRefine((value, context) => {
+    const skus = new Set<string>();
+    const options = new Set<string>();
+    for (const [index, variant] of value.variants.entries()) {
+      if (skus.has(variant.sku)) {
+        context.addIssue({
+          code: "custom",
+          path: ["variants", index, "sku"],
+          message: "Variant SKUs must be unique within a product",
+        });
+      }
+      skus.add(variant.sku);
+      const option = `${variant.size}\u0000${normalizeProductColourId(
+        variant.colour.name,
+        variant.colour.hex,
+      )}`;
+      if (options.has(option)) {
+        context.addIssue({
+          code: "custom",
+          path: ["variants", index, "colour"],
+          message: "Size and colour combinations must be unique within a product",
+        });
+      }
+      options.add(option);
+    }
+    const activeVariants = value.variants.filter((variant) => variant.active);
+    if (activeVariants.length === 0) {
+      context.addIssue({
+        code: "custom",
+        path: ["variants"],
+        message: "At least one active variant is required",
+      });
+    }
+    const activeColours = new Set(
+      activeVariants.map((variant) =>
+        normalizeProductColourId(variant.colour.name, variant.colour.hex),
+      ),
+    );
+    if (activeColours.size > 20) {
+      context.addIssue({
+        code: "custom",
+        path: ["variants"],
+        message: "A product can have at most 20 active colours",
+      });
+    }
+    const activeSizes = new Set(activeVariants.map((variant) => variant.size));
+    if (activeSizes.size > 7) {
+      context.addIssue({
+        code: "custom",
+        path: ["variants"],
+        message: "A product can have at most 7 active sizes",
+      });
+    }
+    const positions = value.media.map((item) => item.position);
+    if (new Set(positions).size !== positions.length || !positions.includes(0)) {
+      context.addIssue({
+        code: "custom",
+        path: ["media"],
+        message: "Media positions must be unique and include primary position 0",
+      });
+    }
+    const mediaIds = new Set<string>();
+    const mediaUrls = new Set<string>();
+    for (const [index, item] of value.media.entries()) {
+      if (mediaIds.has(item.id) || mediaUrls.has(item.url)) {
+        context.addIssue({
+          code: "custom",
+          path: ["media", index],
+          message: "Each uploaded image can only be attached once",
+        });
+      }
+      mediaIds.add(item.id);
+      mediaUrls.add(item.url);
+    }
+  });
+
+export const ProductImageContentTypeSchema = z.enum([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/avif",
+]);
+
+export const AdminProductMediaUploadRequestSchema = z.strictObject({
+  fileName: z.string().trim().min(1).max(160),
+  contentType: ProductImageContentTypeSchema,
+  dataBase64: z
+    .string()
+    .min(4)
+    .max(17_700_000),
+});
+
+export const AdminProductMediaUploadSchema = z.strictObject({
+  id: EntityIdSchema,
+  url: z.string().url().max(2048),
+  contentType: ProductImageContentTypeSchema,
+  width: z.number().int().positive().max(20_000),
+  height: z.number().int().positive().max(20_000),
+  bytes: z.number().int().positive().max(12_582_912),
+  originalFilename: z.string().trim().min(1).max(160),
+});
+
+export const AdminProductCreateResultSchema = z.strictObject({
+  id: EntityIdSchema,
+  slug: SlugSchema,
+  name: z.string().trim().min(1).max(160),
+  status: z.literal("draft"),
+});
 
 export type ProductStatus = z.infer<typeof ProductStatusSchema>;
 export type ProductVariant = z.infer<typeof ProductVariantSchema>;
@@ -237,3 +411,10 @@ export type ProductDetail = z.infer<typeof ProductDetailSchema>;
 export type ProductSearchQuery = z.infer<typeof ProductSearchQuerySchema>;
 export type CreateProductRequest = z.infer<typeof CreateProductRequestSchema>;
 export type UpdateProductRequest = z.infer<typeof UpdateProductRequestSchema>;
+export type AdminCreateProductRequest = z.infer<typeof AdminCreateProductRequestSchema>;
+export type AdminProductMediaInput = z.infer<typeof AdminProductMediaInputSchema>;
+export type AdminProductMediaUploadRequest = z.infer<
+  typeof AdminProductMediaUploadRequestSchema
+>;
+export type AdminProductMediaUpload = z.infer<typeof AdminProductMediaUploadSchema>;
+export type AdminProductCreateResult = z.infer<typeof AdminProductCreateResultSchema>;

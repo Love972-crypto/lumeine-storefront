@@ -33,6 +33,20 @@ export type CleanupResult = {
 
 export type ShipmentDirection = "outbound" | "reverse";
 
+export type CreateProductWithOpeningStockInput = {
+  product: Product;
+  openingStock: Readonly<Record<string, number>>;
+  actorId: string;
+  auditLog: AuditLog;
+  idempotency: IdempotencyRecord;
+  now: Date;
+};
+
+export type CreateProductWithOpeningStockResult = {
+  productId: string;
+  replayed: boolean;
+};
+
 export interface CommerceRepository {
   readonly driver: "memory" | "mysql";
   ping(): Promise<void>;
@@ -44,6 +58,9 @@ export interface CommerceRepository {
   getProductById(id: string): Promise<Product | null>;
   getProductBySlug(slug: string): Promise<Product | null>;
   saveProduct(product: Product): Promise<void>;
+  createProductWithOpeningStock(
+    input: CreateProductWithOpeningStockInput,
+  ): Promise<CreateProductWithOpeningStockResult>;
   listCollections(): Promise<Collection[]>;
   getCollectionBySlug(slug: string): Promise<Collection | null>;
 

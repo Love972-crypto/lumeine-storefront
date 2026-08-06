@@ -11,6 +11,8 @@ import {
 
 const apiRoot = resolve(import.meta.dirname, "..");
 const closureSecret = "closure-test-secret-1234567890abcdef";
+const workerStartupTimeoutMs = 10_000;
+const workerStartupPollMs = 50;
 
 const availablePort = async (): Promise<number> => {
   const probe = createServer();
@@ -56,7 +58,8 @@ const runWorkerRound = async (port: number): Promise<string> => {
 
   try {
     let ready = false;
-    for (let attempt = 0; attempt < 80; attempt += 1) {
+    const startupDeadline = Date.now() + workerStartupTimeoutMs;
+    while (Date.now() < startupDeadline) {
       if (child.exitCode !== null) break;
       try {
         const response = await fetch(`http://127.0.0.1:${port}/ready`);
@@ -75,7 +78,7 @@ const runWorkerRound = async (port: number): Promise<string> => {
       } catch {
         // The loop intentionally waits through connection-refused during startup.
       }
-      await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+      await new Promise((resolveWait) => setTimeout(resolveWait, workerStartupPollMs));
     }
     assert.equal(ready, true, output);
     const unauthorized = await fetch(`http://127.0.0.1:${port}${CLOSURE_SHUTDOWN_PATH}`, {

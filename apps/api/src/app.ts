@@ -10,6 +10,10 @@ import rateLimit from "@fastify/rate-limit";
 import {
   AddCartItemRequestSchema,
   AddWishlistItemRequestSchema,
+  AdminCreateProductRequestSchema,
+  AdminProductCreateResultSchema,
+  AdminProductMediaUploadRequestSchema,
+  AdminProductMediaUploadSchema,
   AdminApproveReturnRequestSchema,
   AdminCloseReturnRequestSchema,
   AdminConfirmManualReturnPayoutRequestSchema,
@@ -34,6 +38,7 @@ import {
   CreateReturnRequestSchema,
   GuestSessionSchema,
   InventoryAdjustmentRequestSchema,
+  normalizeProductColourId,
   OrderSchema,
   ProductDetailSchema,
   ProductListSchema,
@@ -76,6 +81,7 @@ import {
 } from "./adapters/notification.js";
 import { CommerceService, type FinancialAuditContext } from "./service.js";
 import { AdminAuthService, permissionsFor } from "./auth.js";
+import { LocalProductMediaStorage } from "./media-storage.js";
 import { hashRequest, hmacSha256, randomToken, safeEqualHex, sha256 } from "./security.js";
 import {
   CLOSURE_SHUTDOWN_HEADER,
@@ -239,6 +245,20 @@ const mediaId = (productId: string, alternate = false): string =>
   `${alternate ? "40000001" : "40000000"}-0000-4000-8000-${productId.slice(-12)}`;
 
 const media = (product: InternalProduct, alternate = false) => {
+  const authoritative = [...(product.media ?? [])]
+    .sort((left, right) => left.position - right.position)
+    .at(alternate ? 1 : 0);
+  if (authoritative) {
+    return {
+      id: authoritative.id,
+      type: authoritative.type,
+      url: authoritative.url,
+      alt: authoritative.alt,
+      width: authoritative.width,
+      height: authoritative.height,
+      position: authoritative.position,
+    };
+  }
   const url = alternate ? product.alternateImage : product.image;
   if (!url) return null;
   return {
@@ -256,7 +276,11 @@ const occasion = (value: string) => {
   const normalized = value.toLowerCase();
   if (normalized.includes("wedding")) return "wedding" as const;
   if (normalized.includes("festive")) return "festive" as const;
-  if (normalized.includes("party") || normalized.includes("cocktail")) return "evening" as const;
+  if (
+    normalized.includes("evening") ||
+    normalized.includes("party") ||
+    normalized.includes("cocktail")
+  ) return "evening" as const;
   if (normalized.includes("work")) return "work" as const;
   if (normalized.includes("brunch")) return "brunch" as const;
   if (normalized.includes("vacation")) return "vacation" as const;
@@ -282,7 +306,8 @@ const productSummary = (product: InternalProduct) => {
     primaryMedia: media(product)!,
     hoverMedia: media(product, true),
     inStock: product.inStock,
-    publishedAt: product.status === "active" ? product.createdAt : null,
+    publishedAt:
+      product.status === "active" ? product.publishedAt ?? product.updatedAt : null,
   };
 };
 
@@ -420,6 +445,11 @@ const orderContract = (order: Order) => ({
 export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyInstance> => {
   const config = loadConfig(options.config);
   const now = options.now ?? (() => new Date());
+  const mediaStorage = new LocalProductMediaStorage(
+    config.mediaUploadDir,
+    config.apiPublicOrigin,
+    config.mediaUploadMaxBytes,
+  );
   const app = Fastify({
     logger:
       options.logger === false || (options.logger === undefined && config.logLevel === "silent")
@@ -547,6 +577,7 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
     !url.startsWith("/v1/admin/") &&
     !url.startsWith("/v1/webhooks/") &&
     !url.startsWith("/v1/internal/") &&
+    !url.startsWith("/v1/media/") &&
     url !== "/v1/health" &&
     url !== "/v1/ready";
 
@@ -603,7 +634,7 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
 
   app.addHook("onSend", async (request, reply, payload) => {
     reply.header("x-request-id", request.id);
-    reply.header("cache-control", "no-store");
+    if (!reply.hasHeader("cache-control")) reply.header("cache-control", "no-store");
     return payload;
   });
 
@@ -821,15 +852,17 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
           slug: collection.slug,
           name: collection.name,
           description: collection.description || null,
-          heroMedia: {
-            id: mediaId(collection.id),
-            type: "image",
-            url: collection.image,
-            alt: collection.name,
-            width: 1600,
-            height: 1000,
-            position: 0,
-          },
+          heroMedia: collection.image
+            ? {
+                id: mediaId(collection.id),
+                type: "image",
+                url: collection.image,
+                alt: collection.name,
+                width: 1600,
+                height: 1000,
+                position: 0,
+              }
+            : null,
           productCount: collection.productCount,
           active: collection.active,
         }),
@@ -1300,15 +1333,143 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
     },
   );
 
+  app.get<{ Params: { fileName: string } }>(
+    "/v1/media/uploads/:fileName",
+    async (request, reply) => {
+      const uploaded = await mediaStorage.read(request.params.fileName);
+      return reply
+        .header("Cache-Control", "public, max-age=31536000, immutable")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Cross-Origin-Resource-Policy", "cross-origin")
+        .type(uploaded.contentType)
+        .send(uploaded.bytes);
+    },
+  );
+
+  app.post(
+    "/v1/admin/media/uploads",
+    {
+      bodyLimit: 17 * 1024 * 1024,
+      preHandler: requireAdmin("catalogue.write", true),
+    },
+    async (request, reply) => {
+      const rawUpload = asRecord(request.body ?? {}, "body");
+      if (
+        typeof rawUpload.contentType === "string" &&
+        !["image/jpeg", "image/png", "image/webp", "image/avif"].includes(
+          rawUpload.contentType,
+        )
+      ) {
+        throw new DomainError(
+          400,
+          "UNSUPPORTED_MEDIA_TYPE",
+          "Product media must be JPEG, PNG, WebP or AVIF",
+        );
+      }
+      const body = parseContract(AdminProductMediaUploadRequestSchema, request.body);
+      const uploaded = await mediaStorage.save(body);
+      await auditMutation(request, "product.media.upload", "product_media", uploaded.id, {
+        contentType: uploaded.contentType,
+        width: uploaded.width,
+        height: uploaded.height,
+        bytes: uploaded.bytes,
+      });
+      reply.code(201);
+      return success(request, validateResponse(AdminProductMediaUploadSchema, uploaded));
+    },
+  );
+
   app.get(
     "/v1/admin/products",
     { preHandler: requireAdmin("catalogue.read") },
     async (request) => success(request, await repository.listProducts(true)),
   );
+  app.post(
+    "/v1/admin/products",
+    { preHandler: requireAdmin("catalogue.write", true) },
+    async (request, reply) => {
+      const rawProduct = asRecord(request.body ?? {}, "body");
+      if (Array.isArray(rawProduct.variants)) {
+        const skus = new Set<string>();
+        const options = new Set<string>();
+        for (const candidate of rawProduct.variants) {
+          if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;
+          const variant = candidate as Record<string, unknown>;
+          if (typeof variant.sku === "string") {
+            if (skus.has(variant.sku)) {
+              throw new DomainError(409, "SKU_CONFLICT", "Variant SKUs must be unique");
+            }
+            skus.add(variant.sku);
+          }
+          const colour = variant.colour;
+          if (
+            typeof variant.size === "string" &&
+            colour &&
+            typeof colour === "object" &&
+            !Array.isArray(colour) &&
+            typeof (colour as Record<string, unknown>).name === "string"
+          ) {
+            const colourName = String((colour as Record<string, unknown>).name);
+            const colourHex = String((colour as Record<string, unknown>).hex ?? "#000000");
+            const option = `${variant.size}\u0000${normalizeProductColourId(colourName, colourHex)}`;
+            if (options.has(option)) {
+              throw new DomainError(
+                409,
+                "DUPLICATE_VARIANT_OPTION",
+                "Size and colour combinations must be unique",
+              );
+            }
+            options.add(option);
+          }
+        }
+      }
+      const body = parseContract(AdminCreateProductRequestSchema, request.body);
+      const idempotencyKey = requireString(
+        request.headers["idempotency-key"],
+        "Idempotency-Key",
+        16,
+      );
+      if (idempotencyKey.length > 180) {
+        throw new DomainError(
+          400,
+          "VALIDATION_ERROR",
+          "Idempotency-Key must be 180 characters or fewer",
+          { field: "Idempotency-Key" },
+        );
+      }
+      const verifiedMedia = await Promise.all(
+        body.media.map((item) => mediaStorage.verifyReference(item)),
+      );
+      const creation = await commerce.createProduct({ ...body, media: verifiedMedia }, {
+        adminUserId: request.adminContext!.user.id,
+        requestId: request.id,
+        idempotencyKey,
+      });
+      reply.header("Idempotent-Replay", creation.replayed ? "true" : "false");
+      reply.code(creation.replayed ? 200 : 201);
+      return success(
+        request,
+        validateResponse(AdminProductCreateResultSchema, {
+          id: creation.product.id,
+          slug: creation.product.slug,
+          name: creation.product.name,
+          status: "draft",
+        }),
+      );
+    },
+  );
   app.patch<{ Params: { productId: string } }>(
     "/v1/admin/products/:productId",
     { preHandler: requireAdmin("catalogue.write", true) },
     async (request) => {
+      const rawUpdate = asRecord(request.body ?? {}, "body");
+      if (rawUpdate.status === "active") {
+        throw new DomainError(
+          400,
+          "PRODUCT_PUBLISH_ENDPOINT_REQUIRED",
+          "Use the permission-gated product publish endpoint to publish a product",
+        );
+      }
       const body = parseContract(UpdateProductRequestSchema, request.body);
       const unsupported = Object.keys(body).filter(
         (field) => !["name", "description", "status"].includes(field),
@@ -1322,9 +1483,6 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
         );
       }
       const status = body.status;
-      if (status !== undefined && status !== "draft" && status !== "active" && status !== "archived") {
-        throw new DomainError(400, "VALIDATION_ERROR", "Product status is invalid");
-      }
       const product = await commerce.updateProduct(request.params.productId, {
         name: optionalString(body.name),
         description: optionalString(body.description),
@@ -1708,6 +1866,14 @@ export const buildApp = async (options: BuildAppOptions = {}): Promise<FastifyIn
         typeof statusCandidate === "number" && statusCandidate >= 400 ? statusCandidate : 500;
       code = statusCode === 429 ? "RATE_LIMITED" : statusCode < 500 ? "BAD_REQUEST" : "INTERNAL_ERROR";
       if (statusCode < 500 && error instanceof Error) message = error.message;
+      if (
+        statusCode === 413 &&
+        request.url.split("?")[0] === "/v1/admin/media/uploads"
+      ) {
+        code = "IMAGE_TOO_LARGE";
+        message = `Product images must be ${config.mediaUploadMaxBytes} bytes or smaller`;
+        details = { maxBytes: config.mediaUploadMaxBytes };
+      }
     }
     return reply.code(statusCode).send({
       ok: false,

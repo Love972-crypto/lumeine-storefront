@@ -1,6 +1,12 @@
 "use client";
 
-export type AdminRole = "owner" | "manager" | "catalogue_editor" | "fulfilment" | "support" | "analyst";
+import type {
+  AdminPermission as ContractAdminPermission,
+  AdminRole as ContractAdminRole,
+} from "@lumeine/contracts";
+
+export type AdminRole = ContractAdminRole;
+export type AdminPermission = ContractAdminPermission;
 
 export type AdminSession = {
   id: string;
@@ -9,7 +15,7 @@ export type AdminSession = {
     email: string;
     displayName: string;
     roles: AdminRole[];
-    permissions: string[];
+    permissions: AdminPermission[];
     twoFactorEnabled: boolean;
     active: boolean;
     lastLoginAt: string | null;
@@ -27,6 +33,58 @@ export type AdminLoginChallenge = {
 };
 
 export type AdminProductStatus = "draft" | "active" | "archived";
+
+export type AdminUploadedMedia = {
+  id: string;
+  url: string;
+  contentType: "image/jpeg" | "image/png" | "image/webp" | "image/avif";
+  width: number;
+  height: number;
+  bytes: number;
+  originalFilename: string;
+};
+
+export type AdminCreateProductInput = {
+  slug: string;
+  name: string;
+  categorySlug: string;
+  categoryName: string;
+  description: string;
+  fabric: string;
+  fit: string;
+  care: string;
+  badge: "new" | "bestseller" | "limited" | null;
+  occasions: string[];
+  tags: string[];
+  collectionSlugs: string[];
+  media: Array<{
+    id: string;
+    url: string;
+    alt: string;
+    width: number;
+    height: number;
+    position: 0 | 1;
+  }>;
+  variants: Array<{
+    sku: string;
+    size: string;
+    colour: {
+      name: string;
+      hex: string;
+    };
+    pricePaise: number;
+    compareAtPricePaise: number | null;
+    openingStock: number;
+    active: boolean;
+  }>;
+};
+
+export type AdminCreatedProduct = {
+  id: string;
+  slug: string;
+  name: string;
+  status: AdminProductStatus;
+};
 
 export type AdminProduct = {
   id: string;
@@ -349,7 +407,9 @@ async function adminRequest<T>(
   options: { mutation?: boolean } = {},
 ): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body !== undefined) headers.set("content-type", "application/json");
+  if (init.body !== undefined && !headers.has("content-type")) {
+    headers.set("content-type", "application/json");
+  }
   if (options.mutation) {
     const csrf = readCookie("lumeine_admin_csrf");
     if (!csrf) {
@@ -418,9 +478,77 @@ export function listAdminProducts(): Promise<AdminProduct[]> {
   return adminRequest<AdminProduct[]>("/admin/products");
 }
 
+function fileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("load", () => {
+      const value = typeof reader.result === "string" ? reader.result : "";
+      const separator = value.indexOf(",");
+      if (separator < 0) {
+        reject(new AdminApiError("The selected image could not be read.", 400, "INVALID_IMAGE_DATA"));
+        return;
+      }
+      resolve(value.slice(separator + 1));
+    });
+    reader.addEventListener("error", () => {
+      reject(new AdminApiError("The selected image could not be read.", 400, "INVALID_IMAGE_DATA"));
+    });
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function uploadAdminProductMedia(file: File): Promise<AdminUploadedMedia> {
+  const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
+  if (!allowedTypes.has(file.type)) {
+    throw new AdminApiError(
+      "Choose a JPEG, PNG, WebP or AVIF product image.",
+      400,
+      "UNSUPPORTED_MEDIA_TYPE",
+    );
+  }
+  if (file.size > 12 * 1024 * 1024) {
+    throw new AdminApiError(
+      "Product images must be 12 MB or smaller.",
+      413,
+      "IMAGE_TOO_LARGE",
+    );
+  }
+  const dataBase64 = await fileAsBase64(file);
+  return adminRequest<AdminUploadedMedia>(
+    "/admin/media/uploads",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        fileName: file.name,
+        contentType: file.type,
+        dataBase64,
+      }),
+    },
+    { mutation: true },
+  );
+}
+
+export function createAdminProduct(
+  input: AdminCreateProductInput,
+  idempotencyKey: string,
+): Promise<AdminCreatedProduct> {
+  if (idempotencyKey.length < 16 || idempotencyKey.length > 180) {
+    throw new AdminApiError("The product draft key is invalid. Start a fresh product draft.", 400, "INVALID_IDEMPOTENCY_KEY");
+  }
+  return adminRequest<AdminCreatedProduct>(
+    "/admin/products",
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(input),
+    },
+    { mutation: true },
+  );
+}
+
 export function updateAdminProduct(
   productId: string,
-  patch: { name?: string; description?: string; status?: AdminProductStatus },
+  patch: { name?: string; description?: string; status?: "draft" | "archived" },
 ): Promise<AdminProduct> {
   return adminRequest<AdminProduct>(
     `/admin/products/${encodeURIComponent(productId)}`,
@@ -584,9 +712,28 @@ export function retryAdminOutboxMessage(messageId: string): Promise<AdminOutboxM
 }
 
 export function adminMediaUrl(value: string): string {
-  if (/^https?:\/\//u.test(value)) return value;
+  if (/^https?:\/\//u.test(value)) {
+    try {
+      const url = new URL(value);
+      if (
+        typeof window !== "undefined" &&
+        url.pathname.startsWith("/v1/media/") &&
+        ["localhost", "127.0.0.1"].includes(url.hostname)
+      ) {
+        const apiUrl = new URL(adminApiBase());
+        url.protocol = apiUrl.protocol;
+        url.host = apiUrl.host;
+      }
+      return url.toString();
+    } catch {
+      return value;
+    }
+  }
   if (typeof window === "undefined") return value;
   const normalized = value.startsWith("/") ? value : `/${value}`;
+  if (normalized.startsWith("/v1/media/")) {
+    return new URL(normalized, new URL(adminApiBase()).origin).toString();
+  }
   return `${window.location.protocol}//${window.location.hostname}:3000${normalized}`;
 }
 

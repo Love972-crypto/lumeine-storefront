@@ -8,6 +8,10 @@ import {
   AdminVerifyTwoFactorRequestSchema,
 } from "./admin.js";
 import {
+  AdminCreateProductRequestSchema,
+  AdminProductCreateResultSchema,
+  AdminProductMediaUploadRequestSchema,
+  AdminProductMediaUploadSchema,
   CollectionSummarySchema,
   CreateProductRequestSchema,
   ProductDetailSchema,
@@ -85,6 +89,10 @@ export const OPENAPI_COMPONENT_SCHEMAS = {
   CollectionSummary: CollectionSummarySchema,
   CollectionList: z.array(CollectionSummarySchema).max(1_000),
   CreateProductRequest: CreateProductRequestSchema,
+  AdminCreateProductRequest: AdminCreateProductRequestSchema,
+  AdminProductMediaUploadRequest: AdminProductMediaUploadRequestSchema,
+  AdminProductMediaUpload: AdminProductMediaUploadSchema,
+  AdminProductCreateResult: AdminProductCreateResultSchema,
   UpdateProductRequest: UpdateProductRequestSchema,
   InventorySnapshot: InventorySnapshotSchema,
   InventoryAdjustmentRequest: InventoryAdjustmentRequestSchema,
@@ -200,6 +208,9 @@ export const OPENAPI_ENDPOINTS = {
   adminLogout: endpoint("POST", API_PATHS.adminLogout, "adminLogout", "Admin Auth", "admin"),
 
   listAdminProducts: endpoint("GET", API_PATHS.adminProducts, "listAdminProducts", "Admin Catalogue", "admin", { querySchema: "ProductSearchQuery", responseSchema: "ProductList" }),
+  createAdminProduct: endpoint("POST", API_PATHS.adminProducts, "createAdminProduct", "Admin Catalogue", "admin", { requestSchema: "AdminCreateProductRequest", responseSchema: "AdminProductCreateResult" }),
+  uploadAdminProductMedia: endpoint("POST", API_PATHS.adminMediaUploads, "uploadAdminProductMedia", "Admin Catalogue", "admin", { requestSchema: "AdminProductMediaUploadRequest", responseSchema: "AdminProductMediaUpload" }),
+  getProductMediaUpload: endpoint("GET", API_PATHS.mediaUploadByFileName, "getProductMediaUpload", "Catalogue Media", "public"),
   updateAdminProduct: endpoint("PATCH", API_PATHS.adminProductById, "updateAdminProduct", "Admin Catalogue", "admin", { requestSchema: "UpdateProductRequest", responseSchema: "ProductDetail" }),
   publishAdminProduct: endpoint("POST", API_PATHS.adminProductPublish, "publishAdminProduct", "Admin Catalogue", "admin"),
   listAdminInventory: endpoint("GET", API_PATHS.adminInventory, "listAdminInventory", "Admin Inventory", "admin"),

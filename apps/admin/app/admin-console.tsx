@@ -7,8 +7,10 @@ import {
   type AdminLoginChallenge,
   type AdminSession,
   beginAdminLogin,
+  createAdminProduct,
   logoutAdmin,
   readAdminSession,
+  uploadAdminProductMedia,
   verifyAdminTwoFactor,
 } from "../lib/admin-api";
 import CatalogueWorkspace from "./catalogue-workspace";
@@ -322,6 +324,8 @@ export default function AdminConsole() {
         {activeView === "catalogue" ? (
           <CatalogueWorkspace
             onBack={() => setActiveView("overview")}
+            onCreateProduct={createAdminProduct}
+            onUploadProductImage={(file) => uploadAdminProductMedia(file)}
             onSessionExpired={() => {
               setSession(null);
               setActiveView("overview");

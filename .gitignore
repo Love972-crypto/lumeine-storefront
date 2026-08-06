@@ -47,6 +47,8 @@ next-env.d.ts
 /.wrangler/
 /outputs/
 /work/
+/.data/
+**/.data/
 
 # generated high-resolution masters; deploy the optimized WebP derivatives
 /public/images/**/*.png

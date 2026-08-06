@@ -9,6 +9,7 @@ import {
   AddCartItemRequestSchema,
   AddressInputSchema,
   AdminAuditLogSchema,
+  AdminCreateProductRequestSchema,
   AdminCloseReturnRequestSchema,
   AdminConfirmManualReturnPayoutRequestSchema,
   AdminInspectReturnRequestSchema,
@@ -186,7 +187,7 @@ test("catalogue PATCH keeps omitted create defaults absent", () => {
   const patch = {
     name: "Noor Zari Straight Suit",
     description: "Updated catalogue copy.",
-    status: "active",
+    status: "draft",
   };
   assert.deepEqual(UpdateProductRequestSchema.parse(patch), patch);
   assert.equal(UpdateProductRequestSchema.safeParse({}).success, false);
@@ -194,6 +195,7 @@ test("catalogue PATCH keeps omitted create defaults absent", () => {
     UpdateProductRequestSchema.safeParse({ ...patch, unknownField: true }).success,
     false,
   );
+  assert.equal(UpdateProductRequestSchema.safeParse({ status: "active" }).success, false);
 });
 
 test("Razorpay webhook payload requires the event's primary entity", () => {
@@ -243,6 +245,15 @@ test("endpoint templates, concrete builders, OpenAPI registry, and owner RBAC st
   );
   assert.ok(OPENAPI_COMPONENT_SCHEMAS.CreateOrderRequest);
   assert.ok(OPENAPI_COMPONENT_SCHEMAS.RazorpayWebhook);
+  assert.ok(OPENAPI_COMPONENT_SCHEMAS.AdminCreateProductRequest);
+  assert.ok(OPENAPI_COMPONENT_SCHEMAS.AdminProductCreateResult);
+  assert.ok(OPENAPI_COMPONENT_SCHEMAS.AdminProductMediaUploadRequest);
+  assert.equal(OPENAPI_ENDPOINTS.createAdminProduct.path, API_PATHS.adminProducts);
+  assert.equal(OPENAPI_ENDPOINTS.uploadAdminProductMedia.path, API_PATHS.adminMediaUploads);
+  assert.equal(
+    apiPathBuilders.mediaUploadByFileName("media image.webp"),
+    "/v1/media/uploads/media%20image.webp",
+  );
   assert.equal(API_PATHS.adminReturnInspect, "/v1/admin/returns/{returnId}/inspect");
   assert.equal(
     apiPathBuilders.adminReturnRefund(CART_ID),
@@ -268,6 +279,139 @@ test("endpoint templates, concrete builders, OpenAPI registry, and owner RBAC st
   assert.equal(OPENAPI_ENDPOINTS.closeAdminReturn.path, API_PATHS.adminReturnClose);
   assert.ok(ROLE_PERMISSIONS.owner.includes("payments.refund"));
   assert.ok(ROLE_PERMISSIONS.owner.includes("admin.users.write"));
+});
+
+test("admin product onboarding is draft-only with unique variants and opening stock", () => {
+  const request = {
+    slug: "meher-rose-suit",
+    name: "Meher Rose Suit",
+    categorySlug: "suit-sets",
+    categoryName: "Suit Sets",
+    description: "A complete product description for admin catalogue onboarding.",
+    fabric: "Silk blend",
+    fit: "Tailored",
+    care: "Dry clean only",
+    media: [{
+      id: "11111111-1111-4111-8111-111111111111",
+      url: "https://api.lumeine.test/v1/media/uploads/11111111-1111-4111-8111-111111111111.webp",
+      alt: "Model wearing the Meher rose suit",
+      width: 1600,
+      height: 2000,
+      position: 0,
+    }],
+    variants: [{
+      sku: "LUM-MEHER-ROSE-XS",
+      size: "XS",
+      colour: { name: "Rose", hex: "#B45A72" },
+      pricePaise: 799_000,
+      compareAtPricePaise: 899_000,
+      openingStock: 8,
+    }],
+  };
+  const parsed = AdminCreateProductRequestSchema.parse(request);
+  assert.equal(parsed.badge, null);
+  assert.deepEqual(parsed.occasions, []);
+  assert.equal(parsed.variants[0].active, true);
+  assert.equal("status" in parsed, false);
+  assert.equal(
+    AdminCreateProductRequestSchema.safeParse({
+      ...request,
+      fit: "F".repeat(200),
+      fabric: "T".repeat(120),
+      care: "C".repeat(240),
+    }).success,
+    true,
+    "admin copy boundaries must remain publishable through the public presenter",
+  );
+  for (const overLimit of [
+    { fit: "F".repeat(201) },
+    { fabric: "T".repeat(121) },
+    { care: "C".repeat(241) },
+  ]) {
+    assert.equal(
+      AdminCreateProductRequestSchema.safeParse({ ...request, ...overLimit }).success,
+      false,
+    );
+  }
+  assert.equal(
+    AdminCreateProductRequestSchema.safeParse({
+      ...request,
+      variants: request.variants.map((variant) => ({ ...variant, active: false })),
+    }).success,
+    false,
+    "at least one active variant is required for public colours, sizes and pricing",
+  );
+  assert.equal(
+    AdminCreateProductRequestSchema.safeParse({
+      ...request,
+      variants: Array.from({ length: 21 }, (_, index) => ({
+        ...request.variants[0],
+        sku: `LUM-MEHER-COLOUR-${index.toString().padStart(2, "0")}`,
+        colour: {
+          name: `Colour ${index.toString().padStart(2, "0")}`,
+          hex: `#${index.toString(16).padStart(6, "0")}`,
+        },
+      })),
+    }).success,
+    false,
+    "public summaries support at most 20 active colours",
+  );
+  assert.equal(
+    AdminCreateProductRequestSchema.safeParse({
+      ...request,
+      variants: ["XS", "S", "M", "L", "XL", "2XL", "3XL", "One Size"].map(
+        (size, index) => ({
+          ...request.variants[0],
+          sku: `LUM-MEHER-SIZE-${index.toString().padStart(2, "0")}`,
+          size,
+        }),
+      ),
+    }).success,
+    false,
+    "public summaries support at most 7 active sizes",
+  );
+  assert.equal(
+    AdminCreateProductRequestSchema.safeParse({ ...request, status: "active" }).success,
+    false,
+  );
+  assert.equal(
+    AdminCreateProductRequestSchema.safeParse({
+      ...request,
+      variants: [request.variants[0], request.variants[0]],
+    }).success,
+    false,
+  );
+  assert.equal(
+    AdminCreateProductRequestSchema.safeParse({
+      ...request,
+      media: [{ ...request.media[0], id: undefined }],
+    }).success,
+    false,
+    "product media must carry the upload id",
+  );
+  assert.equal(
+    AdminCreateProductRequestSchema.safeParse({
+      ...request,
+      media: [request.media[0], { ...request.media[0], position: 1 }],
+    }).success,
+    false,
+    "the same upload cannot be reused as primary and alternate media",
+  );
+  assert.equal(
+    AdminCreateProductRequestSchema.safeParse({
+      ...request,
+      variants: [
+        { ...request.variants[0], colour: { name: "Wine Red", hex: "#6B2F45" } },
+        {
+          ...request.variants[0],
+          sku: "LUM-MEHER-ROSE-XS-2",
+          colour: { name: "Wine-Red", hex: "#6B2F45" },
+        },
+      ],
+    }).success,
+    false,
+    "colour option normalization must match the persisted colour id",
+  );
 });
 
 test("shared RBAC registry is complete, unique, and least-privilege", () => {

@@ -1,5 +1,17 @@
 import type { AppConfig } from "./config.js";
 import {
+  EntityIdSchema,
+  HexColourSchema,
+  IsoDateTimeSchema,
+  MoneyPaiseSchema,
+  ProductMediaSchema,
+  SizeCodeSchema,
+  SkuSchema,
+  SlugSchema,
+  normalizeProductColourId,
+  type AdminCreateProductRequest,
+} from "@lumeine/contracts";
+import {
   DomainError,
   type Address,
   type AuditLog,
@@ -8,6 +20,7 @@ import {
   type Order,
   type Payment,
   type Product,
+  type ProductMedia,
   type ProductStatus,
   type Refund,
   type ReturnRequest,
@@ -38,6 +51,10 @@ type CatalogueQuery = {
   sort?: string;
   page?: number;
   pageSize?: number;
+};
+
+type VerifiedAdminCreateProductRequest = Omit<AdminCreateProductRequest, "media"> & {
+  media: ProductMedia[];
 };
 
 /** Request actor data plus a replay-stable operation key supplied by an admin route. */
@@ -108,6 +125,127 @@ export class CommerceService {
     readonly outbox: OutboxProcessor,
     readonly now: () => Date,
   ) {}
+
+  private assertProductReadyForPublication(product: Product): void {
+    const issues: Array<{ field: string; message: string }> = [];
+    const bounded = (
+      field: string,
+      value: string,
+      minimum: number,
+      maximum: number,
+      nullableWhenEmpty = false,
+    ) => {
+      const normalized = value.trim();
+      if (nullableWhenEmpty && value.length === 0) return;
+      if (normalized.length < minimum || normalized.length > maximum) {
+        issues.push({ field, message: `Must contain ${minimum}-${maximum} characters` });
+      }
+    };
+    const schemaCheck = (
+      field: string,
+      value: unknown,
+      schema: { safeParse(candidate: unknown): { success: boolean } },
+    ) => {
+      if (!schema.safeParse(value).success) issues.push({ field, message: "Invalid value" });
+    };
+    const absoluteUrl = (field: string, value: string | null) => {
+      if (value === null) return;
+      try {
+        const parsed = new URL(value);
+        if (
+          (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+          value.length > 2_048
+        ) {
+          throw new Error("unsupported URL");
+        }
+      } catch {
+        issues.push({ field, message: "Must be an absolute HTTP(S) URL" });
+      }
+    };
+
+    schemaCheck("id", product.id, EntityIdSchema);
+    schemaCheck("slug", product.slug, SlugSchema);
+    schemaCheck("category", product.category, SlugSchema);
+    schemaCheck("createdAt", product.createdAt, IsoDateTimeSchema);
+    schemaCheck("updatedAt", product.updatedAt, IsoDateTimeSchema);
+    if (product.publishedAt) schemaCheck("publishedAt", product.publishedAt, IsoDateTimeSchema);
+    bounded("name", product.name, 1, 160);
+    bounded("categoryLabel", product.categoryLabel, 1, 100);
+    bounded("description", product.description, 1, 10_000);
+    bounded("fit", product.fit, 1, 200, true);
+    bounded("fabric", product.fabric, 1, 120);
+    bounded("care", product.care, 1, 240);
+    absoluteUrl("image", product.image);
+    absoluteUrl("alternateImage", product.alternateImage);
+    if (product.collectionSlugs.length > 20) {
+      issues.push({ field: "collectionSlugs", message: "At most 20 collections are supported" });
+    }
+    for (const [index, slug] of product.collectionSlugs.entries()) {
+      schemaCheck(`collectionSlugs.${index}`, slug, SlugSchema);
+    }
+
+    const authoritativeMedia = [...(product.media ?? [])].sort(
+      (left, right) => left.position - right.position,
+    );
+    for (const [index, media] of authoritativeMedia.entries()) {
+      schemaCheck(`media.${index}`, {
+        id: media.id,
+        type: media.type,
+        url: media.url,
+        alt: media.alt,
+        width: media.width,
+        height: media.height,
+        position: media.position,
+      }, ProductMediaSchema);
+    }
+
+    const activeVariants = product.variants.filter((variant) => variant.active);
+    if (activeVariants.length < 1 || activeVariants.length > 200) {
+      issues.push({ field: "variants", message: "Must contain 1-200 active variants" });
+    }
+    const activeColours = new Set(activeVariants.map((variant) => variant.colorId));
+    if (activeColours.size > 20) {
+      issues.push({ field: "variants", message: "At most 20 active colours are supported" });
+    }
+    const activeSizes = new Set(activeVariants.map((variant) => variant.size));
+    if (activeSizes.size > 7) {
+      issues.push({ field: "variants", message: "At most 7 active sizes are supported" });
+    }
+    for (const [index, variant] of activeVariants.entries()) {
+      schemaCheck(`variants.${index}.id`, variant.id, EntityIdSchema);
+      schemaCheck(`variants.${index}.productId`, variant.productId, EntityIdSchema);
+      if (variant.productId !== product.id) {
+        issues.push({ field: `variants.${index}.productId`, message: "Must match product id" });
+      }
+      schemaCheck(`variants.${index}.sku`, variant.sku, SkuSchema);
+      schemaCheck(`variants.${index}.size`, variant.size, SizeCodeSchema);
+      schemaCheck(`variants.${index}.colour.hex`, variant.colorHex, HexColourSchema);
+      bounded(`variants.${index}.colour.name`, variant.colorName, 1, 50);
+      schemaCheck(`variants.${index}.pricePaise`, variant.pricePaise, MoneyPaiseSchema);
+      if (variant.compareAtPaise !== null) {
+        schemaCheck(
+          `variants.${index}.compareAtPricePaise`,
+          variant.compareAtPaise,
+          MoneyPaiseSchema,
+        );
+        if (variant.compareAtPaise <= variant.pricePaise) {
+          issues.push({
+            field: `variants.${index}.compareAtPricePaise`,
+            message: "Must be greater than the selling price",
+          });
+        }
+      }
+    }
+
+    if (issues.length > 0) {
+      throw new DomainError(
+        409,
+        "PRODUCT_NOT_READY",
+        "Product cannot be published because its public catalogue data is invalid",
+        { issues },
+      );
+    }
+  }
 
   private financialAudit(
     context: FinancialAuditContext | undefined,
@@ -2086,10 +2224,113 @@ export class CommerceService {
     if (!product) throw new DomainError(404, "PRODUCT_NOT_FOUND", "Product was not found");
     if (patch.name !== undefined) product.name = patch.name;
     if (patch.description !== undefined) product.description = patch.description;
+    const updatedAt = this.now().toISOString();
+    if (patch.status === "active") {
+      this.assertProductReadyForPublication(product);
+      if (product.status !== "active" || !product.publishedAt) {
+        product.publishedAt = updatedAt;
+      }
+    }
     if (patch.status !== undefined) product.status = patch.status;
-    product.updatedAt = this.now().toISOString();
+    product.updatedAt = updatedAt;
     await this.repository.saveProduct(product);
     return product;
+  }
+
+  async createProduct(
+    input: VerifiedAdminCreateProductRequest,
+    actor: { adminUserId: string; requestId: string; idempotencyKey: string },
+  ) {
+    const timestamp = this.now();
+    const createdAt = timestamp.toISOString();
+    const productId = this.repository.nextId("product");
+    const sortedMedia = [...input.media].sort((left, right) => left.position - right.position);
+    const openingStock: Record<string, number> = {};
+    const variants = input.variants.map((variant) => {
+      const variantId = this.repository.nextId("variant");
+      openingStock[variantId] = variant.openingStock;
+      return {
+        id: variantId,
+        productId,
+        sku: variant.sku,
+        size: variant.size,
+        colorId: normalizeProductColourId(variant.colour.name, variant.colour.hex),
+        colorName: variant.colour.name,
+        colorHex: variant.colour.hex.toUpperCase(),
+        pricePaise: variant.pricePaise,
+        compareAtPaise: variant.compareAtPricePaise,
+        active: variant.active,
+      };
+    });
+    const product: Product = {
+      id: productId,
+      slug: input.slug,
+      name: input.name,
+      category: input.categorySlug,
+      categoryLabel: input.categoryName,
+      description: input.description,
+      fabric: input.fabric,
+      fit: input.fit,
+      care: input.care,
+      image: sortedMedia[0]!.url,
+      alternateImage: sortedMedia[1]?.url ?? null,
+      media: sortedMedia,
+      badge:
+        input.badge === "new"
+          ? "New"
+          : input.badge === "bestseller"
+            ? "Bestseller"
+            : input.badge === "limited"
+              ? "Limited"
+              : null,
+      occasions: input.occasions,
+      tags: [...new Set(input.tags)],
+      collectionSlugs: [...new Set(input.collectionSlugs)],
+      status: "draft",
+      variants,
+      publishedAt: null,
+      createdAt,
+      updatedAt: createdAt,
+    };
+    const creation = await this.repository.createProductWithOpeningStock({
+      product,
+      openingStock,
+      actorId: actor.adminUserId,
+      auditLog: {
+        id: this.repository.nextId("audit"),
+        actorId: actor.adminUserId,
+        action: "product.create",
+        resourceType: "product",
+        resourceId: productId,
+        requestId: actor.requestId,
+        metadata: {
+          slug: product.slug,
+          status: "draft",
+          variantCount: variants.length,
+          mediaCount: sortedMedia.length,
+          openingStock: Object.values(openingStock).reduce((total, stock) => total + stock, 0),
+        },
+        createdAt,
+      },
+      idempotency: {
+        scope: `admin-product-create:${actor.adminUserId}`,
+        key: actor.idempotencyKey,
+        requestHash: hashRequest(input),
+        resourceId: productId,
+        createdAt,
+      },
+      now: timestamp,
+    });
+    return {
+      product: await this.getAdminProduct(creation.productId),
+      replayed: creation.replayed,
+    };
+  }
+
+  async getAdminProduct(productId: string) {
+    const product = await this.repository.getProductById(productId);
+    if (!product) throw new DomainError(404, "PRODUCT_NOT_FOUND", "Product was not found");
+    return this.presentProduct(product);
   }
 
   async audit(input: Omit<AuditLog, "id" | "createdAt">): Promise<void> {

@@ -11,10 +11,20 @@ import {
   publishAdminProduct,
   updateAdminProduct,
 } from "../lib/admin-api";
+import ProductCreationWorkspace, {
+  type CreatedProductSummary,
+  type NewProductInput,
+  type ProductCreationSubmitHandler,
+  type ProductImageSlot,
+  type ProductImageUpload,
+  type ProductImageUploadHandler,
+} from "./product-creation-workspace";
 
 type CatalogueWorkspaceProps = {
   onBack: () => void;
   onSessionExpired: () => void;
+  onCreateProduct?: ProductCreationSubmitHandler;
+  onUploadProductImage?: ProductImageUploadHandler;
 };
 
 type EditorDraft = {
@@ -46,7 +56,12 @@ function errorMessage(error: unknown): string {
   return "The catalogue operation could not be completed.";
 }
 
-export default function CatalogueWorkspace({ onBack, onSessionExpired }: CatalogueWorkspaceProps) {
+export default function CatalogueWorkspace({
+  onBack,
+  onSessionExpired,
+  onCreateProduct,
+  onUploadProductImage,
+}: CatalogueWorkspaceProps) {
   const [products, setProducts] = useState<AdminProduct[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<EditorDraft | null>(null);
@@ -57,7 +72,11 @@ export default function CatalogueWorkspace({ onBack, onSessionExpired }: Catalog
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmPublish, setConfirmPublish] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createdProductId, setCreatedProductId] = useState<string | null>(null);
   const editorRef = useRef<HTMLElement>(null);
+  const addProductRef = useRef<HTMLButtonElement>(null);
+  const restoreCreationFocus = useRef(false);
 
   async function loadCatalogue(preferredId?: string) {
     setLoading(true);
@@ -89,6 +108,13 @@ export default function CatalogueWorkspace({ onBack, onSessionExpired }: Catalog
     // The initial load intentionally runs once per workspace mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!creating && restoreCreationFocus.current) {
+      restoreCreationFocus.current = false;
+      addProductRef.current?.focus();
+    }
+  }, [creating]);
 
   const selected = products.find((product) => product.id === selectedId) ?? null;
 
@@ -143,7 +169,9 @@ export default function CatalogueWorkspace({ onBack, onSessionExpired }: Catalog
       const updated = await updateAdminProduct(selected.id, {
         name: draft.name.trim(),
         description: draft.description.trim(),
-        status: draft.status,
+        ...(selected.status !== draft.status && draft.status !== "active"
+          ? { status: draft.status }
+          : {}),
       });
       replaceProduct(updated);
       setNotice("Catalogue changes saved and audited.");
@@ -179,6 +207,63 @@ export default function CatalogueWorkspace({ onBack, onSessionExpired }: Catalog
     }
   }
 
+  async function createProduct(input: NewProductInput, idempotencyKey: string): Promise<CreatedProductSummary> {
+    if (!onCreateProduct) {
+      throw new Error("The new-product service is not connected. Refresh the console and try again.");
+    }
+    try {
+      return await onCreateProduct(input, idempotencyKey);
+    } catch (createError) {
+      if (createError instanceof AdminApiError && createError.status === 401) {
+        onSessionExpired();
+      }
+      throw createError;
+    }
+  }
+
+  async function uploadProductImage(file: File, slot: ProductImageSlot): Promise<ProductImageUpload> {
+    if (!onUploadProductImage) {
+      throw new Error("The media upload service is not connected. Refresh the console and try again.");
+    }
+    try {
+      return await onUploadProductImage(file, slot);
+    } catch (uploadError) {
+      if (uploadError instanceof AdminApiError && uploadError.status === 401) {
+        onSessionExpired();
+      }
+      throw uploadError;
+    }
+  }
+
+  async function publishCreatedProduct(productId: string): Promise<CreatedProductSummary> {
+    try {
+      const published = await publishAdminProduct(productId);
+      return { id: published.id, name: published.name, status: published.status };
+    } catch (publishError) {
+      if (publishError instanceof AdminApiError && publishError.status === 401) {
+        onSessionExpired();
+      }
+      throw publishError;
+    }
+  }
+
+  if (creating) {
+    return (
+      <ProductCreationWorkspace
+        onCancel={() => {
+          restoreCreationFocus.current = true;
+          setCreating(false);
+          void loadCatalogue(createdProductId ?? undefined);
+          setCreatedProductId(null);
+        }}
+        onSubmit={createProduct}
+        onUploadImage={uploadProductImage}
+        onPublishProduct={publishCreatedProduct}
+        onComplete={(product) => setCreatedProductId(product.id)}
+      />
+    );
+  }
+
   return (
     <section className="catalogue-workspace" aria-labelledby="catalogue-title">
       <header className="workspace-heading">
@@ -187,11 +272,18 @@ export default function CatalogueWorkspace({ onBack, onSessionExpired }: Catalog
           <p className="eyebrow">CATALOGUE / MASTER EDIT</p>
           <h1 id="catalogue-title">Every look,<br />in focus.</h1>
         </div>
-        <div className="catalogue-counts" aria-label="Catalogue status counts">
-          <div><span>TOTAL</span><strong>{counts.total}</strong></div>
-          <div><span>LIVE</span><strong>{counts.active}</strong></div>
-          <div><span>DRAFT</span><strong>{counts.draft}</strong></div>
-          <div><span>ARCHIVED</span><strong>{counts.archived}</strong></div>
+        <div className="catalogue-heading-actions">
+          <button ref={addProductRef} type="button" className="add-product-button" onClick={() => setCreating(true)}>
+            <span aria-hidden="true">＋</span>
+            <span><strong>Add new product</strong><small>Real imagery · variants · opening stock</small></span>
+            <i aria-hidden="true">→</i>
+          </button>
+          <div className="catalogue-counts" aria-label="Catalogue status counts">
+            <div><span>TOTAL</span><strong>{counts.total}</strong></div>
+            <div><span>LIVE</span><strong>{counts.active}</strong></div>
+            <div><span>DRAFT</span><strong>{counts.draft}</strong></div>
+            <div><span>ARCHIVED</span><strong>{counts.archived}</strong></div>
+          </div>
         </div>
       </header>
 
@@ -298,7 +390,7 @@ export default function CatalogueWorkspace({ onBack, onSessionExpired }: Catalog
                         value={draft.status}
                         onChange={(event) => setDraft({ ...draft, status: event.target.value as AdminProductStatus })}
                       >
-                        <option value="active">Published</option>
+                        {selected.status === "active" ? <option value="active">Published</option> : null}
                         <option value="draft">Draft</option>
                         <option value="archived">Archived</option>
                       </select>

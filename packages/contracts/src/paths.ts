@@ -33,6 +33,8 @@ export const API_PATHS = {
   adminSession: "/v1/admin/auth/session",
   adminLogout: "/v1/admin/auth/logout",
   adminProducts: "/v1/admin/products",
+  adminMediaUploads: "/v1/admin/media/uploads",
+  mediaUploadByFileName: "/v1/media/uploads/{fileName}",
   adminProductById: "/v1/admin/products/{productId}",
   adminProductPublish: "/v1/admin/products/{productId}/publish",
   adminInventory: "/v1/admin/inventory",
@@ -78,6 +80,8 @@ export const apiPathBuilders = {
     "/v1/admin/products/" + segment(productId),
   adminProductPublish: (productId: string) =>
     "/v1/admin/products/" + segment(productId) + "/publish",
+  mediaUploadByFileName: (fileName: string) =>
+    "/v1/media/uploads/" + segment(fileName),
   adminOrderById: (orderId: string) =>
     "/v1/admin/orders/" + segment(orderId),
   adminOrderShipment: (orderId: string) =>

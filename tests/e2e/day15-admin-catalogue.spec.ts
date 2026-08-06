@@ -151,6 +151,7 @@ test.describe.serial("Day 15 admin catalogue workspace", () => {
       await page.getByRole("button", { name: "Save audited changes" }).click();
       const savedRequest = await updateRequest;
       expect(savedRequest.headers()["x-lumeine-admin-csrf"]).toBeTruthy();
+      expect(savedRequest.postDataJSON()).not.toHaveProperty("status");
       await expect(page.getByRole("status")).toContainText("saved and audited");
 
       const publicRenamed = await page.request.get(`${apiOrigin}/v1/products/noor-zari-straight-suit`);
@@ -158,7 +159,11 @@ test.describe.serial("Day 15 admin catalogue workspace", () => {
       expect((await publicRenamed.json()).data.name).toBe(qaName);
 
       await page.getByLabel("Lifecycle").last().selectOption("draft");
+      const draftRequest = page.waitForRequest((request) =>
+        request.method() === "PATCH" && request.url().includes("/v1/admin/products/"),
+      );
       await page.getByRole("button", { name: "Save audited changes" }).click();
+      expect((await draftRequest).postDataJSON()).toMatchObject({ status: "draft" });
       await expect(page.getByRole("button", { name: "Publish product" })).toBeVisible();
       const hiddenPublic = await page.request.get(`${apiOrigin}/v1/products/noor-zari-straight-suit`, { failOnStatusCode: false });
       expect(hiddenPublic.status()).toBe(404);
@@ -189,10 +194,18 @@ test.describe.serial("Day 15 admin catalogue workspace", () => {
     await expect(page.getByRole("heading", { name: "Atelier access." })).toBeVisible();
   });
 
-  test("keeps media and variant fields inspection-only in the current API slice", async ({}, testInfo) => {
+  test("keeps existing variants inspection-only while secure onboarding owns uploads", async ({}, testInfo) => {
     test.skip(testInfo.project.name !== "chrome-1440x900", "Run source contract once");
     const implementation = await readFile("apps/admin/app/catalogue-workspace.tsx", "utf8");
+    const creation = await readFile("apps/admin/app/product-creation-workspace.tsx", "utf8");
+    const apiClient = await readFile("apps/admin/lib/admin-api.ts", "utf8");
     expect(implementation).toContain("VARIANTS / READ-ONLY");
-    expect(implementation).not.toContain("type=\"file\"");
+    expect(implementation).toContain("ProductCreationWorkspace");
+    expect(creation).toContain('type="file"');
+    expect(creation).toContain('accept="image/jpeg,image/png,image/webp,image/avif"');
+    expect(creation).toContain("onUploadImage");
+    expect(apiClient).toContain("uploadAdminProductMedia");
+    expect(apiClient).toContain('"/admin/media/uploads"');
+    expect(apiClient).toMatch(/uploadAdminProductMedia[\s\S]*?\{ mutation: true \}/u);
   });
 });

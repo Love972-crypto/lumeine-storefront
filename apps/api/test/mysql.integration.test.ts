@@ -231,6 +231,459 @@ test("memory and MySQL repositories share guest cart and wishlist CAS behavior",
   }
 });
 
+test("memory and MySQL atomically create a draft product with opening inventory and audit", async (t) => {
+  const factories: Array<[string, () => CommerceRepository]> = [
+    ["memory", () => new InMemoryCommerceRepository()],
+    ["mysql", () => makeMySql()],
+  ];
+  for (const [driver, factory] of factories) {
+    await t.test(driver, async () => {
+      const repository = factory();
+      try {
+        const createdAt = iso();
+        const actorId = repository.nextId("admin");
+        const admin: AdminUser = {
+          id: actorId,
+          email: `${randomUUID()}@lumeine.test`,
+          displayName: "Product Onboarding Owner",
+          passwordSalt: unique("salt"),
+          passwordHash: unique("hash"),
+          totpSecret: "JBSWY3DPEHPK3PXP",
+          roles: ["owner"],
+          active: true,
+          failedLoginCount: 0,
+          lockedUntil: null,
+          lastLoginAt: null,
+          createdAt,
+        };
+        await repository.saveAdminUser(admin);
+        const productId = repository.nextId("product");
+        const variantId = repository.nextId("variant");
+        const suffix = randomUUID();
+        const product: Product = {
+          id: productId,
+          slug: `mysql-parity-${suffix}`,
+          name: "MySQL Parity Product",
+          category: "suit-sets",
+          categoryLabel: "Suit Sets",
+          description: "A durable product onboarding repository parity fixture.",
+          fabric: "Silk blend",
+          fit: "Tailored",
+          care: "Dry clean only",
+          image: "https://media.example.test/products/parity-primary.webp",
+          alternateImage: null,
+          media: [{
+            id: randomUUID(),
+            type: "image",
+            url: "https://media.example.test/products/parity-primary.webp",
+            alt: "MySQL parity product primary view",
+            width: 1600,
+            height: 2000,
+            position: 0,
+            contentType: "image/webp",
+            bytes: 123_456,
+            storageKey: `parity/${suffix}.webp`,
+          }],
+          badge: "New",
+          occasions: ["festive"],
+          tags: ["repository-parity"],
+          collectionSlugs: ["suit-sets"],
+          status: "draft",
+          variants: [{
+            id: variantId,
+            productId,
+            sku: `LUM-PARITY-${suffix.replace(/-/gu, "").slice(0, 18).toUpperCase()}`,
+            size: "M",
+            colorId: "wine",
+            colorName: "Wine",
+            colorHex: "#6B2F45",
+            pricePaise: 899_000,
+            compareAtPaise: 999_000,
+            active: true,
+          }],
+          createdAt,
+          updatedAt: createdAt,
+        };
+        const auditLog: AuditLog = {
+          id: repository.nextId("audit"),
+          actorId,
+          action: "product.create",
+          resourceType: "product",
+          resourceId: productId,
+          requestId: `req_${randomUUID()}`,
+          metadata: { variantCount: 1, openingStock: 9 },
+          createdAt,
+        };
+        const unknownCollectionProductId = repository.nextId("product");
+        const unknownCollectionVariantId = repository.nextId("variant");
+        await assert.rejects(
+          repository.createProductWithOpeningStock({
+            product: {
+              ...product,
+              id: unknownCollectionProductId,
+              slug: `${product.slug}-unknown-collection`,
+              collectionSlugs: ["not-a-real-collection"],
+              variants: [{
+                ...product.variants[0]!,
+                id: unknownCollectionVariantId,
+                productId: unknownCollectionProductId,
+                sku: `LUM-UNKNOWN-${suffix.replace(/-/gu, "").slice(0, 16).toUpperCase()}`,
+              }],
+            },
+            openingStock: { [unknownCollectionVariantId]: 1 },
+            actorId,
+            auditLog: {
+              ...auditLog,
+              id: repository.nextId("audit"),
+              resourceId: unknownCollectionProductId,
+            },
+            idempotency: {
+              scope: `admin-product-create:${actorId}`,
+              key: unique("product-create-unknown-collection"),
+              requestHash: sha256(`unknown-collection:${unknownCollectionProductId}`),
+              resourceId: unknownCollectionProductId,
+              createdAt,
+            },
+            now: new Date(createdAt),
+          }),
+          (error: unknown) =>
+            error instanceof DomainError && error.code === "COLLECTION_NOT_FOUND",
+        );
+        assert.equal(await repository.getProductById(unknownCollectionProductId), null);
+        assert.equal(await repository.getCollectionBySlug("not-a-real-collection"), null);
+
+        const idempotency = {
+          scope: `admin-product-create:${actorId}`,
+          key: unique("product-create-key"),
+          requestHash: sha256(JSON.stringify(product)),
+          resourceId: productId,
+          createdAt,
+        };
+        const created = await repository.createProductWithOpeningStock({
+          product,
+          openingStock: { [variantId]: 9 },
+          actorId,
+          auditLog,
+          idempotency,
+          now: new Date(createdAt),
+        });
+        assert.deepEqual(created, { productId, replayed: false });
+        const replayed = await repository.createProductWithOpeningStock({
+          product,
+          openingStock: { [variantId]: 9 },
+          actorId,
+          auditLog,
+          idempotency: { ...idempotency, resourceId: productId },
+          now: new Date(createdAt),
+        });
+        assert.deepEqual(replayed, { productId, replayed: true });
+        assert.equal((await repository.getProductById(productId))?.status, "draft");
+        assert.equal((await repository.getProductById(productId))?.media?.[0]?.width, 1600);
+        assert.deepEqual(await repository.getInventory(variantId), {
+          variantId,
+          onHand: 9,
+          reserved: 0,
+          version: 1,
+          updatedAt: createdAt,
+        });
+        assert.equal(
+          (await repository.listAuditLogs()).some((entry) => entry.id === auditLog.id),
+          true,
+        );
+
+        const conflictId = repository.nextId("product");
+        await assert.rejects(
+          repository.createProductWithOpeningStock({
+            product: {
+              ...product,
+              id: conflictId,
+              slug: `${product.slug}-sku-conflict`,
+              variants: [{ ...product.variants[0]!, id: repository.nextId("variant"), productId: conflictId }],
+            },
+            openingStock: {},
+            actorId,
+            auditLog: { ...auditLog, id: repository.nextId("audit"), resourceId: conflictId },
+            idempotency: {
+              scope: `admin-product-create:${actorId}`,
+              key: unique("product-create-sku-conflict"),
+              requestHash: sha256(`sku-conflict:${conflictId}`),
+              resourceId: conflictId,
+              createdAt,
+            },
+            now: new Date(createdAt),
+          }),
+          (error: unknown) => error instanceof DomainError && error.code === "SKU_CONFLICT",
+        );
+        assert.equal(await repository.getProductById(conflictId), null);
+
+        const reusedMediaProductId = repository.nextId("product");
+        const reusedMediaVariantId = repository.nextId("variant");
+        await assert.rejects(
+          repository.createProductWithOpeningStock({
+            product: {
+              ...product,
+              id: reusedMediaProductId,
+              slug: `${product.slug}-media-conflict`,
+              variants: [{
+                ...product.variants[0]!,
+                id: reusedMediaVariantId,
+                productId: reusedMediaProductId,
+                sku: `LUM-MEDIA-${suffix.replace(/-/gu, "").slice(0, 18).toUpperCase()}`,
+              }],
+            },
+            openingStock: { [reusedMediaVariantId]: 1 },
+            actorId,
+            auditLog: {
+              ...auditLog,
+              id: repository.nextId("audit"),
+              resourceId: reusedMediaProductId,
+            },
+            idempotency: {
+              scope: `admin-product-create:${actorId}`,
+              key: unique("product-create-media-conflict"),
+              requestHash: sha256(`media-conflict:${reusedMediaProductId}`),
+              resourceId: reusedMediaProductId,
+              createdAt,
+            },
+            now: new Date(createdAt),
+          }),
+          (error: unknown) =>
+            error instanceof DomainError && error.code === "MEDIA_ALREADY_ATTACHED",
+        );
+        assert.equal(await repository.getProductById(reusedMediaProductId), null);
+
+        const expiredReuseAt = new Date(
+          new Date(createdAt).getTime() + 8 * 24 * 60 * 60 * 1000,
+        );
+        const expiredReuseCreatedAt = expiredReuseAt.toISOString();
+        const expiredReuseProductId = repository.nextId("product");
+        const expiredReuseVariantId = repository.nextId("variant");
+        const expiredReuseProduct: Product = {
+          ...product,
+          id: expiredReuseProductId,
+          slug: `${product.slug}-expired-key-reuse`,
+          image: `https://media.example.test/products/${suffix}-expired-reuse.webp`,
+          media: [{
+            ...product.media![0]!,
+            id: randomUUID(),
+            url: `https://media.example.test/products/${suffix}-expired-reuse.webp`,
+            storageKey: `parity/${suffix}-expired-reuse.webp`,
+          }],
+          variants: [{
+            ...product.variants[0]!,
+            id: expiredReuseVariantId,
+            productId: expiredReuseProductId,
+            sku: `LUM-EXPIRED-${suffix.replace(/-/gu, "").slice(0, 17).toUpperCase()}`,
+          }],
+          createdAt: expiredReuseCreatedAt,
+          updatedAt: expiredReuseCreatedAt,
+        };
+        const expiredReuseInput = {
+          product: expiredReuseProduct,
+          openingStock: { [expiredReuseVariantId]: 4 },
+          actorId,
+          auditLog: {
+            ...auditLog,
+            id: repository.nextId("audit"),
+            resourceId: expiredReuseProductId,
+            requestId: `req_${randomUUID()}`,
+            createdAt: expiredReuseCreatedAt,
+          },
+          idempotency: {
+            ...idempotency,
+            requestHash: sha256(`expired-reuse:${expiredReuseProductId}`),
+            resourceId: expiredReuseProductId,
+            createdAt: expiredReuseCreatedAt,
+          },
+          now: expiredReuseAt,
+        };
+        assert.deepEqual(
+          await repository.createProductWithOpeningStock(expiredReuseInput),
+          { productId: expiredReuseProductId, replayed: false },
+        );
+        assert.deepEqual(
+          await repository.createProductWithOpeningStock(expiredReuseInput),
+          { productId: expiredReuseProductId, replayed: true },
+        );
+        assert.equal((await repository.getInventory(expiredReuseVariantId))?.onHand, 4);
+      } finally {
+        await repository.close();
+      }
+    });
+  }
+});
+
+test("MySQL preserves max-contract catalogue metadata and replays product creation after reconnect", async () => {
+  let repository = makeMySql();
+  try {
+    const createdAt = iso();
+    const actorId = repository.nextId("admin");
+    await repository.saveAdminUser({
+      id: actorId,
+      email: `${randomUUID()}@lumeine.test`,
+      displayName: "Maximum Contract Owner",
+      passwordSalt: unique("salt"),
+      passwordHash: unique("hash"),
+      totpSecret: "JBSWY3DPEHPK3PXP",
+      roles: ["owner"],
+      active: true,
+      failedLoginCount: 0,
+      lockedUntil: null,
+      lastLoginAt: null,
+      createdAt,
+    });
+
+    const collectionSlugs = Array.from({ length: 20 }, (_, index) => {
+      const prefix = `maximum-${index.toString().padStart(2, "0")}-`;
+      return `${prefix}${"c".repeat(100 - prefix.length)}`;
+    });
+    for (const [index, slug] of collectionSlugs.entries()) {
+      await repository.database.pool.query(
+        "INSERT INTO collections (id, slug, name, status, sort_order, created_at, updated_at) VALUES (?, ?, ?, 'active', ?, ?, ?) ON DUPLICATE KEY UPDATE status = 'active', deleted_at = NULL, updated_at = VALUES(updated_at)",
+        [
+          randomUUID(),
+          slug,
+          `Maximum collection ${index}`,
+          index,
+          new Date(createdAt),
+          new Date(createdAt),
+        ],
+      );
+    }
+
+    const tags = [
+      "festive",
+      ...Array.from({ length: 29 }, (_, index) => {
+        const prefix = `tag-${index.toString().padStart(2, "0")}-`;
+        return `${prefix}${"t".repeat(100 - prefix.length)}`;
+      }),
+    ];
+    const occasions = [
+      "everyday",
+      "work",
+      "brunch",
+      "evening",
+      "festive",
+      "wedding",
+      "vacation",
+    ];
+    const productId = repository.nextId("product");
+    const variantId = repository.nextId("variant");
+    const suffix = randomUUID();
+    const product: Product = {
+      id: productId,
+      slug: `maximum-metadata-${suffix}`,
+      name: "Maximum Catalogue Metadata Product",
+      category: "suit-sets",
+      categoryLabel: "C".repeat(100),
+      description: "A regression fixture that exercises every bounded catalogue metadata field.",
+      fabric: "Silk",
+      fit: "Tailored",
+      care: "Dry clean only",
+      image: `https://media.example.test/products/${suffix}.webp`,
+      alternateImage: null,
+      media: [{
+        id: randomUUID(),
+        type: "image",
+        url: `https://media.example.test/products/${suffix}.webp`,
+        alt: "Maximum metadata product primary view",
+        width: 1600,
+        height: 2000,
+        position: 0,
+        contentType: "image/webp",
+        bytes: 456_789,
+        storageKey: `maximum/${suffix}.webp`,
+      }],
+      badge: null,
+      occasions,
+      tags,
+      collectionSlugs,
+      status: "draft",
+      variants: [{
+        id: variantId,
+        productId,
+        sku: `LUM-MAX-${suffix.replace(/-/gu, "").slice(0, 24).toUpperCase()}`,
+        size: "One Size",
+        colorId: "champagne",
+        colorName: "Champagne",
+        colorHex: "#B9975B",
+        pricePaise: 2_490_000,
+        compareAtPaise: null,
+        active: true,
+      }],
+      createdAt,
+      updatedAt: createdAt,
+    };
+    const auditLog: AuditLog = {
+      id: repository.nextId("audit"),
+      actorId,
+      action: "product.create",
+      resourceType: "product",
+      resourceId: productId,
+      requestId: `req_${randomUUID()}`,
+      metadata: { maximumContract: true },
+      createdAt,
+    };
+    const idempotency = {
+      scope: `admin-product-create:${actorId}`,
+      key: unique("maximum-product-create"),
+      requestHash: sha256(JSON.stringify({ product, openingStock: 3 })),
+      resourceId: productId,
+      createdAt,
+    };
+    const creationInput = {
+      product,
+      openingStock: { [variantId]: 3 },
+      actorId,
+      auditLog,
+      idempotency,
+      now: new Date(createdAt),
+    };
+
+    assert.deepEqual(await repository.createProductWithOpeningStock(creationInput), {
+      productId,
+      replayed: false,
+    });
+    const [metadataRows] = await repository.database.pool.query(
+      "SELECT CHAR_LENGTH(short_description) AS metadataLength FROM products WHERE id = ?",
+      [productId],
+    );
+    assert.ok(Number((metadataRows as Array<{ metadataLength: number }>)[0]?.metadataLength) <= 500);
+
+    const hydrated = await repository.getProductById(productId);
+    assert.deepEqual([...(hydrated?.tags ?? [])].sort(), [...tags].sort());
+    assert.deepEqual([...(hydrated?.occasions ?? [])].sort(), [...occasions].sort());
+    assert.deepEqual([...(hydrated?.collectionSlugs ?? [])].sort(), [...collectionSlugs].sort());
+    assert.equal(hydrated?.categoryLabel, product.categoryLabel);
+
+    // Simulate the client losing the committed response, then retrying after an API restart.
+    await repository.close();
+    repository = makeMySql();
+    assert.deepEqual(await repository.createProductWithOpeningStock(creationInput), {
+      productId,
+      replayed: true,
+    });
+    await assert.rejects(
+      repository.createProductWithOpeningStock({
+        ...creationInput,
+        idempotency: { ...idempotency, requestHash: sha256("different-body") },
+      }),
+      (error: unknown) => error instanceof DomainError && error.code === "IDEMPOTENCY_CONFLICT",
+    );
+    const [claimRows] = await repository.database.pool.query(
+      "SELECT status, response_status AS responseStatus, resource_id AS resourceId FROM idempotency_keys WHERE scope = ? AND `key` = ?",
+      [idempotency.scope, idempotency.key],
+    );
+    assert.deepEqual((claimRows as Array<Record<string, unknown>>)[0], {
+      status: "completed",
+      responseStatus: 201,
+      resourceId: productId,
+    });
+  } finally {
+    await repository.close();
+  }
+});
+
 test("MySQL persists only lookup hashes for guest, challenge, and admin bearer tokens", async () => {
   const repository = makeMySql();
   try {

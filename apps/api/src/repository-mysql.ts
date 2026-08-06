@@ -77,6 +77,7 @@ import {
   type Payment,
   type PaymentStatus,
   type Product,
+  type ProductMedia,
   type ProductVariant,
   type QuoteLine,
   type Refund,
@@ -87,7 +88,11 @@ import {
   type WebhookEvent,
   type Wishlist,
 } from "./domain.js";
-import type { CleanupResult, CommerceRepository } from "./repository.js";
+import type {
+  CleanupResult,
+  CommerceRepository,
+  CreateProductWithOpeningStockInput,
+} from "./repository.js";
 
 type QueryClient = LumeineDatabase | TransactionClient;
 type JsonRecord = Record<string, unknown>;
@@ -109,19 +114,57 @@ const parseJson = <T>(value: string | null | undefined, fallback: T): T => {
     return fallback;
   }
 };
-const isMySqlDuplicateKey = (error: unknown): boolean => {
+const isMySqlDuplicateKey = (error: unknown, depth = 0): boolean => {
   if (!error || typeof error !== "object") return false;
-  const candidate = error as { code?: unknown; errno?: unknown };
-  return candidate.code === "ER_DUP_ENTRY" || candidate.errno === 1062;
+  const candidate = error as { code?: unknown; errno?: unknown; cause?: unknown };
+  return (
+    candidate.code === "ER_DUP_ENTRY" ||
+    candidate.errno === 1062 ||
+    (depth < 4 && isMySqlDuplicateKey(candidate.cause, depth + 1))
+  );
 };
 
 const domainProductMetadata = (product: Product): string =>
   JSON.stringify({
     categoryLabel: product.categoryLabel,
-    occasions: product.occasions,
-    tags: product.tags,
-    collectionSlugs: product.collectionSlugs,
   });
+
+const PRODUCT_TAG_FORMAT_MARKER = "__lumeine_catalogue_v2";
+const PRODUCT_OCCASION_PREFIX = "__lumeine_occasion:";
+
+const encodedProductTags = (product: Product): string[] => [
+  PRODUCT_TAG_FORMAT_MARKER,
+  ...new Set([
+    ...product.tags,
+    ...product.occasions.map((occasion) => `${PRODUCT_OCCASION_PREFIX}${occasion}`),
+  ]),
+];
+
+const decodedProductTags = (rawTags: string[]): { occasions: string[]; tags: string[] } => {
+  if (rawTags.includes(PRODUCT_TAG_FORMAT_MARKER)) {
+    return {
+      occasions: rawTags
+        .filter((tag) => tag.startsWith(PRODUCT_OCCASION_PREFIX))
+        .map((tag) => tag.slice(PRODUCT_OCCASION_PREFIX.length)),
+      tags: rawTags.filter(
+        (tag) => tag !== PRODUCT_TAG_FORMAT_MARKER && !tag.startsWith(PRODUCT_OCCASION_PREFIX),
+      ),
+    };
+  }
+  return {
+    occasions: rawTags
+      .map((tag) => knownOccasions.get(tag))
+      .filter((value): value is string => Boolean(value)),
+    tags: rawTags.filter((tag) => !knownOccasions.has(tag)),
+  };
+};
+
+const PRODUCT_MEDIA_CONTENT_TYPES = new Set<ProductMedia["contentType"]>([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/avif",
+]);
 
 const knownOccasions = new Map<string, string>([
   ["everyday", "Everyday"],
@@ -137,6 +180,97 @@ const badgeToDb = (badge: Product["badge"]): "new" | "bestseller" | "limited" | 
   badge ? (badge.toLowerCase() as "new" | "bestseller" | "limited") : null;
 const badgeFromDb = (badge: "new" | "bestseller" | "limited" | null): Product["badge"] =>
   badge === "new" ? "New" : badge === "bestseller" ? "Bestseller" : badge === "limited" ? "Limited" : null;
+
+const mediaRowsForProduct = (product: Product, now?: Date) => {
+  const authoritative = [...(product.media ?? [])].sort(
+    (left, right) => left.position - right.position,
+  );
+  if (authoritative.length > 0) {
+    return authoritative.map((media) => ({
+      id: media.id,
+      productId: product.id,
+      kind: "image" as const,
+      role: media.position === 0 ? "primary" as const : "alternate" as const,
+      url: media.url,
+      storageKey: media.storageKey,
+      altText: media.alt,
+      mimeType: media.contentType,
+      width: media.width,
+      height: media.height,
+      bytes: media.bytes,
+      sortOrder: media.position,
+      status: "ready" as const,
+      ...(now ? { createdAt: now, updatedAt: now } : {}),
+    }));
+  }
+  return [
+    ...(product.image
+      ? [{
+          id: stableId(`media:${product.id}:primary`),
+          productId: product.id,
+          kind: "image" as const,
+          role: "primary" as const,
+          url: product.image,
+          storageKey: null,
+          altText: `${product.name} — primary view`,
+          mimeType: null,
+          width: null,
+          height: null,
+          bytes: null,
+          sortOrder: 0,
+          status: "ready" as const,
+          ...(now ? { createdAt: now, updatedAt: now } : {}),
+        }]
+      : []),
+    ...(product.alternateImage
+      ? [{
+          id: stableId(`media:${product.id}:alternate`),
+          productId: product.id,
+          kind: "image" as const,
+          role: "alternate" as const,
+          url: product.alternateImage,
+          storageKey: null,
+          altText: `${product.name} — alternate view`,
+          mimeType: null,
+          width: null,
+          height: null,
+          bytes: null,
+          sortOrder: 1,
+          status: "ready" as const,
+          ...(now ? { createdAt: now, updatedAt: now } : {}),
+        }]
+      : []),
+  ];
+};
+
+const requireActiveCollections = async (
+  database: QueryClient,
+  collectionSlugs: readonly string[],
+): Promise<Map<string, string>> => {
+  const slugs = [...new Set(collectionSlugs)];
+  if (slugs.length === 0) return new Map();
+  const rows = await database
+    .select({ id: collections.id, slug: collections.slug })
+    .from(collections)
+    .where(
+      and(
+        inArray(collections.slug, slugs),
+        eq(collections.status, "active"),
+        isNull(collections.deletedAt),
+      ),
+    );
+  const collectionIds = new Map(rows.map((row) => [row.slug, row.id]));
+  const missing = slugs.filter((slug) => !collectionIds.has(slug));
+  if (missing.length > 0) {
+    throw new DomainError(
+      400,
+      "COLLECTION_NOT_FOUND",
+      "Every product collection must already exist and be active",
+      { collectionSlugs: missing },
+    );
+  }
+  return collectionIds;
+};
 
 const toDbAddress = (address: Address) => ({
   name: address.fullName,
@@ -341,13 +475,35 @@ export class MySqlCommerceRepository implements CommerceRepository {
         collectionSlugs?: string[];
       }>(product.shortDescription, {});
       const rawTags = tagRows.filter((row) => row.productId === product.id).map((row) => row.tag);
-      const fallbackOccasions = rawTags
-        .map((tag) => knownOccasions.get(tag))
-        .filter((value): value is string => Boolean(value));
-      const fallbackTags = rawTags.filter((tag) => !knownOccasions.has(tag));
+      const decodedTags = decodedProductTags(rawTags);
       const productMediaRows = mediaRows.filter((row) => row.productId === product.id);
       const primary = productMediaRows.find((row) => row.role === "primary")?.url ?? "";
       const alternate = productMediaRows.find((row) => row.role === "alternate")?.url ?? null;
+      const authoritativeMedia = productMediaRows.flatMap((row): ProductMedia[] => {
+        const contentType = row.mimeType as ProductMedia["contentType"] | null;
+        if (
+          !row.storageKey ||
+          !contentType ||
+          !PRODUCT_MEDIA_CONTENT_TYPES.has(contentType) ||
+          !row.width ||
+          !row.height ||
+          !row.bytes
+        ) {
+          return [];
+        }
+        return [{
+          id: row.id,
+          type: "image",
+          url: this.mediaUrl(row.url),
+          alt: row.altText,
+          width: row.width,
+          height: row.height,
+          position: row.sortOrder,
+          contentType,
+          bytes: row.bytes,
+          storageKey: row.storageKey,
+        }];
+      });
       const variants: ProductVariant[] = variantRows
         .filter((row) => row.productId === product.id)
         .map((variant) => ({
@@ -375,14 +531,16 @@ export class MySqlCommerceRepository implements CommerceRepository {
         care: product.care ?? "",
         image: this.mediaUrl(primary),
         alternateImage: alternate ? this.mediaUrl(alternate) : null,
+        ...(authoritativeMedia.length > 0 ? { media: authoritativeMedia } : {}),
         badge: badgeFromDb(product.badge),
-        occasions: metadata.occasions ?? fallbackOccasions,
-        tags: metadata.tags ?? fallbackTags,
+        occasions: metadata.occasions ?? decodedTags.occasions,
+        tags: metadata.tags ?? decodedTags.tags,
         collectionSlugs:
           metadata.collectionSlugs ??
           membershipRows.filter((row) => row.productId === product.id).map((row) => row.slug),
         status: product.status,
         variants,
+        publishedAt: product.publishedAt ? toIso(product.publishedAt) : null,
         createdAt: toIso(product.createdAt),
         updatedAt: toIso(product.updatedAt),
       };
@@ -403,6 +561,7 @@ export class MySqlCommerceRepository implements CommerceRepository {
 
   async saveProduct(product: Product): Promise<void> {
     await this.database.transaction(async (tx) => {
+      const collectionIds = await requireActiveCollections(tx, product.collectionSlugs);
       const [existingCategory] = await tx
         .select({ id: categories.id })
         .from(categories)
@@ -436,7 +595,11 @@ export class MySqlCommerceRepository implements CommerceRepository {
           care: product.care,
           badge: badgeToDb(product.badge),
           status: product.status,
-          publishedAt: product.status === "active" ? asDate(product.updatedAt) : null,
+          publishedAt: product.publishedAt
+            ? asDate(product.publishedAt)
+            : product.status === "active"
+              ? asDate(product.updatedAt)
+              : null,
           createdAt: asDate(product.createdAt),
           updatedAt: asDate(product.updatedAt),
         })
@@ -452,7 +615,11 @@ export class MySqlCommerceRepository implements CommerceRepository {
             care: product.care,
             badge: badgeToDb(product.badge),
             status: product.status,
-            publishedAt: product.status === "active" ? asDate(product.updatedAt) : null,
+            publishedAt: product.publishedAt
+              ? asDate(product.publishedAt)
+              : product.status === "active"
+                ? asDate(product.updatedAt)
+                : null,
             deletedAt: null,
             updatedAt: asDate(product.updatedAt),
           },
@@ -510,65 +677,331 @@ export class MySqlCommerceRepository implements CommerceRepository {
       }
 
       await tx.delete(productMedia).where(eq(productMedia.productId, product.id));
-      const mediaValues = [
-        ...(product.image
-          ? [
-              {
-                id: stableId(`media:${product.id}:primary`),
-                productId: product.id,
-                kind: "image" as const,
-                role: "primary" as const,
-                url: product.image,
-                storageKey: product.image.replace(/^\//, "").replace(/\?.*$/, ""),
-                altText: `${product.name} — primary view`,
-                sortOrder: 0,
-                status: "ready" as const,
-              },
-            ]
-          : []),
-        ...(product.alternateImage
-          ? [
-              {
-                id: stableId(`media:${product.id}:alternate`),
-                productId: product.id,
-                kind: "image" as const,
-                role: "alternate" as const,
-                url: product.alternateImage,
-                storageKey: product.alternateImage.replace(/^\//, "").replace(/\?.*$/, ""),
-                altText: `${product.name} — alternate view`,
-                sortOrder: 1,
-                status: "ready" as const,
-              },
-            ]
-          : []),
-      ];
+      const mediaValues = mediaRowsForProduct(product);
       if (mediaValues.length) await tx.insert(productMedia).values(mediaValues);
 
       await tx.delete(productTags).where(eq(productTags.productId, product.id));
-      const tags = [...new Set([...product.tags, ...product.occasions.map((item) => item.toLowerCase().replace(/\s+/g, "-"))])];
+      const tags = encodedProductTags(product);
       if (tags.length) {
         await tx.insert(productTags).values(tags.map((tag) => ({ productId: product.id, tag })));
       }
 
       await tx.delete(collectionProducts).where(eq(collectionProducts.productId, product.id));
       for (const [sortOrder, slug] of product.collectionSlugs.entries()) {
-        const [existing] = await tx
-          .select({ id: collections.id })
-          .from(collections)
-          .where(eq(collections.slug, slug))
-          .limit(1);
-        const collectionId = existing?.id ?? stableId(`collection:${slug}`);
-        if (!existing) {
-          await tx.insert(collections).values({
-            id: collectionId,
-            slug,
-            name: slug.replace(/-/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()),
-            status: "active",
-          });
-        }
+        const collectionId = collectionIds.get(slug)!;
         await tx.insert(collectionProducts).values({ collectionId, productId: product.id, sortOrder });
       }
     });
+  }
+
+  async createProductWithOpeningStock(
+    input: CreateProductWithOpeningStockInput,
+  ): Promise<{ productId: string; replayed: boolean }> {
+    try {
+      return await this.database.transaction(async (tx) => {
+        if (input.idempotency.resourceId !== input.product.id) {
+          throw new DomainError(
+            500,
+            "IDEMPOTENCY_RESOURCE_INVALID",
+            "Product idempotency resource is invalid",
+          );
+        }
+        try {
+          await tx.insert(idempotencyKeys).values({
+            id: stableId(`idempotency:${input.idempotency.scope}:${input.idempotency.key}`),
+            scope: input.idempotency.scope,
+            key: input.idempotency.key,
+            requestHash: input.idempotency.requestHash,
+            status: "processing",
+            resourceType: "product",
+            resourceId: input.product.id,
+            expiresAt: new Date(input.now.getTime() + 7 * 24 * 60 * 60 * 1000),
+            createdAt: input.now,
+            updatedAt: input.now,
+          });
+        } catch (error) {
+          if (!isMySqlDuplicateKey(error)) throw error;
+          await tx.execute(
+            sql`select id from idempotency_keys where scope = ${input.idempotency.scope} and \`key\` = ${input.idempotency.key} for update`,
+          );
+          const [existingClaim] = await tx
+            .select()
+            .from(idempotencyKeys)
+            .where(
+              and(
+                eq(idempotencyKeys.scope, input.idempotency.scope),
+                eq(idempotencyKeys.key, input.idempotency.key),
+              ),
+            )
+            .limit(1);
+          if (!existingClaim) {
+            throw new DomainError(
+              409,
+              "IDEMPOTENCY_RACE_UNRESOLVED",
+              "Product idempotency key collided but could not be loaded",
+            );
+          }
+          if (existingClaim.expiresAt.getTime() <= input.now.getTime()) {
+            await tx
+              .update(idempotencyKeys)
+              .set({
+                requestHash: input.idempotency.requestHash,
+                status: "processing",
+                responseStatus: null,
+                responseBody: null,
+                resourceType: "product",
+                resourceId: input.product.id,
+                expiresAt: new Date(input.now.getTime() + 7 * 24 * 60 * 60 * 1000),
+                createdAt: input.now,
+                updatedAt: input.now,
+              })
+              .where(eq(idempotencyKeys.id, existingClaim.id));
+          } else {
+            if (existingClaim.requestHash !== input.idempotency.requestHash) {
+              throw new DomainError(
+                409,
+                "IDEMPOTENCY_CONFLICT",
+                "Idempotency key was reused with different product data",
+              );
+            }
+            const [existingProduct] = existingClaim.resourceId
+              ? await tx
+                  .select({ id: products.id })
+                  .from(products)
+                  .where(eq(products.id, existingClaim.resourceId))
+                  .limit(1)
+              : [];
+            if (!existingProduct) {
+              throw new DomainError(
+                409,
+                "REQUEST_IN_PROGRESS",
+                "Product creation is still processing",
+              );
+            }
+            return { productId: existingProduct.id, replayed: true };
+          }
+        }
+
+        const collectionIds = await requireActiveCollections(tx, input.product.collectionSlugs);
+        const [slugConflict] = await tx
+          .select({ id: products.id })
+          .from(products)
+          .where(eq(products.slug, input.product.slug))
+          .limit(1);
+        if (slugConflict) {
+          throw new DomainError(
+            409,
+            "PRODUCT_SLUG_CONFLICT",
+            "A product with this slug already exists",
+          );
+        }
+
+        const submittedSkus = input.product.variants.map((variant) => variant.sku);
+        if (submittedSkus.length > 0) {
+          const [skuConflict] = await tx
+            .select({ sku: productVariants.sku })
+            .from(productVariants)
+            .where(inArray(productVariants.sku, submittedSkus))
+            .limit(1);
+          if (skuConflict) {
+            throw new DomainError(409, "SKU_CONFLICT", "A variant with this SKU already exists", {
+              sku: skuConflict.sku,
+            });
+          }
+        }
+
+        const storageKeys = (input.product.media ?? []).map((media) => media.storageKey);
+        if (storageKeys.length > 0) {
+          const [attachedMedia] = await tx
+            .select({ storageKey: productMedia.storageKey })
+            .from(productMedia)
+            .where(inArray(productMedia.storageKey, storageKeys))
+            .limit(1);
+          if (attachedMedia) {
+            throw new DomainError(
+              409,
+              "MEDIA_ALREADY_ATTACHED",
+              "An uploaded image is already attached to another product",
+              { storageKey: attachedMedia.storageKey },
+            );
+          }
+        }
+
+        const [existingCategory] = await tx
+          .select({ id: categories.id })
+          .from(categories)
+          .where(eq(categories.slug, input.product.category))
+          .limit(1);
+        const categoryId = existingCategory?.id ?? stableId(`category:${input.product.category}`);
+        await tx
+          .insert(categories)
+          .values({
+            id: categoryId,
+            slug: input.product.category,
+            name: input.product.categoryLabel,
+            status: "active",
+          })
+          .onDuplicateKeyUpdate({
+            set: {
+              name: input.product.categoryLabel,
+              status: "active",
+              deletedAt: null,
+              updatedAt: input.now,
+            },
+          });
+
+        await tx.insert(products).values({
+          id: input.product.id,
+          externalReference: input.product.id,
+          categoryId,
+          slug: input.product.slug,
+          name: input.product.name,
+          shortDescription: domainProductMetadata(input.product),
+          description: input.product.description,
+          fabric: input.product.fabric,
+          fit: input.product.fit,
+          care: input.product.care,
+          badge: badgeToDb(input.product.badge),
+          status: "draft",
+          publishedAt: null,
+          createdAt: input.now,
+          updatedAt: input.now,
+        });
+
+        for (const [sortOrder, variant] of input.product.variants.entries()) {
+          const stock = input.openingStock[variant.id];
+          if (!Number.isInteger(stock) || stock! < 0 || stock! > 1_000_000) {
+            throw new DomainError(400, "VALIDATION_ERROR", "Opening stock is invalid");
+          }
+          await tx.insert(productVariants).values({
+            id: variant.id,
+            productId: input.product.id,
+            sku: variant.sku,
+            title: `${variant.colorName} / ${variant.size}`,
+            size: variant.size,
+            colorCode: variant.colorId,
+            colorName: variant.colorName,
+            colorHex: variant.colorHex,
+            pricePaise: variant.pricePaise,
+            compareAtPricePaise: variant.compareAtPaise,
+            status: variant.active ? "active" : "archived",
+            sortOrder,
+            deletedAt: null,
+            createdAt: input.now,
+            updatedAt: input.now,
+          });
+          await tx.insert(inventory).values({
+            id: stableId(`inventory:${variant.id}`),
+            variantId: variant.id,
+            onHand: stock!,
+            reserved: 0,
+            version: 1,
+            updatedAt: input.now,
+          });
+          if (stock! > 0) {
+            await tx.insert(inventoryMovements).values({
+              id: this.nextId("move"),
+              variantId: variant.id,
+              type: "initial",
+              quantityDelta: stock!,
+              quantityBefore: 0,
+              quantityAfter: stock!,
+              referenceType: "product_onboarding",
+              referenceId: input.product.id,
+              reason: "Opening stock recorded during product onboarding",
+              actorAdminUserId: input.actorId,
+              metadata: { reasonCode: "initial_stock" },
+              createdAt: input.now,
+            });
+          }
+        }
+
+        const mediaValues = mediaRowsForProduct(input.product, input.now);
+        if (mediaValues.length > 0) await tx.insert(productMedia).values(mediaValues);
+
+        const tags = encodedProductTags(input.product);
+        if (tags.length > 0) {
+          await tx.insert(productTags).values(
+            tags.map((tag) => ({ productId: input.product.id, tag, createdAt: input.now })),
+          );
+        }
+
+        for (const [sortOrder, slug] of input.product.collectionSlugs.entries()) {
+          const collectionId = collectionIds.get(slug)!;
+          await tx.insert(collectionProducts).values({
+            collectionId,
+            productId: input.product.id,
+            sortOrder,
+            createdAt: input.now,
+          });
+        }
+
+        await tx.insert(auditLogs).values({
+          id: input.auditLog.id,
+          adminUserId: input.auditLog.actorId,
+          action: input.auditLog.action,
+          entityType: input.auditLog.resourceType,
+          entityId: input.auditLog.resourceId,
+          requestId: input.auditLog.requestId,
+          metadata: input.auditLog.metadata,
+          createdAt: input.now,
+        });
+
+        await tx
+          .update(idempotencyKeys)
+          .set({
+            status: "completed",
+            responseStatus: 201,
+            responseBody: {
+              id: input.product.id,
+              slug: input.product.slug,
+              name: input.product.name,
+              status: "draft",
+            },
+            updatedAt: input.now,
+          })
+          .where(
+            and(
+              eq(idempotencyKeys.scope, input.idempotency.scope),
+              eq(idempotencyKeys.key, input.idempotency.key),
+            ),
+          );
+        return { productId: input.product.id, replayed: false };
+      });
+    } catch (error) {
+      if (error instanceof DomainError) throw error;
+      if (isMySqlDuplicateKey(error)) {
+        const message = String((error as { message?: unknown }).message ?? error);
+        if (message.includes("product_variants_sku_unique")) {
+          throw new DomainError(409, "SKU_CONFLICT", "A variant with this SKU already exists");
+        }
+        if (message.includes("product_variants_option_unique")) {
+          throw new DomainError(
+            409,
+            "DUPLICATE_VARIANT_OPTION",
+            "Size and colour combinations must be unique",
+          );
+        }
+        if (
+          message.includes("product_media_storage_key_unique") ||
+          (message.includes("product_media") && message.includes("PRIMARY"))
+        ) {
+          throw new DomainError(
+            409,
+            "MEDIA_ALREADY_ATTACHED",
+            "An uploaded image is already attached to another product",
+          );
+        }
+        if (message.includes("products_slug_unique")) {
+          throw new DomainError(
+            409,
+            "PRODUCT_SLUG_CONFLICT",
+            "A product with this slug already exists",
+          );
+        }
+      }
+      throw error;
+    }
   }
 
   async listCollections(): Promise<Collection[]> {

@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import type { FastifyInstance } from "fastify";
 import {
   AdminSessionSchema,
+  AdminProductCreateResultSchema,
   CartSchema,
   CheckoutQuoteSchema,
   GuestSessionSchema,
@@ -34,7 +39,7 @@ import {
   MockShiprocketProvider,
   type ShippingProvider,
 } from "../src/adapters/shipping.js";
-import { DomainError } from "../src/domain.js";
+import { DomainError, type AuditLog, type Product } from "../src/domain.js";
 import { generateTotp, hashPassword, hmacSha256 } from "../src/security.js";
 import { seedCatalogProducts } from "../src/seed-catalog.js";
 import {
@@ -1175,6 +1180,492 @@ describe("LUMEINE Day 1-10 API", () => {
     await app.close();
   });
 
+  it("onboards an audited draft product with durable media and atomic opening stock", async () => {
+    const uploadDir = await mkdtemp(join(tmpdir(), "lumeine-product-media-"));
+    try {
+      const { app, clock, repository } = await makeApp({
+        mediaUploadDir: uploadDir,
+        apiPublicOrigin: "http://127.0.0.1:4000",
+      });
+      const admin = new ApiClient(app);
+      await adminLogin(admin, clock);
+
+      const onePixelPng =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+      const missingCsrf = await admin.request({
+        method: "POST",
+        url: "/v1/admin/media/uploads",
+        publicCsrf: false,
+        payload: { fileName: "primary.png", contentType: "image/png", dataBase64: onePixelPng },
+      });
+      assert.equal(missingCsrf.statusCode, 403, missingCsrf.body);
+
+      const oversized = await admin.request({
+        method: "POST",
+        url: "/v1/admin/media/uploads",
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: {
+          fileName: "oversized.png",
+          contentType: "image/png",
+          dataBase64: Buffer.alloc(12 * 1024 * 1024 + 1).toString("base64"),
+        },
+      });
+      assert.equal(oversized.statusCode, 413, oversized.body);
+      assert.equal(oversized.json().error.code, "IMAGE_TOO_LARGE");
+
+      const uploaded = await admin.request({
+        method: "POST",
+        url: "/v1/admin/media/uploads",
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: { fileName: "primary.png", contentType: "image/png", dataBase64: onePixelPng },
+      });
+      assert.equal(uploaded.statusCode, 201, uploaded.body);
+      assert.equal(uploaded.json().data.contentType, "image/png");
+      assert.equal(uploaded.json().data.width, 1);
+      assert.equal(uploaded.json().data.height, 1);
+      const mediaUrl = new URL(uploaded.json().data.url as string);
+      const retrieved = await app.inject({ method: "GET", url: mediaUrl.pathname });
+      assert.equal(retrieved.statusCode, 200, retrieved.body);
+      assert.equal(retrieved.headers["content-type"], "image/png");
+      assert.equal(retrieved.headers["x-content-type-options"], "nosniff");
+      assert.equal(retrieved.headers["cross-origin-resource-policy"], "cross-origin");
+      assert.match(String(retrieved.headers["cache-control"]), /immutable/u);
+      assert.equal(retrieved.cookies.length, 0);
+      assert.equal(retrieved.headers["set-cookie"], undefined);
+
+      const productPayload = {
+        slug: "meher-rose-test-suit",
+        name: "Meher Rose Test Suit",
+        categorySlug: "suit-sets",
+        categoryName: "Suit Sets",
+        description: "An API onboarding regression garment with a complete catalogue description.",
+        fabric: "F".repeat(120),
+        fit: "T".repeat(200),
+        care: "C".repeat(240),
+        badge: "new" as const,
+        occasions: ["evening" as const],
+        tags: ["rose-edit"],
+        collectionSlugs: ["suit-sets"],
+        media: [{
+          id: uploaded.json().data.id as string,
+          url: uploaded.json().data.url as string,
+          alt: "Model wearing the Meher rose suit",
+          width: 1,
+          height: 1,
+          position: 0,
+        }],
+        variants: [
+          {
+            sku: "LUM-TEST-MEHER-XS",
+            size: "XS" as const,
+            colour: { name: "Rose", hex: "#B45A72" },
+            pricePaise: 799_000,
+            compareAtPricePaise: 899_000,
+            openingStock: 7,
+            active: true,
+          },
+          {
+            sku: "LUM-TEST-MEHER-S",
+            size: "S" as const,
+            colour: { name: "Rose", hex: "#B45A72" },
+            pricePaise: 799_000,
+            compareAtPricePaise: null,
+            openingStock: 0,
+            active: true,
+          },
+        ],
+      };
+
+      for (const [field, value] of [
+        ["fit", "T".repeat(201)],
+        ["fabric", "F".repeat(121)],
+        ["care", "C".repeat(241)],
+      ] as const) {
+        const invalidSlug = `${productPayload.slug}-${field}-too-long`;
+        const overLimit = await admin.request({
+          method: "POST",
+          url: "/v1/admin/products",
+          headers: { "idempotency-key": `product-create-${field}-too-long-0001` },
+          publicCsrf: false,
+          adminCsrf: true,
+          payload: { ...productPayload, slug: invalidSlug, [field]: value },
+        });
+        assert.equal(overLimit.statusCode, 400, overLimit.body);
+        assert.equal(overLimit.json().error.code, "VALIDATION_FAILED");
+        assert.equal(await repository.getProductBySlug(invalidSlug), null);
+      }
+
+      const allInactiveSlug = `${productPayload.slug}-all-inactive`;
+      const allInactive = await admin.request({
+        method: "POST",
+        url: "/v1/admin/products",
+        headers: { "idempotency-key": "product-create-all-inactive-0001" },
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: {
+          ...productPayload,
+          slug: allInactiveSlug,
+          variants: productPayload.variants.map((variant) => ({ ...variant, active: false })),
+        },
+      });
+      assert.equal(allInactive.statusCode, 400, allInactive.body);
+      assert.equal(allInactive.json().error.code, "VALIDATION_FAILED");
+      assert.equal(await repository.getProductBySlug(allInactiveSlug), null);
+      assert.equal(
+        (await repository.listAuditLogs()).filter((entry) => entry.action === "product.create").length,
+        0,
+      );
+
+      const missingIdempotency = await admin.request({
+        method: "POST",
+        url: "/v1/admin/products",
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: productPayload,
+      });
+      assert.equal(missingIdempotency.statusCode, 400, missingIdempotency.body);
+      assert.equal(missingIdempotency.json().error.code, "VALIDATION_ERROR");
+
+      const missingId = await admin.request({
+        method: "POST",
+        url: "/v1/admin/products",
+        headers: { "idempotency-key": "product-create-missing-media-id-0001" },
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: {
+          ...productPayload,
+          media: [{ ...productPayload.media[0], id: undefined }],
+        },
+      });
+      assert.equal(missingId.statusCode, 400, missingId.body);
+      assert.equal(missingId.json().error.code, "VALIDATION_FAILED");
+
+      const externalMedia = await admin.request({
+        method: "POST",
+        url: "/v1/admin/products",
+        headers: { "idempotency-key": "product-create-external-media-0001" },
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: {
+          ...productPayload,
+          media: [{ ...productPayload.media[0], url: "https://images.example.test/look.png" }],
+        },
+      });
+      assert.equal(externalMedia.statusCode, 400, externalMedia.body);
+      assert.equal(externalMedia.json().error.code, "INVALID_MEDIA_REFERENCE");
+
+      const mismatchedMediaId = await admin.request({
+        method: "POST",
+        url: "/v1/admin/products",
+        headers: { "idempotency-key": "product-create-mismatched-media-id-0001" },
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: {
+          ...productPayload,
+          media: [{ ...productPayload.media[0], id: randomUUID() }],
+        },
+      });
+      assert.equal(mismatchedMediaId.statusCode, 400, mismatchedMediaId.body);
+      assert.equal(mismatchedMediaId.json().error.code, "INVALID_MEDIA_REFERENCE");
+
+      const mismatchedDimensions = await admin.request({
+        method: "POST",
+        url: "/v1/admin/products",
+        headers: { "idempotency-key": "product-create-wrong-dimensions-0001" },
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: {
+          ...productPayload,
+          media: [{ ...productPayload.media[0], width: 2 }],
+        },
+      });
+      assert.equal(mismatchedDimensions.statusCode, 400, mismatchedDimensions.body);
+      assert.equal(mismatchedDimensions.json().error.code, "MEDIA_DIMENSIONS_MISMATCH");
+
+      const missingMediaId = randomUUID();
+      const missingFile = await admin.request({
+        method: "POST",
+        url: "/v1/admin/products",
+        headers: { "idempotency-key": "product-create-missing-file-0001" },
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: {
+          ...productPayload,
+          media: [{
+            ...productPayload.media[0],
+            id: missingMediaId,
+            url: `http://127.0.0.1:4000/v1/media/uploads/${missingMediaId}.png`,
+          }],
+        },
+      });
+      assert.equal(missingFile.statusCode, 404, missingFile.body);
+      assert.equal(missingFile.json().error.code, "MEDIA_NOT_FOUND");
+
+      const unknownCollection = await admin.request({
+        method: "POST",
+        url: "/v1/admin/products",
+        headers: { "idempotency-key": "product-create-unknown-collection-0001" },
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: {
+          ...productPayload,
+          slug: "unknown-collection-product",
+          collectionSlugs: ["not-a-real-collection"],
+          variants: productPayload.variants.map((variant, index) => ({
+            ...variant,
+            sku: `LUM-UNKNOWN-COLLECTION-${index}`,
+          })),
+        },
+      });
+      assert.equal(unknownCollection.statusCode, 400, unknownCollection.body);
+      assert.equal(unknownCollection.json().error.code, "COLLECTION_NOT_FOUND");
+      assert.equal(await repository.getProductBySlug("unknown-collection-product"), null);
+      const publicCollections = await app.inject({ method: "GET", url: "/v1/collections" });
+      assert.equal(publicCollections.statusCode, 200, publicCollections.body);
+
+      const created = await admin.request({
+        method: "POST",
+        url: "/v1/admin/products",
+        headers: { "idempotency-key": "product-create-idempotency-0001" },
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: productPayload,
+      });
+      assert.equal(created.statusCode, 201, created.body);
+      assert.equal(created.headers["idempotent-replay"], "false");
+      const creation = AdminProductCreateResultSchema.parse(created.json().data);
+      assert.equal(creation.status, "draft");
+
+      const stored = await repository.getProductById(creation.id);
+      assert.equal(stored?.status, "draft");
+      assert.equal(stored?.variants.length, 2);
+      assert.deepEqual(stored?.media?.map((item) => ({
+        id: item.id,
+        contentType: item.contentType,
+        width: item.width,
+        height: item.height,
+        bytes: item.bytes,
+      })), [{
+        id: uploaded.json().data.id,
+        contentType: "image/png",
+        width: 1,
+        height: 1,
+        bytes: Buffer.from(onePixelPng, "base64").length,
+      }]);
+      assert.equal(await repository.getInventory(stored!.variants[0]!.id).then((item) => item?.onHand), 7);
+      assert.equal(await repository.getInventory(stored!.variants[1]!.id).then((item) => item?.onHand), 0);
+      assert.equal(
+        (await repository.listAuditLogs()).filter((entry) => entry.action === "product.create").length,
+        1,
+      );
+
+      const replay = await admin.request({
+        method: "POST",
+        url: "/v1/admin/products",
+        headers: { "idempotency-key": "product-create-idempotency-0001" },
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: productPayload,
+      });
+      assert.equal(replay.statusCode, 200, replay.body);
+      assert.equal(replay.headers["idempotent-replay"], "true");
+      assert.equal(replay.json().data.id, creation.id);
+      assert.equal(
+        (await repository.listAuditLogs()).filter((entry) => entry.action === "product.create").length,
+        1,
+      );
+
+      const idempotencyConflict = await admin.request({
+        method: "POST",
+        url: "/v1/admin/products",
+        headers: { "idempotency-key": "product-create-idempotency-0001" },
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: { ...productPayload, name: "Different replay body" },
+      });
+      assert.equal(idempotencyConflict.statusCode, 409, idempotencyConflict.body);
+      assert.equal(idempotencyConflict.json().error.code, "IDEMPOTENCY_CONFLICT");
+
+      const reusedMedia = await admin.request({
+        method: "POST",
+        url: "/v1/admin/products",
+        headers: { "idempotency-key": "product-create-reused-media-0001" },
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: {
+          ...productPayload,
+          slug: "meher-reused-media-test",
+          variants: productPayload.variants.map((variant, index) => ({
+            ...variant,
+            sku: `LUM-REUSED-MEDIA-${index}`,
+          })),
+        },
+      });
+      assert.equal(reusedMedia.statusCode, 409, reusedMedia.body);
+      assert.equal(reusedMedia.json().error.code, "MEDIA_ALREADY_ATTACHED");
+
+      const hiddenDraft = await app.inject({
+        method: "GET",
+        url: `/v1/products/${productPayload.slug}`,
+      });
+      assert.equal(hiddenDraft.statusCode, 404, hiddenDraft.body);
+
+      const patchPublish = await admin.request({
+        method: "PATCH",
+        url: `/v1/admin/products/${creation.id}`,
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: { status: "active" },
+      });
+      assert.equal(patchPublish.statusCode, 400, patchPublish.body);
+      assert.equal(patchPublish.json().error.code, "PRODUCT_PUBLISH_ENDPOINT_REQUIRED");
+
+      const analystPassword = hashPassword("AnalystPublish!123");
+      await repository.saveAdminUser({
+        id: repository.nextId("admin"),
+        email: "publish.analyst@lumeine.local",
+        displayName: "LUMEINE Publish Analyst",
+        passwordSalt: analystPassword.salt,
+        passwordHash: analystPassword.hash,
+        totpSecret: "JBSWY3DPEHPK3PXP",
+        roles: ["analyst"],
+        active: true,
+        createdAt: clock.now().toISOString(),
+      });
+      const analyst = new ApiClient(app);
+      await adminLogin(analyst, clock, {
+        email: "publish.analyst@lumeine.local",
+        password: "AnalystPublish!123",
+        secret: "JBSWY3DPEHPK3PXP",
+      });
+      const restrictedPublish = await analyst.request({
+        method: "POST",
+        url: `/v1/admin/products/${creation.id}/publish`,
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: {},
+      });
+      assert.equal(restrictedPublish.statusCode, 403, restrictedPublish.body);
+      assert.equal(restrictedPublish.json().error.code, "ADMIN_FORBIDDEN");
+      assert.equal((await repository.getProductById(creation.id))?.status, "draft");
+
+      const duplicateSlug = await admin.request({
+        method: "POST",
+        url: "/v1/admin/products",
+        headers: { "idempotency-key": "product-create-duplicate-slug-0001" },
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: {
+          ...productPayload,
+          variants: productPayload.variants.map((variant, index) => ({
+            ...variant,
+            sku: `LUM-TEST-DUPLICATE-${index}`,
+          })),
+        },
+      });
+      assert.equal(duplicateSlug.statusCode, 409, duplicateSlug.body);
+      assert.equal(duplicateSlug.json().error.code, "PRODUCT_SLUG_CONFLICT");
+
+      const duplicateSku = await admin.request({
+        method: "POST",
+        url: "/v1/admin/products",
+        headers: { "idempotency-key": "product-create-duplicate-sku-0001" },
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: { ...productPayload, slug: "meher-rose-test-suit-two" },
+      });
+      assert.equal(duplicateSku.statusCode, 409, duplicateSku.body);
+      assert.equal(duplicateSku.json().error.code, "SKU_CONFLICT");
+
+      clock.advance(60_000);
+      const published = await admin.request({
+        method: "POST",
+        url: `/v1/admin/products/${creation.id}/publish`,
+        publicCsrf: false,
+        adminCsrf: true,
+        payload: {},
+      });
+      assert.equal(published.statusCode, 200, published.body);
+      const publishedAt = clock.now().toISOString();
+      const visible = await app.inject({
+        method: "GET",
+        url: `/v1/products/${productPayload.slug}`,
+      });
+      assert.equal(visible.statusCode, 200, visible.body);
+      const publicProduct = ProductDetailSchema.parse(visible.json().data);
+      assert.equal(publicProduct.primaryMedia.id, uploaded.json().data.id);
+      assert.equal(publicProduct.primaryMedia.width, 1);
+      assert.equal(publicProduct.primaryMedia.height, 1);
+      assert.equal(publicProduct.tagline, productPayload.fit);
+      assert.deepEqual(publicProduct.fabric, [productPayload.fabric]);
+      assert.deepEqual(publicProduct.care, [productPayload.care]);
+      assert.deepEqual(publicProduct.occasions, ["evening"]);
+      assert.equal(publicProduct.publishedAt, publishedAt);
+      const publicList = await app.inject({
+        method: "GET",
+        url: `/v1/products?q=${encodeURIComponent(productPayload.name)}`,
+      });
+      assert.equal(publicList.statusCode, 200, publicList.body);
+      const listed = ProductListSchema.parse(publicList.json().data).items.find(
+        (item) => item.slug === productPayload.slug,
+      );
+      assert.equal(listed?.tagline, productPayload.fit);
+      const eveningList = await app.inject({
+        method: "GET",
+        url: "/v1/products?occasion=evening&pageSize=100",
+      });
+      assert.equal(eveningList.statusCode, 200, eveningList.body);
+      assert.equal(
+        ProductListSchema.parse(eveningList.json().data).items.some(
+          (item) => item.slug === productPayload.slug,
+        ),
+        true,
+      );
+      await app.close();
+    } finally {
+      await rm(uploadDir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses to publish a malformed legacy draft before it can poison public presenters", async () => {
+    const { app, clock, repository } = await makeApp();
+    const admin = new ApiClient(app);
+    await adminLogin(admin, clock);
+    const source = seedCatalogProducts[0]!;
+    const productId = randomUUID();
+    const poisoned = {
+      ...structuredClone(source),
+      id: productId,
+      slug: `legacy-poison-${randomUUID()}`,
+      fit: "F".repeat(201),
+      status: "draft" as const,
+      publishedAt: null,
+      variants: source.variants.slice(0, 1).map((variant) => ({
+        ...structuredClone(variant),
+        id: randomUUID(),
+        productId,
+      })),
+      createdAt: clock.now().toISOString(),
+      updatedAt: clock.now().toISOString(),
+    };
+    await repository.saveProduct(poisoned);
+
+    const publish = await admin.request({
+      method: "POST",
+      url: `/v1/admin/products/${productId}/publish`,
+      publicCsrf: false,
+      adminCsrf: true,
+      payload: {},
+    });
+    assert.equal(publish.statusCode, 409, publish.body);
+    assert.equal(publish.json().error.code, "PRODUCT_NOT_READY");
+    assert.equal((await repository.getProductById(productId))?.status, "draft");
+    const hidden = await app.inject({ method: "GET", url: `/v1/products/${poisoned.slug}` });
+    assert.equal(hidden.statusCode, 404, hidden.body);
+  });
+
   it("runs mock Shiprocket serviceability, AWB, label, pickup, tracking, delivery webhook and reverse", async () => {
     const shippingProvider = new RecordingShiprocketProvider();
     const { app, clock, repository } = await makeApp({}, { shippingProvider });
@@ -1644,6 +2135,113 @@ describe("LUMEINE Day 1-10 API", () => {
 });
 
 describe("commerce hardening regressions", () => {
+  it("serializes concurrent memory product idempotency claims without duplicate drafts", async () => {
+    const repository = new InMemoryCommerceRepository();
+    const createdAt = "2026-08-06T10:00:00.000Z";
+    const actorId = randomUUID();
+    const source = seedCatalogProducts[0]!;
+    const productInput = (input: {
+      key: string;
+      requestHash: string;
+      slug: string;
+      sku: string;
+    }) => {
+      const productId = randomUUID();
+      const variantId = randomUUID();
+      const product: Product = {
+        ...structuredClone(source),
+        id: productId,
+        slug: input.slug,
+        status: "draft",
+        publishedAt: null,
+        variants: [{
+          ...structuredClone(source.variants[0]!),
+          id: variantId,
+          productId,
+          sku: input.sku,
+        }],
+        createdAt,
+        updatedAt: createdAt,
+      };
+      const auditLog: AuditLog = {
+        id: randomUUID(),
+        actorId,
+        action: "product.create",
+        resourceType: "product",
+        resourceId: productId,
+        requestId: `req_${randomUUID()}`,
+        metadata: { concurrency: true },
+        createdAt,
+      };
+      return {
+        product,
+        openingStock: { [variantId]: 1 },
+        actorId,
+        auditLog,
+        idempotency: {
+          scope: `admin-product-create:${actorId}`,
+          key: input.key,
+          requestHash: input.requestHash,
+          resourceId: productId,
+          createdAt,
+        },
+        now: new Date(createdAt),
+      };
+    };
+
+    const sameKey = "concurrent-same-product-key-0001";
+    const firstSame = productInput({
+      key: sameKey,
+      requestHash: "same-request-hash",
+      slug: "concurrent-same-product",
+      sku: "LUM-CONCURRENT-SAME",
+    });
+    const secondSame = productInput({
+      key: sameKey,
+      requestHash: "same-request-hash",
+      slug: "concurrent-same-product",
+      sku: "LUM-CONCURRENT-SAME",
+    });
+    const sameResults = await Promise.all([
+      repository.createProductWithOpeningStock(firstSame),
+      repository.createProductWithOpeningStock(secondSame),
+    ]);
+    assert.deepEqual(sameResults, [
+      { productId: firstSame.product.id, replayed: false },
+      { productId: firstSame.product.id, replayed: true },
+    ]);
+    assert.equal(await repository.getProductById(secondSame.product.id), null);
+
+    const differentKey = "concurrent-different-product-key-0001";
+    const firstDifferent = productInput({
+      key: differentKey,
+      requestHash: "first-request-hash",
+      slug: "concurrent-first-product",
+      sku: "LUM-CONCURRENT-FIRST",
+    });
+    const secondDifferent = productInput({
+      key: differentKey,
+      requestHash: "second-request-hash",
+      slug: "concurrent-second-product",
+      sku: "LUM-CONCURRENT-SECOND",
+    });
+    const differentResults = await Promise.allSettled([
+      repository.createProductWithOpeningStock(firstDifferent),
+      repository.createProductWithOpeningStock(secondDifferent),
+    ]);
+    assert.equal(differentResults[0]?.status, "fulfilled");
+    assert.equal(differentResults[1]?.status, "rejected");
+    assert.equal(
+      differentResults[1]?.status === "rejected" &&
+        differentResults[1].reason instanceof DomainError
+        ? differentResults[1].reason.code
+        : null,
+      "IDEMPOTENCY_CONFLICT",
+    );
+    assert.ok(await repository.getProductById(firstDifferent.product.id));
+    assert.equal(await repository.getProductById(secondDifferent.product.id), null);
+  });
+
   it("claims one durable Razorpay intent before the provider call and reuses its stable receipt", async () => {
     const provider = new ControlledPaymentProvider();
     provider.pauseCreate();

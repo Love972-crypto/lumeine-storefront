@@ -22,7 +22,11 @@ import {
   type WebhookEvent,
   type Wishlist,
 } from "./domain.js";
-import type { CleanupResult, CommerceRepository } from "./repository.js";
+import type {
+  CleanupResult,
+  CommerceRepository,
+  CreateProductWithOpeningStockInput,
+} from "./repository.js";
 import { sha256 } from "./security.js";
 import {
   seedCatalogCollections as seedCollections,
@@ -119,8 +123,161 @@ export class InMemoryCommerceRepository implements CommerceRepository {
     return product ? clone(product) : null;
   }
 
+  private assertActiveCollections(collectionSlugs: readonly string[]): void {
+    const missing = [...new Set(collectionSlugs)].filter((slug) => {
+      const collection = [...this.collections.values()].find((item) => item.slug === slug);
+      return !collection?.active;
+    });
+    if (missing.length > 0) {
+      throw new DomainError(
+        400,
+        "COLLECTION_NOT_FOUND",
+        "Every product collection must already exist and be active",
+        { collectionSlugs: missing },
+      );
+    }
+  }
+
+  private assertMediaAvailable(product: Product): void {
+    const storageKeys = (product.media ?? []).map((media) => media.storageKey);
+    if (new Set(storageKeys).size !== storageKeys.length) {
+      throw new DomainError(
+        409,
+        "MEDIA_ALREADY_ATTACHED",
+        "An uploaded image cannot be attached more than once",
+      );
+    }
+    const existingKeys = new Set(
+      [...this.products.values()]
+        .filter((item) => item.id !== product.id)
+        .flatMap((item) => (item.media ?? []).map((media) => media.storageKey)),
+    );
+    const conflict = storageKeys.find((storageKey) => existingKeys.has(storageKey));
+    if (conflict) {
+      throw new DomainError(
+        409,
+        "MEDIA_ALREADY_ATTACHED",
+        "An uploaded image is already attached to another product",
+        { storageKey: conflict },
+      );
+    }
+  }
+
   async saveProduct(product: Product): Promise<void> {
+    this.assertActiveCollections(product.collectionSlugs);
+    this.assertMediaAvailable(product);
     this.products.set(product.id, clone(product));
+  }
+
+  private liveIdempotency(
+    scope: string,
+    key: string,
+    now?: Date,
+  ): IdempotencyRecord | null {
+    const mapKey = `${scope}:${key}`;
+    let record = this.idempotency.get(mapKey);
+    const linkedRefund = record ? this.refunds.get(record.resourceId) : undefined;
+    const currentTtl = linkedRefund ? REFUND_IDEMPOTENCY_TTL_MS : IDEMPOTENCY_TTL_MS;
+    if (record && now && Date.parse(record.createdAt) <= now.getTime() - currentTtl) {
+      if (linkedRefund && (linkedRefund.status === "created" || linkedRefund.status === "pending")) {
+        record = { ...record, createdAt: now.toISOString() };
+        this.idempotency.set(mapKey, record);
+      } else {
+        this.idempotency.delete(mapKey);
+        return null;
+      }
+    }
+    return record ? clone(record) : null;
+  }
+
+  async createProductWithOpeningStock(
+    input: CreateProductWithOpeningStockInput,
+  ): Promise<{ productId: string; replayed: boolean }> {
+    // No await is allowed before this read and the final claim/product commit:
+    // an async yield would let two requests observe the same key as absent.
+    const existingClaim = this.liveIdempotency(
+      input.idempotency.scope,
+      input.idempotency.key,
+      input.now,
+    );
+    if (existingClaim) {
+      if (existingClaim.requestHash !== input.idempotency.requestHash) {
+        throw new DomainError(
+          409,
+          "IDEMPOTENCY_CONFLICT",
+          "Idempotency key was reused with different product data",
+        );
+      }
+      if (!this.products.has(existingClaim.resourceId)) {
+        throw new DomainError(409, "REQUEST_IN_PROGRESS", "Product creation is still processing");
+      }
+      return { productId: existingClaim.resourceId, replayed: true };
+    }
+    if (input.idempotency.resourceId !== input.product.id) {
+      throw new DomainError(500, "IDEMPOTENCY_RESOURCE_INVALID", "Product idempotency resource is invalid");
+    }
+    this.assertActiveCollections(input.product.collectionSlugs);
+    if ([...this.products.values()].some((item) => item.slug === input.product.slug)) {
+      throw new DomainError(409, "PRODUCT_SLUG_CONFLICT", "A product with this slug already exists");
+    }
+    const existingSkus = new Set(
+      [...this.products.values()].flatMap((product) => product.variants.map((variant) => variant.sku)),
+    );
+    const submittedSkus = new Set<string>();
+    const submittedOptions = new Set<string>();
+    for (const variant of input.product.variants) {
+      if (existingSkus.has(variant.sku) || submittedSkus.has(variant.sku)) {
+        throw new DomainError(409, "SKU_CONFLICT", "A variant with this SKU already exists", {
+          sku: variant.sku,
+        });
+      }
+      submittedSkus.add(variant.sku);
+      const option = `${variant.size}\u0000${variant.colorId}`;
+      if (submittedOptions.has(option)) {
+        throw new DomainError(
+          409,
+          "DUPLICATE_VARIANT_OPTION",
+          "Size and colour combinations must be unique",
+        );
+      }
+      submittedOptions.add(option);
+      const stock = input.openingStock[variant.id];
+      if (stock === undefined || !Number.isInteger(stock) || stock < 0 || stock > 1_000_000) {
+        throw new DomainError(400, "VALIDATION_ERROR", "Opening stock is invalid");
+      }
+    }
+    this.assertMediaAvailable(input.product);
+
+    const timestamp = input.now.toISOString();
+    const inventoryRecords = input.product.variants.map((variant) => ({
+      variantId: variant.id,
+      onHand: input.openingStock[variant.id]!,
+      reserved: 0,
+      version: 1,
+      updatedAt: timestamp,
+    }));
+    const movements = inventoryRecords
+      .filter((item) => item.onHand > 0)
+      .map((item) => ({
+        id: this.nextId("move"),
+        variantId: item.variantId,
+        delta: item.onHand,
+        reason: "initial_stock",
+        reference: input.product.id,
+        note: "Opening stock recorded during product onboarding",
+        createdBy: input.actorId,
+        createdAt: timestamp,
+      }));
+
+    this.products.set(input.product.id, clone(input.product));
+    for (const item of inventoryRecords) this.inventory.set(item.variantId, clone(item));
+    for (const movement of movements) this.movements.set(movement.id, clone(movement));
+    this.auditLogs.set(input.auditLog.id, clone(input.auditLog));
+    this.idempotency.set(
+      `${input.idempotency.scope}:${input.idempotency.key}`,
+      clone(input.idempotency),
+    );
+    return { productId: input.product.id, replayed: false };
   }
 
   async listCollections(): Promise<Collection[]> {
@@ -510,21 +667,7 @@ export class InMemoryCommerceRepository implements CommerceRepository {
   }
 
   async getIdempotency(scope: string, key: string, now?: Date): Promise<IdempotencyRecord | null> {
-    const mapKey = `${scope}:${key}`;
-    let record = this.idempotency.get(mapKey);
-    const linkedRefund = record ? this.refunds.get(record.resourceId) : undefined;
-    const currentTtl = linkedRefund ? REFUND_IDEMPOTENCY_TTL_MS : IDEMPOTENCY_TTL_MS;
-    if (record && now && Date.parse(record.createdAt) <= now.getTime() - currentTtl) {
-      const liveRefund = linkedRefund;
-      if (liveRefund && (liveRefund.status === "created" || liveRefund.status === "pending")) {
-        record = { ...record, createdAt: now.toISOString() };
-        this.idempotency.set(mapKey, record);
-      } else {
-        this.idempotency.delete(mapKey);
-        return null;
-      }
-    }
-    return record ? clone(record) : null;
+    return this.liveIdempotency(scope, key, now);
   }
 
   async deleteIdempotency(scope: string, key: string): Promise<void> {

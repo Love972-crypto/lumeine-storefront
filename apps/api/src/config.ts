@@ -22,6 +22,9 @@ export type AppConfig = {
   databasePoolSize: number;
   corsOrigins: string[];
   mediaOrigin: string;
+  apiPublicOrigin: string;
+  mediaUploadDir: string;
+  mediaUploadMaxBytes: number;
   cookieSecret: string;
   cookieDomain: string | undefined;
   adminDataEncryptionKey: string;
@@ -182,6 +185,13 @@ export const loadConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
       "http://127.0.0.1:3001",
     ]),
     mediaOrigin: process.env.MEDIA_ORIGIN || "http://localhost:3000",
+    apiPublicOrigin: process.env.API_PUBLIC_ORIGIN || "http://127.0.0.1:4000",
+    mediaUploadDir: process.env.MEDIA_UPLOAD_DIR || "./.data/uploads/products",
+    mediaUploadMaxBytes: integer(
+      process.env.MEDIA_UPLOAD_MAX_BYTES,
+      12 * 1024 * 1024,
+      "MEDIA_UPLOAD_MAX_BYTES",
+    ),
     cookieSecret: process.env.COOKIE_SECRET || "local-only-cookie-secret-change-before-production",
     cookieDomain: cookieDomain(process.env.COOKIE_DOMAIN),
     adminDataEncryptionKey: process.env.ADMIN_DATA_ENCRYPTION_KEY || "",
@@ -273,6 +283,25 @@ export const loadConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
   };
 
   config.cookieDomain = cookieDomain(config.cookieDomain);
+  config.apiPublicOrigin = parseExactOrigin(config.apiPublicOrigin, "API_PUBLIC_ORIGIN").origin;
+  config.mediaUploadDir = nonEmpty(config.mediaUploadDir, "MEDIA_UPLOAD_DIR");
+  if (
+    /^(?:\.{1,2}[\\/]*|[\\/]+)$/u.test(config.mediaUploadDir) ||
+    /^[A-Za-z]:[\\/]?$/u.test(config.mediaUploadDir)
+  ) {
+    throw new DomainError(
+      500,
+      "INVALID_CONFIGURATION",
+      "MEDIA_UPLOAD_DIR must be a dedicated directory, not a filesystem or workspace root",
+    );
+  }
+  if (config.mediaUploadMaxBytes < 1 || config.mediaUploadMaxBytes > 12 * 1024 * 1024) {
+    throw new DomainError(
+      500,
+      "INVALID_CONFIGURATION",
+      "MEDIA_UPLOAD_MAX_BYTES must be between 1 byte and 12582912 bytes",
+    );
+  }
 
   if (!(["memory", "mysql"] as string[]).includes(config.storeDriver)) {
     throw new DomainError(500, "INVALID_CONFIGURATION", "STORE_DRIVER must be memory or mysql");
@@ -442,6 +471,7 @@ export const loadConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
     throw new DomainError(500, "INVALID_CONFIGURATION", "MEDIA_ORIGIN must use HTTPS in production");
   }
   if (config.nodeEnv === "production") {
+    const parsedApiPublicOrigin = new URL(config.apiPublicOrigin);
     const localHostname = (hostname: string): boolean =>
       hostname === "localhost" ||
       hostname === "127.0.0.1" ||
@@ -460,6 +490,16 @@ export const loadConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
     }
     if (localHostname(parsedMediaOrigin.hostname)) {
       throw new DomainError(500, "INVALID_CONFIGURATION", "Production MEDIA_ORIGIN must be public");
+    }
+    if (
+      parsedApiPublicOrigin.protocol !== "https:" ||
+      localHostname(parsedApiPublicOrigin.hostname)
+    ) {
+      throw new DomainError(
+        500,
+        "INVALID_CONFIGURATION",
+        "Production API_PUBLIC_ORIGIN must be an exact public HTTPS origin",
+      );
     }
   }
   if (config.emailDriver === "smtp" && (!config.smtpHost || !config.smtpFrom)) {

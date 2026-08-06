@@ -15,6 +15,7 @@ const productionOverrides: Partial<AppConfig> = {
   databaseSsl: true,
   corsOrigins: ["https://shop.lumeine.com", "https://admin.lumeine.com"],
   mediaOrigin: "https://cdn.lumeine.example",
+  apiPublicOrigin: "https://api.lumeine.example",
   cookieSecret: "cookie-secret-production-2026-very-long-and-unique",
   adminDataEncryptionKey: "admin-encryption-production-2026-unique-key",
   adminBootstrapEmail: "owner@lumeine.com",
@@ -90,6 +91,14 @@ describe("production configuration safety", () => {
     assert.throws(
       () => loadConfig({ ...productionOverrides, corsOrigins: ["https://shop.lumeine.com/path"] }),
       /exact URL origins/u,
+    );
+    assert.throws(
+      () => loadConfig({ ...productionOverrides, apiPublicOrigin: "http://api.lumeine.example" }),
+      /API_PUBLIC_ORIGIN/u,
+    );
+    assert.throws(
+      () => loadConfig({ ...productionOverrides, apiPublicOrigin: "https://localhost" }),
+      /API_PUBLIC_ORIGIN/u,
     );
     assert.throws(
       () => loadConfig({ ...productionOverrides, adminBootstrapEmail: "owner@lumeine.local" }),

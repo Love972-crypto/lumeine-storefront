@@ -5,6 +5,7 @@ import { AdminAuthService, permissionsFor } from "../src/auth.js";
 import { loadConfig } from "../src/config.js";
 import { DomainError, type GuestSession } from "../src/domain.js";
 import { InMemoryCommerceRepository } from "../src/repository-memory.js";
+import { isSafeProductImageGeometry } from "../src/media-storage.js";
 import { generateTotp, randomToken, sha256 } from "../src/security.js";
 
 const configuration = () =>
@@ -43,6 +44,14 @@ test("guest bearer tokens are separate from internal session IDs and indexed onl
   assert.notEqual(session.id, bearerToken);
   assert.equal((await repository.getGuestSessionByToken(bearerToken))?.id, session.id);
   assert.equal(await repository.getGuestSessionByToken(session.id), null);
+});
+
+test("product image geometry rejects decompression bombs and animated files", () => {
+  assert.equal(isSafeProductImageGeometry(10_000, 10_000), true);
+  assert.equal(isSafeProductImageGeometry(10_001, 10_000), false);
+  assert.equal(isSafeProductImageGeometry(20_000, 5_000), true);
+  assert.equal(isSafeProductImageGeometry(20_001, 1), false);
+  assert.equal(isSafeProductImageGeometry(1_600, 2_000, 2), false);
 });
 
 test("admin login challenges and sessions are single-use opaque bearer credentials", async () => {

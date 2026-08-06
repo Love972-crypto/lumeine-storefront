@@ -43,6 +43,24 @@ export type ProductVariant = {
   active: boolean;
 };
 
+/**
+ * Media metadata is authoritative only after LocalProductMediaStorage has
+ * re-read the uploaded bytes. Seeded legacy products may omit this field and
+ * continue to use the presentation fallback below the repository boundary.
+ */
+export type ProductMedia = {
+  id: string;
+  type: "image";
+  url: string;
+  alt: string;
+  width: number;
+  height: number;
+  position: number;
+  contentType: "image/jpeg" | "image/png" | "image/webp" | "image/avif";
+  bytes: number;
+  storageKey: string;
+};
+
 export type Product = {
   id: string;
   slug: string;
@@ -55,12 +73,14 @@ export type Product = {
   care: string;
   image: string;
   alternateImage: string | null;
+  media?: ProductMedia[];
   badge: "New" | "Bestseller" | "Limited" | null;
   occasions: string[];
   tags: string[];
   collectionSlugs: string[];
   status: ProductStatus;
   variants: ProductVariant[];
+  publishedAt?: ISODateTime | null;
   createdAt: ISODateTime;
   updatedAt: ISODateTime;
 };
