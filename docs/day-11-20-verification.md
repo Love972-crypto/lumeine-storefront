@@ -496,3 +496,66 @@ and retested before the next day begins.
 - Storefront, admin, API and shared-package production builds: passed.
 - 320/390/412 mobile, 768/820 tablet, 844×390 landscape and reduced-motion return
   surfaces passed horizontal-overflow and 44px touch-target assertions.
+
+## Day 19 — integrated accessibility and failure hardening
+
+### Delivered
+
+- One integrated admin regression opens Catalogue, Inventory, Orders and Returns
+  using keyboard focus plus the real Enter key, then returns to Overview without
+  horizontal overflow or browser-console failures on every declared device.
+- Sign-in, authenticated Overview and Returns are scanned with axe against WCAG
+  2 A/AA and 2.1 A/AA. Critical and serious violations are a hard failure on
+  Chromium, Firefox and WebKit rather than a report-only result.
+- System status now has deterministic browser proof for connected, HTTP 503 and
+  2.5-second timeout states. Each state keeps an explicit recovery action and
+  never leaves a blank screen.
+- Returns has deterministic recovery proof for an unavailable API and an expired
+  admin session. A 401 immediately returns to sign-in; a transport failure keeps
+  a visible retry path without leaking session data.
+- The shared overflow assertion now reports the first out-of-viewport elements,
+  making future responsive regressions actionable instead of returning only a
+  document width delta.
+
+### Defects closed
+
+- **D19-001 / P2 — small admin utility labels failed WCAG AA contrast.**
+  - Reproduction: axe found Overview date, account role, security metadata,
+    module state and Returns count/filter labels between 2.76:1 and 4.19:1.
+  - Root cause: 8–10px labels inherited low-opacity decorative colours that did
+    not meet the 4.5:1 threshold on the midnight console background.
+  - Fix: operational metadata uses the readable ivory utility token, while gold,
+    green and active-tab semantic colours retain specific overrides. All three
+    browser engines pass with zero critical/serious findings.
+- **D19-002 / P2 — admin toolbars overflowed the tablet/short-landscape canvas.**
+  - Reproduction: WebKit 820×1180 exposed 6px and Chromium 844×390 exposed 21px
+    horizontal overflow while a persistent 200px navigation rail was active.
+  - Root cause: Catalogue, Inventory and Orders retained fixed minimum search and
+    filter columns below 900px.
+  - Fix: every operational toolbar uses fluid minmax columns below 900px; the
+    isolated failed targets and the complete matrix passed on rerun.
+- **D19-003 / P3 — Firefox locator press could time out after verified focus.**
+  - Reproduction: Firefox focused Open Catalogue, then Playwright's locator-level
+    press waited to resolve the same element again until the action timeout.
+  - Fix: after the explicit focus assertion, the regression sends the actual page
+    keyboard Enter event. This verifies user behaviour and passes every engine.
+- **D19-004 / P3 — Inventory regression expected obsolete editorial copy.**
+  - Reproduction: the implemented accessible heading is "Stock, without the
+    guesswork." while the first integrated assertion used an earlier draft line.
+  - Fix: the test now freezes the shipped heading and no longer misclassifies
+    correct Inventory navigation as an application failure.
+
+### Gate evidence
+
+- Day 19 canonical accessibility/failure regression: **4/4 passed**.
+- Cross-device/browser matrix: **18 passed, 34 intentionally skipped**; keyboard
+  and overflow proof ran on all 13 projects, axe ran on all three browser engines,
+  and deterministic failure injection ran once on Chrome.
+- Non-Firefox device batch: **16 passed, 32 intentionally skipped**.
+- Isolated Firefox batch: **2 passed, 2 intentionally skipped**.
+- Day 15–19 cumulative admin regression: **16/16 passed**.
+- Complete API security, commerce, fulfilment and returns regression: **64/64 passed**.
+- All-workspace typecheck, zero-warning lint and storefront/admin/API production
+  builds: passed.
+- 320/390/412 mobile, 768/820 tablet, 844×390 landscape, 1366/1440/1920 desktop
+  and reduced-motion projects have zero known reproducible Day 19 defects.

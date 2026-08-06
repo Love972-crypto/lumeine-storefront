@@ -464,6 +464,20 @@ input:focus-visible {
 .console-footer { min-height: 80px; display: flex; align-items: center; justify-content: space-between; gap: 18px; color: rgba(247, 242, 233, .3); font-size: 8px; letter-spacing: .15em; }
 .console-footer a { min-height: 44px; display: flex; align-items: center; color: rgba(247, 242, 233, .65); }
 
+/* Day 19: operational metadata must remain readable at small utility sizes. */
+.console-shell :where(p, span, small, em, code) { color: rgba(247, 242, 233, .72); }
+.console-shell :where(.eyebrow, .topbar-kicker, .session-proof-index) { color: var(--gold); }
+.console-shell .secure-pill { color: var(--green); }
+.console-shell .returns-tabs button.is-active,
+.console-shell .returns-tabs button.is-active span { color: var(--ink); }
+.console-shell .account-menu small,
+.console-shell .session-proof small,
+.console-shell .security-strip span,
+.console-shell .module-top em,
+.console-shell .console-topbar > div:first-child p:last-child { color: rgba(247, 242, 233, .72); }
+.console-shell .return-counts span,
+.console-shell .returns-toolbar label > span { color: rgba(247, 242, 233, .72); }
+
 /* Catalogue workspace */
 .catalogue-workspace { padding: clamp(42px, 6vh, 74px) 0 52px; }
 
@@ -1047,6 +1061,16 @@ input:focus-visible {
   .variant-inspector > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .variant-inspector article:nth-child(3n) { border-right: 1px solid var(--line); }
   .variant-inspector article:nth-child(2n) { border-right: 0; }
+}
+
+@media (max-width: 900px) {
+  .catalogue-toolbar,
+  .inventory-toolbar,
+  .orders-toolbar,
+  .returns-toolbar {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr) auto;
+    gap: 12px;
+  }
 }
 
 @media (max-width: 800px) {

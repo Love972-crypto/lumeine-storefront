@@ -90,6 +90,18 @@ export async function assertNoHorizontalOverflow(page: Page, tolerance = 1): Pro
     clientWidth: document.documentElement.clientWidth,
     scrollWidth: document.documentElement.scrollWidth,
     bodyScrollWidth: document.body?.scrollWidth ?? 0,
+    offenders: [...document.querySelectorAll<HTMLElement>("body *")]
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          element: `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${element.classList.length ? `.${[...element.classList].join(".")}` : ""}`,
+          left: Math.round(rect.left),
+          right: Math.round(rect.right),
+          width: Math.round(rect.width),
+        };
+      })
+      .filter((entry) => entry.left < -1 || entry.right > document.documentElement.clientWidth + 1)
+      .slice(0, 12),
   }));
   expect(
     overflow.scrollWidth - overflow.clientWidth,
