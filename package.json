@@ -60,7 +60,8 @@
     "verify:environment": "node scripts/verify-environment-contract.mjs",
     "verify:vinext-runtime": "node scripts/patch-vinext-static-stream.mjs --check",
     "verify:day10": "node scripts/verify-day10.mjs",
-    "verify:day10:clean-room": "node scripts/run-day10-clean-room.mjs"
+    "verify:day10:clean-room": "node scripts/run-day10-clean-room.mjs",
+    "verify:day20": "node scripts/verify-day20.mjs"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",

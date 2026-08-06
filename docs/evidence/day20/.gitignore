@@ -1,0 +1,4 @@
+runs/
+latest.json
+playwright-artifacts/
+playwright-report/

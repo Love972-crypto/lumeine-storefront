@@ -4,6 +4,8 @@ const storefrontUrl = process.env.PLAYWRIGHT_STOREFRONT_URL ?? "http://127.0.0.1
 const adminUrl = process.env.PLAYWRIGHT_ADMIN_URL ?? "http://127.0.0.1:3001";
 const apiUrl = process.env.PLAYWRIGHT_API_URL ?? "http://127.0.0.1:4000";
 const servicesAreVerifierManaged = process.env.DAY10_BROWSER_SERVICES_MANAGED === "1";
+const servicesUsePrebuiltBundles = process.env.DAY20_BROWSER_PREBUILT === "1";
+const evidenceRoot = process.env.PLAYWRIGHT_EVIDENCE_ROOT ?? "docs/evidence/day10";
 
 const localApiEnvironment = {
   NODE_ENV: "test",
@@ -24,7 +26,7 @@ const localApiEnvironment = {
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  outputDir: "./docs/evidence/day10/playwright-artifacts",
+  outputDir: `./${evidenceRoot}/playwright-artifacts`,
   snapshotPathTemplate:
     "{testDir}/__screenshots__/{projectName}/{testFilePath}/{arg}{ext}",
   fullyParallel: true,
@@ -35,8 +37,8 @@ export default defineConfig({
   expect: { timeout: 7_500 },
   reporter: [
     ["list"],
-    ["html", { outputFolder: "docs/evidence/day10/playwright-report", open: "never" }],
-    ["json", { outputFile: "docs/evidence/day10/playwright-report/results.json" }],
+    ["html", { outputFolder: `${evidenceRoot}/playwright-report`, open: "never" }],
+    ["json", { outputFile: `${evidenceRoot}/playwright-report/results.json` }],
   ],
   use: {
     baseURL: storefrontUrl,
@@ -58,7 +60,9 @@ export default defineConfig({
     {
       // Exercise the release build. This avoids dev/HMR-only resource races and
       // verifies the exact static asset server used by the production probe.
-      command: "npm run test:serve:storefront",
+      command: servicesUsePrebuiltBundles
+        ? "npm run start -- -p 3000 -H 127.0.0.1"
+        : "npm run test:serve:storefront",
       url: storefrontUrl,
       reuseExistingServer: false,
       timeout: 180_000,
@@ -68,7 +72,9 @@ export default defineConfig({
     {
       // Exercise the same optimized client bundle and server mode used at release.
       // This deliberately excludes dev-only HMR traffic from the console-error gate.
-      command: "npm run test:serve --workspace @lumeine/admin",
+      command: servicesUsePrebuiltBundles
+        ? "npm run start --workspace @lumeine/admin -- -H 127.0.0.1"
+        : "npm run test:serve --workspace @lumeine/admin",
       url: adminUrl,
       reuseExistingServer: false,
       timeout: 180_000,
@@ -80,7 +86,9 @@ export default defineConfig({
     },
     {
       // Start the compiled API so browser coverage never depends on tsx/watch mode.
-      command: "npm run test:serve:api",
+      command: servicesUsePrebuiltBundles
+        ? "npm run start --workspace @lumeine/api"
+        : "npm run test:serve:api",
       url: `${apiUrl}/v1/health`,
       reuseExistingServer: false,
       timeout: 180_000,
