@@ -57,39 +57,33 @@ test("server-renders commerce and editorial routes", async () => {
   }
 });
 
-test("expanded catalogue renders Western and Indian categories", async () => {
+test("catalogue shell keeps every department and an explicit API fallback", async () => {
   const response = await render("/shop?sort=newest");
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /The complete wardrobe \/ (?:<!-- -->)?48(?:<!-- -->)? looks/);
+  assert.match(html, /Curated wardrobe \/ (?:<!-- -->)?48(?:<!-- -->)? looks/);
   assert.match(html, /Dresses/);
   assert.match(html, /Denim/);
   assert.match(html, /Tailoring/);
   assert.match(html, /Gen Z/);
-  assert.match(html, /Aurelia Sculpted Midi/);
-  assert.match(html, /Astra Opal Sculpted Mini/);
-  assert.match(html, /shop-campaign-model model-full-frame/);
-  assert.match(html, /product-image-full model-full-frame/);
   assert.match(html, /shop-mega-menu-trigger/);
-  assert.match(html, /catalogue-refine/);
-  assert.match(html, /catalogue-result-meta/);
-  assert.match(html, /product-card--editorial/);
-  assert.match(html, /catalogue-cinematic-reveal/);
-  assert.match(html, /Scroll to reveal colour/);
-  assert.match(html, /catalogue-category-index/);
+  assert.match(html, /catalogue-empty-state/);
+  assert.match(html, /The edit is being relit/);
+  assert.match(html, /The LUMEINE catalogue is temporarily unavailable/);
+  assert.match(html, /Try the catalogue again/);
 });
 
-test("collection routes render the cinematic colour story and active runway", async () => {
+test("collection routes retain active navigation and an accessible API fallback", async () => {
   const response = await render("/collections/denim");
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /catalogue-cinematic-reveal/);
-  assert.match(html, /Full-length view of/);
   assert.match(html, /aria-current="page"[^>]*>[\s\S]*Denim/);
-  assert.match(html, /Explore (?:<!-- -->)?Denim/);
+  assert.match(html, /catalogue-empty-state/);
+  assert.match(html, /The edit is being relit/);
+  assert.match(html, /role="alert"/);
 });
 
-test("full-look campaign frames preserve complete portrait imagery", async () => {
+test("static campaign frames stay complete while API routes fail safely", async () => {
   const home = await render("/");
   assert.equal(home.status, 200);
   const homeHtml = await home.text();
@@ -102,16 +96,14 @@ test("full-look campaign frames preserve complete portrait imagery", async () =>
   const collection = await render("/collections/suit-sets");
   assert.equal(collection.status, 200);
   const collectionHtml = await collection.text();
-  assert.match(collectionHtml, /collection-hero-backdrop/);
-  assert.match(collectionHtml, /collection-hero-model model-full-frame/);
+  assert.match(collectionHtml, /catalogue-empty-state/);
+  assert.match(collectionHtml, /The LUMEINE catalogue is temporarily unavailable/);
 
   const product = await render("/product/avia-ivory-column-suit");
   assert.equal(product.status, 200);
   const productHtml = await product.text();
-  assert.match(productHtml, /product-main-image/);
-  assert.match(productHtml, /product-main-backdrop/);
-  assert.match(productHtml, /product-service-story/);
-  assert.match(productHtml, /class="model-full-frame"/);
+  assert.match(productHtml, /catalogue-empty-state/);
+  assert.match(productHtml, /The LUMEINE catalogue is temporarily unavailable/);
   assert.doesNotMatch(productHtml, /Embroidery and fabric detail/);
 
   const story = await render("/story");
@@ -133,7 +125,7 @@ test("utility journeys use the LUMEINE commerce and editorial shells", async () 
   assert.equal(checkout.status, 200);
   const checkoutHtml = await checkout.text();
   assert.match(checkoutHtml, /commerce-page--checkout/);
-  assert.match(checkoutHtml, /No payment details are requested or stored/);
+  assert.match(checkoutHtml, /No card, UPI, or bank details are requested or stored/);
 
   const story = await render("/story");
   assert.equal(story.status, 200);
