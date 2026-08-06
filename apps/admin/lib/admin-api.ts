@@ -204,6 +204,93 @@ export type AdminOrderDetail = {
   reverseShipment: AdminShipment | null;
 };
 
+export type AdminReturnStatus =
+  | "requested"
+  | "approved"
+  | "rejected"
+  | "pickup_scheduled"
+  | "in_transit"
+  | "received"
+  | "inspected"
+  | "refund_pending"
+  | "refunded"
+  | "closed"
+  | "cancelled";
+
+export type AdminReturnItemCondition = "pending" | "resellable" | "damaged" | "missing";
+export type AdminReturnItemResolution = "refund" | "replacement" | "store_credit" | "reject";
+
+export type AdminReturn = {
+  id: string;
+  returnNumber: string;
+  orderId: string;
+  shipmentId: string | null;
+  refundId: string | null;
+  manualPayoutReference: string | null;
+  status: AdminReturnStatus;
+  reason: string;
+  customerNote: string | null;
+  adminNote: string | null;
+  items: Array<{
+    id: string;
+    orderItemId: string;
+    requestedQuantity: number;
+    acceptedQuantity: number;
+    reason: string;
+    customerNote: string | null;
+    condition: AdminReturnItemCondition;
+    resolution: AdminReturnItemResolution | null;
+    refundAmountPaise: number;
+    inspectionNote: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  requestedAt: string;
+  approvedAt: string | null;
+  receivedAt: string | null;
+  inspectedAt: string | null;
+  restockedAt: string | null;
+  payoutConfirmedAt: string | null;
+  closedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AdminAuditLog = {
+  id: string;
+  actorId: string;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  requestId: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+};
+
+export type AdminOutboxMessage = {
+  id: string;
+  topic: string;
+  recipient: string;
+  payload: Record<string, unknown>;
+  status: "pending" | "processing" | "sent" | "failed" | "dead_letter";
+  attempts: number;
+  nextAttemptAt: string;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AdminRefund = {
+  id: string;
+  paymentId: string;
+  providerRefundId: string | null;
+  status: "created" | "pending" | "processed" | "failed";
+  amountPaise: number;
+  reason: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 type ApiEnvelope<T> = {
   ok: boolean;
   data?: T;
@@ -396,6 +483,101 @@ export function scheduleAdminShipmentPickup(shipmentId: string): Promise<AdminSh
 export function refreshAdminShipmentTracking(shipmentId: string): Promise<AdminShipment> {
   return adminRequest<AdminShipment>(
     `/admin/shipments/${encodeURIComponent(shipmentId)}/refresh-tracking`,
+    { method: "POST", body: JSON.stringify({}) },
+    { mutation: true },
+  );
+}
+
+export function listAdminReturns(): Promise<AdminReturn[]> {
+  return adminRequest<AdminReturn[]>("/admin/returns");
+}
+
+export function approveAdminReturn(returnId: string, note?: string): Promise<{ return: AdminReturn; shipment: AdminShipment }> {
+  return adminRequest<{ return: AdminReturn; shipment: AdminShipment }>(
+    `/admin/returns/${encodeURIComponent(returnId)}/approve`,
+    { method: "POST", body: JSON.stringify(note ? { note } : {}) },
+    { mutation: true },
+  );
+}
+
+export function receiveAdminReturn(returnId: string, note?: string): Promise<AdminReturn> {
+  return adminRequest<AdminReturn>(
+    `/admin/returns/${encodeURIComponent(returnId)}/receive`,
+    { method: "POST", body: JSON.stringify(note ? { note } : {}) },
+    { mutation: true },
+  );
+}
+
+export function inspectAdminReturn(input: {
+  returnId: string;
+  note?: string;
+  items: Array<{
+    returnItemId: string;
+    acceptedQuantity: number;
+    condition: Exclude<AdminReturnItemCondition, "pending">;
+    resolution: "refund" | "reject";
+    note?: string;
+  }>;
+}): Promise<AdminReturn> {
+  return adminRequest<AdminReturn>(
+    `/admin/returns/${encodeURIComponent(input.returnId)}/inspect`,
+    { method: "POST", body: JSON.stringify({ items: input.items, ...(input.note ? { note: input.note } : {}) }) },
+    { mutation: true },
+  );
+}
+
+export function refundAdminReturn(returnId: string, idempotencyKey: string): Promise<{
+  return: AdminReturn;
+  refund: AdminRefund;
+  payment: AdminPayment;
+  replayed: boolean;
+}> {
+  return adminRequest(
+    `/admin/returns/${encodeURIComponent(returnId)}/refund`,
+    { method: "POST", body: JSON.stringify({ idempotencyKey }) },
+    { mutation: true },
+  );
+}
+
+export function confirmAdminReturnManualPayout(input: {
+  returnId: string;
+  idempotencyKey: string;
+  payoutReference: string;
+  note?: string;
+}): Promise<{ return: AdminReturn; amountPaise: number; replayed: boolean }> {
+  return adminRequest(
+    `/admin/returns/${encodeURIComponent(input.returnId)}/manual-payout`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        idempotencyKey: input.idempotencyKey,
+        payoutReference: input.payoutReference,
+        ...(input.note ? { note: input.note } : {}),
+      }),
+    },
+    { mutation: true },
+  );
+}
+
+export function closeAdminReturn(returnId: string, note?: string): Promise<AdminReturn> {
+  return adminRequest<AdminReturn>(
+    `/admin/returns/${encodeURIComponent(returnId)}/close`,
+    { method: "POST", body: JSON.stringify(note ? { note } : {}) },
+    { mutation: true },
+  );
+}
+
+export function listAdminAudit(): Promise<AdminAuditLog[]> {
+  return adminRequest<AdminAuditLog[]>("/admin/audit");
+}
+
+export function listAdminOutbox(): Promise<AdminOutboxMessage[]> {
+  return adminRequest<AdminOutboxMessage[]>("/admin/outbox");
+}
+
+export function retryAdminOutboxMessage(messageId: string): Promise<AdminOutboxMessage> {
+  return adminRequest<AdminOutboxMessage>(
+    `/admin/outbox/${encodeURIComponent(messageId)}/retry`,
     { method: "POST", body: JSON.stringify({}) },
     { mutation: true },
   );

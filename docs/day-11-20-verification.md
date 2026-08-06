@@ -18,7 +18,7 @@ and retested before the next day begins.
 | 15 | Admin catalogue and media operations | Closed |
 | 16 | Admin inventory operations | Closed |
 | 17 | Admin order, fulfilment and payment operations | Closed |
-| 18 | Admin returns, refunds, notifications and audit | Pending |
+| 18 | Admin returns, refunds, notifications and audit | Closed |
 | 19 | Integrated responsive, accessibility and failure hardening | Pending |
 | 20 | Clean-room glitch hunt and local release candidate | Pending |
 
@@ -442,3 +442,57 @@ and retested before the next day begins.
 - Storefront, admin, API and shared-package production builds: passed.
 - Desktop, mobile, tablet, short-landscape and reduced-motion order workspaces
   passed automated horizontal-overflow and 44px touch-target assertions.
+
+## Day 18 — admin returns, refunds, notifications and audit
+
+### Delivered
+
+- The authenticated console now opens a Returns workspace backed by the live
+  returns, orders, immutable audit and durable notification-outbox APIs.
+- Return search joins return number, order number, customer identity, product and
+  SKU while state filters and action/in-motion/resolved counts stay derived from
+  authoritative records.
+- The visible operation is computed from backend state: request approval creates
+  the reverse shipment, receive records atelier custody, item-level QC captures
+  accepted quantity/condition/resolution, inspected prepaid returns use provider
+  refund, inspected COD returns require a verified manual payout reference, and
+  all-rejected inspections may close without inventory restock.
+- Every mutation sends the signed-session CSRF token and requires explicit human
+  confirmation. Idempotency keys are generated once at the refund/payout action
+  boundary and never exposed as reusable presentation state.
+- Item QC prevents accepted quantities outside the customer request, prevents a
+  rejected line retaining accepted units and prevents zero-quantity refunds.
+  Backend validation remains authoritative for every race and invalid state.
+- Return evidence exposes reverse AWB/status, provider refund or manual payout
+  reference and resellable-only restock state without displaying bearer secrets.
+- Audit view renders request/resource identity plus bounded public metadata.
+  Notification view renders topic, recipient, attempts and durable status, with
+  explicit retry only for failed/dead-letter messages.
+- An approval/provider split failure always reloads the return ledger because the
+  approval transaction may have committed before reverse-provider creation failed.
+
+### Defect closed
+
+- **D18-001 / P3 — responsive audit assertion changed a contract identifier.**
+  - Reproduction: the UI correctly rendered immutable action `return.receive`,
+    while the first browser assertion expected the presentation string
+    `return receive`.
+  - Fix: the regression now preserves and checks the exact audit/outbox contract
+    identifiers. Canonical suite passed 3/3 on immediate rerun.
+
+### Gate evidence
+
+- Day 18 canonical workflow/recovery regression: **3/3 passed**.
+- Cross-device Day 18 matrix: **15 passed, 24 intentionally skipped**; responsive
+  workflow/audit/outbox proof ran in all 13 projects and shared mutations once.
+- Firefox desktop responsive proof: **1/1 passed** in its isolated Windows process.
+- Day 17 + Day 18 cumulative admin operations slice: **6/6 passed**, including a
+  real customer COD order followed by the mocked complete return-control surface.
+- Complete API security/commerce/returns regression: **64/64 passed**; the existing
+  backend suite covers provider refunds, COD manual payout, resellable restock,
+  rejected close, reverse shipment, durable notifications and immutable audit.
+- All-workspace typecheck: passed.
+- Zero-warning lint: passed.
+- Storefront, admin, API and shared-package production builds: passed.
+- 320/390/412 mobile, 768/820 tablet, 844×390 landscape and reduced-motion return
+  surfaces passed horizontal-overflow and 44px touch-target assertions.
