@@ -362,6 +362,50 @@ type ApiEnvelope<T> = {
 
 const configuredApiBase = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/u, "");
 
+type BrowserLocation = Pick<Location, "hostname" | "protocol">;
+
+export function isLocalNetworkHostname(value: string): boolean {
+  const hostname = value.toLowerCase().replace(/^\[|\]$/gu, "");
+  if (hostname === "localhost" || hostname === "::1" || hostname === "0.0.0.0") return true;
+  const octets = hostname.split(".").map((part) => Number(part));
+  if (
+    octets.length !== 4 ||
+    octets.some((part) => !Number.isInteger(part) || part < 0 || part > 255)
+  ) {
+    return false;
+  }
+  const [first, second] = octets;
+  return (
+    first === 10 ||
+    first === 127 ||
+    (first === 172 && second !== undefined && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168)
+  );
+}
+
+export function resolveAdminApiBase(
+  configuredBase: string,
+  browserLocation?: BrowserLocation,
+): string {
+  if (configuredBase) {
+    try {
+      const configured = new URL(configuredBase);
+      if (
+        browserLocation &&
+        isLocalNetworkHostname(configured.hostname) &&
+        isLocalNetworkHostname(browserLocation.hostname)
+      ) {
+        configured.hostname = browserLocation.hostname;
+      }
+      return configured.toString().replace(/\/$/u, "");
+    } catch {
+      return configuredBase;
+    }
+  }
+  if (!browserLocation) return "http://127.0.0.1:4000/v1";
+  return `${browserLocation.protocol}//${browserLocation.hostname}:4000/v1`;
+}
+
 export class AdminApiError extends Error {
   constructor(
     message: string,
@@ -375,23 +419,10 @@ export class AdminApiError extends Error {
 }
 
 export function adminApiBase(): string {
-  if (configuredApiBase) {
-    try {
-      const configured = new URL(configuredApiBase);
-      if (
-        typeof window !== "undefined" &&
-        ["localhost", "127.0.0.1"].includes(configured.hostname) &&
-        !["localhost", "127.0.0.1"].includes(window.location.hostname)
-      ) {
-        configured.hostname = window.location.hostname;
-      }
-      return configured.toString().replace(/\/$/u, "");
-    } catch {
-      return configuredApiBase;
-    }
-  }
-  if (typeof window === "undefined") return "http://127.0.0.1:4000/v1";
-  return `${window.location.protocol}//${window.location.hostname}:4000/v1`;
+  return resolveAdminApiBase(
+    configuredApiBase,
+    typeof window === "undefined" ? undefined : window.location,
+  );
 }
 
 function readCookie(name: string): string | null {
@@ -718,7 +749,7 @@ export function adminMediaUrl(value: string): string {
       if (
         typeof window !== "undefined" &&
         url.pathname.startsWith("/v1/media/") &&
-        ["localhost", "127.0.0.1"].includes(url.hostname)
+        isLocalNetworkHostname(url.hostname)
       ) {
         const apiUrl = new URL(adminApiBase());
         url.protocol = apiUrl.protocol;
