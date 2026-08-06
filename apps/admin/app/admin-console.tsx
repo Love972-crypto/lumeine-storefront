@@ -13,9 +13,10 @@ import {
 } from "../lib/admin-api";
 import CatalogueWorkspace from "./catalogue-workspace";
 import InventoryWorkspace from "./inventory-workspace";
+import OrdersWorkspace from "./orders-workspace";
 
 type ConsolePhase = "checking" | "anonymous" | "authenticated";
-type ConsoleView = "overview" | "catalogue" | "inventory";
+type ConsoleView = "overview" | "catalogue" | "inventory" | "orders";
 
 const modules = [
   { code: "01", title: "Catalogue", copy: "Products, collections and campaign media", state: "Day 15" },
@@ -280,12 +281,13 @@ export default function AdminConsole() {
               className={activeView === module.title.toLowerCase() ? "is-active" : undefined}
               type="button"
               key={module.title}
-              aria-label={["Catalogue", "Inventory"].includes(module.title) ? `Open ${module.title}` : `${module.title}, opens on ${module.state}`}
+              aria-label={["Catalogue", "Inventory", "Orders"].includes(module.title) ? `Open ${module.title}` : `${module.title}, opens on ${module.state}`}
               onClick={() => {
                 if (module.title === "Catalogue") setActiveView("catalogue");
                 if (module.title === "Inventory") setActiveView("inventory");
+                if (module.title === "Orders") setActiveView("orders");
               }}
-              disabled={!["Catalogue", "Inventory"].includes(module.title)}
+              disabled={!["Catalogue", "Inventory", "Orders"].includes(module.title)}
             >
               <span>{module.title}</span><i>0{index + 2}</i>
             </button>
@@ -335,6 +337,16 @@ export default function AdminConsole() {
               setError("Your secure session has expired. Sign in again.");
             }}
           />
+        ) : activeView === "orders" ? (
+          <OrdersWorkspace
+            onBack={() => setActiveView("overview")}
+            onSessionExpired={() => {
+              setSession(null);
+              setActiveView("overview");
+              setPhase("anonymous");
+              setError("Your secure session has expired. Sign in again.");
+            }}
+          />
         ) : (
           <>
         <section className="dashboard-hero">
@@ -365,7 +377,7 @@ export default function AdminConsole() {
                 <h2>{module.title}</h2>
                 <p>{module.copy}</p>
               </div>
-              {["Catalogue", "Inventory"].includes(module.title) ? (
+              {["Catalogue", "Inventory", "Orders"].includes(module.title) ? (
                 <button
                   className="module-launch"
                   type="button"

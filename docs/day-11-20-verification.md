@@ -17,7 +17,7 @@ and retested before the next day begins.
 | 14 | Secure admin login, TOTP and session shell | Closed |
 | 15 | Admin catalogue and media operations | Closed |
 | 16 | Admin inventory operations | Closed |
-| 17 | Admin order, fulfilment and payment operations | Pending |
+| 17 | Admin order, fulfilment and payment operations | Closed |
 | 18 | Admin returns, refunds, notifications and audit | Pending |
 | 19 | Integrated responsive, accessibility and failure hardening | Pending |
 | 20 | Clean-room glitch hunt and local release candidate | Pending |
@@ -375,3 +375,70 @@ and retested before the next day begins.
 - Screenshots:
   - `docs/screenshots/day16-inventory-desktop.png`
   - `docs/screenshots/day16-inventory-mobile.png`
+
+## Day 17 — admin orders and fulfilment operations
+
+### Delivered
+
+- The authenticated console now opens a real Orders workspace backed by
+  `GET /v1/admin/orders` and `GET /v1/admin/orders/:id`; customer, address,
+  item, price, payment and state-history snapshots remain server-authoritative.
+- Search covers public order number, customer identity, phone, PIN, product and
+  SKU. Order-state filtering and total/open/ship-ready/in-motion counts derive
+  from the complete API response rather than presentation-only fixtures.
+- Outbound fulfilment is explicit and permissioned: shipment creation, pickup
+  scheduling and tracking refresh send the admin CSRF token and render the
+  provider AWB, label, tracking status and timestamps returned by the API.
+- The workspace never invents unsupported cancellation/refund controls. It
+  exposes only operations implemented by the current backend and presents
+  provider/kill-switch/invalid-state failures as intentional recovery states.
+- A real browser journey creates a customer COD order, then proves the unchanged
+  order number, garment line, delivery address and `not required` payment state
+  appear in the admin ledger.
+- Desktop uses an indexed two-pane operations surface. Tablet, mobile, short
+  landscape and reduced-motion projects use the same accessible controls with a
+  stacked, overflow-free layout.
+
+### Defects closed
+
+- **D17-001 / P3 — active order-row click could hold the real-order proof open.**
+  - Reproduction: after filtering to one order, the row was already selected and
+    its authoritative detail was visible, but an unnecessary second click could
+    remain in Playwright's stability wait during a development refresh.
+  - Fix: the regression asserts the auto-selected row and detail directly. The
+    real COD-to-admin proof now completes in 15.8 seconds.
+- **D17-002 / P2 — one-process device matrix exhausted Windows browser workers.**
+  - Reproduction: the first 12 device projects passed, then the shared service
+    process exited before the final three projects started.
+  - Root cause: browser/service process accumulation in the Windows harness, not
+    an application assertion or viewport failure.
+  - Fix: the final WebKit tablet, Chromium landscape and WebKit reduced-motion
+    projects ran on a clean production-service batch and all passed. Day 20's
+    verifier will preserve this batch boundary.
+- **D17-003 / P2 — monolithic cross-day run reached the intentional login limiter.**
+  - Reproduction: Day 14, 15, 16 and 17 together issue six valid/invalid login
+    requests from one test IP inside one minute; the sixth correctly receives the
+    production `5 requests/minute` response.
+  - Fix: no security setting was weakened. Customer multi-tab and Day 17 real
+    order proofs were rerun in isolated clean batches and passed; the cumulative
+    verifier is required to reset services between admin batches.
+
+### Gate evidence
+
+- Day 17 canonical order regression: **3/3 passed**.
+- Cross-device order matrix: **15 passed, 24 intentionally skipped**; responsive
+  proof ran in all 13 projects and shared fulfilment/real-order mutations once.
+- Final three resource-sensitive projects: **3/3 passed** on a clean production
+  service batch (WebKit tablet, Chromium short landscape, WebKit reduced motion).
+- Day 11–16 cumulative baseline: **28/28 passed**; Day 17 operations and real
+  customer-order additions: **3/3 passed** in rate-limit-safe batches.
+- Targeted two-tab Wishlist hydration retest: **1/1 passed**.
+- Targeted real customer COD → admin ledger retest: **1/1 passed**.
+- Complete API security and commerce regression: **64/64 passed**.
+- Five failed-passwords → 15-minute account-lock regression remains green; the
+  browser suite did not relax or bypass the production security boundary.
+- All-workspace typecheck: passed.
+- Zero-warning lint: passed.
+- Storefront, admin, API and shared-package production builds: passed.
+- Desktop, mobile, tablet, short-landscape and reduced-motion order workspaces
+  passed automated horizontal-overflow and 44px touch-target assertions.

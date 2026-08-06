@@ -96,6 +96,114 @@ export type AdminInventoryAdjustmentReason =
   | "order_commit"
   | "order_release";
 
+export type AdminOrderStatus = "draft" | "payment_pending" | "confirmed" | "processing" | "completed" | "cancelled";
+export type AdminPaymentStatus = "not_required" | "pending" | "authorized" | "captured" | "failed" | "partially_refunded" | "refunded";
+export type AdminFulfilmentStatus =
+  | "unfulfilled"
+  | "reserved"
+  | "picking"
+  | "packed"
+  | "shipped"
+  | "delivered"
+  | "cancelled"
+  | "return_requested"
+  | "return_in_transit"
+  | "returned"
+  | "rto";
+
+export type AdminOrder = {
+  id: string;
+  publicId: string;
+  sessionId: string;
+  quoteId: string;
+  customerEmail: string;
+  paymentMethod: "razorpay" | "cod";
+  orderStatus: AdminOrderStatus;
+  paymentStatus: AdminPaymentStatus;
+  fulfillmentStatus: AdminFulfilmentStatus;
+  currency: "INR";
+  subtotalPaise: number;
+  shippingPaise: number;
+  totalPaise: number;
+  shippingAddress: {
+    fullName: string;
+    phone: string;
+    line1: string;
+    line2: string | null;
+    city: string;
+    state: string;
+    postalCode: string;
+    country: "IN";
+  };
+  items: Array<{
+    id: string;
+    cartItemId: string;
+    productId: string;
+    productSlug: string;
+    variantId: string;
+    sku: string;
+    productName: string;
+    size: string;
+    colorName: string;
+    image: string;
+    unitPricePaise: number;
+    quantity: number;
+    lineTotalPaise: number;
+  }>;
+  statusHistory: Array<{
+    id: string;
+    orderStatus: AdminOrderStatus;
+    paymentStatus: AdminPaymentStatus;
+    fulfillmentStatus: AdminFulfilmentStatus;
+    note: string;
+    createdAt: string;
+  }>;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AdminPayment = {
+  id: string;
+  orderId: string;
+  provider: "razorpay" | "cod";
+  providerOrderId: string | null;
+  providerPaymentId: string | null;
+  amountPaise: number;
+  refundedPaise: number;
+  status: AdminPaymentStatus;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AdminShipment = {
+  id: string;
+  orderId: string;
+  provider: "shiprocket";
+  providerShipmentId: string;
+  awb: string;
+  courier: string;
+  labelUrl: string;
+  pickupScheduled: boolean;
+  reverse: boolean;
+  status: string;
+  events: Array<{
+    id: string;
+    status: string;
+    location: string | null;
+    message: string;
+    occurredAt: string;
+  }>;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AdminOrderDetail = {
+  order: AdminOrder;
+  payment: AdminPayment | null;
+  shipment: AdminShipment | null;
+  reverseShipment: AdminShipment | null;
+};
+
 type ApiEnvelope<T> = {
   ok: boolean;
   data?: T;
@@ -257,6 +365,38 @@ export function adjustAdminInventory(input: {
   return adminRequest<AdminInventoryAdjustment>(
     "/admin/inventory/adjustments",
     { method: "POST", body: JSON.stringify(input) },
+    { mutation: true },
+  );
+}
+
+export function listAdminOrders(): Promise<AdminOrder[]> {
+  return adminRequest<AdminOrder[]>("/admin/orders");
+}
+
+export function getAdminOrder(orderId: string): Promise<AdminOrderDetail> {
+  return adminRequest<AdminOrderDetail>(`/admin/orders/${encodeURIComponent(orderId)}`);
+}
+
+export function createAdminShipment(orderId: string): Promise<AdminShipment> {
+  return adminRequest<AdminShipment>(
+    `/admin/orders/${encodeURIComponent(orderId)}/shipment`,
+    { method: "POST", body: JSON.stringify({}) },
+    { mutation: true },
+  );
+}
+
+export function scheduleAdminShipmentPickup(shipmentId: string): Promise<AdminShipment> {
+  return adminRequest<AdminShipment>(
+    `/admin/shipments/${encodeURIComponent(shipmentId)}/pickup`,
+    { method: "POST", body: JSON.stringify({}) },
+    { mutation: true },
+  );
+}
+
+export function refreshAdminShipmentTracking(shipmentId: string): Promise<AdminShipment> {
+  return adminRequest<AdminShipment>(
+    `/admin/shipments/${encodeURIComponent(shipmentId)}/refresh-tracking`,
+    { method: "POST", body: JSON.stringify({}) },
     { mutation: true },
   );
 }
