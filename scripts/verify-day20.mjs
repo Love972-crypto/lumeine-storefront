@@ -17,6 +17,8 @@ const runRoot = path.join(evidenceRoot, "runs", runId);
 const logsRoot = path.join(runRoot, "logs");
 const results = [];
 let activeChild = null;
+let candidateCommit = null;
+let candidateBuildId = null;
 
 await mkdir(logsRoot, { recursive: true });
 
@@ -27,6 +29,10 @@ function sanitizedEnvironment(extra = {}) {
   env.DAY20_BROWSER_PREBUILT = "1";
   env.PLAYWRIGHT_ADMIN_PASSWORD = "Day10Browser!123";
   env.PLAYWRIGHT_EVIDENCE_ROOT = "docs/evidence/day20";
+  if (candidateCommit && candidateBuildId) {
+    env.RELEASE_COMMIT = candidateCommit;
+    env.LUMEINE_BUILD_ID = candidateBuildId;
+  }
   return env;
 }
 
@@ -98,6 +104,7 @@ async function writeSummary(status, error = null) {
     status,
     runId,
     commit,
+    buildId: candidateBuildId,
     startedAt: runStartedAt.toISOString(),
     completedAt: new Date().toISOString(),
     node: process.version,
@@ -151,6 +158,8 @@ try {
   if (trackedChanges) {
     throw new Error(`tracked worktree must be clean before Day 20 verification:\n${trackedChanges}`);
   }
+  candidateCommit = await gitOutput(["rev-parse", "HEAD"]);
+  candidateBuildId = `day20-${candidateCommit.slice(0, 12)}`;
   await runProcess("diff-check", "git", ["diff", "--check", "HEAD"]);
   await runNpm("environment", ["run", "verify:environment"]);
   await runNpm("typecheck", ["run", "typecheck"]);
@@ -163,7 +172,11 @@ try {
   await runNpm("closure-harness", ["run", "test:closure-harness"]);
   await runNpm("dependency-audit", ["audit", "--omit=dev", "--audit-level=high"]);
 
-  await runPlaywright("browser-customer-canonical", customerFiles, ["chrome-1440x900"]);
+  await runPlaywright(
+    "browser-customer-canonical",
+    [...customerFiles, "tests/e2e/day20-release-identity.spec.ts"],
+    ["chrome-1440x900"],
+  );
   await runPlaywright("browser-admin-foundation", adminFoundationFiles, ["chrome-1440x900"]);
   await runPlaywright("browser-admin-operations", adminOperationsFiles, ["chrome-1440x900"]);
   await runPlaywright(
