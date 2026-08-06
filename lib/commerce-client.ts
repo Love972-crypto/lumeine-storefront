@@ -1,6 +1,11 @@
 "use client";
 
 import type { Product, ProductVariant } from "./catalog-model";
+import {
+  isLocalNetworkHostname,
+  resolveLocalApiBase,
+  type LocalBrowserLocation,
+} from "./local-network-origin";
 
 export type ApiCartItem = {
   id: string;
@@ -255,30 +260,24 @@ export class CommerceClientError extends Error {
   }
 }
 
+export function resolveCommerceApiBase(
+  configuredBase: string,
+  browserLocation?: LocalBrowserLocation,
+): string {
+  return resolveLocalApiBase(configuredBase, browserLocation);
+}
+
 function apiBase(): string {
-  if (configuredApiBase) {
-    try {
-      const configured = new URL(configuredApiBase);
-      if (
-        typeof window !== "undefined" &&
-        ["localhost", "127.0.0.1"].includes(configured.hostname) &&
-        !["localhost", "127.0.0.1"].includes(window.location.hostname)
-      ) {
-        configured.hostname = window.location.hostname;
-      }
-      return configured.toString().replace(/\/$/u, "");
-    } catch {
-      return configuredApiBase;
-    }
-  }
-  if (typeof window === "undefined") return "http://127.0.0.1:4000/v1";
-  return `${window.location.protocol}//${window.location.hostname}:4000/v1`;
+  return resolveCommerceApiBase(
+    configuredApiBase,
+    typeof window === "undefined" ? undefined : window.location,
+  );
 }
 
 export function storefrontMediaUrl(value: string): string {
   try {
     const url = new URL(value);
-    if (["localhost", "127.0.0.1"].includes(url.hostname)) {
+    if (isLocalNetworkHostname(url.hostname)) {
       return `${url.pathname}${url.search}`;
     }
   } catch {

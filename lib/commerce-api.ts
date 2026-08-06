@@ -1,5 +1,6 @@
 import type { CatalogQuery } from "./catalog-filter";
 import type { Collection, Product, ProductVariant } from "./catalog-model";
+import { isLocalNetworkHostname } from "./local-network-origin";
 
 type ApiEnvelope<T> = {
   ok: boolean;
@@ -153,7 +154,7 @@ function colourId(name: string): string {
 function localMediaUrl(url: string): string {
   try {
     const parsed = new URL(url);
-    if (["localhost", "127.0.0.1"].includes(parsed.hostname)) {
+    if (isLocalNetworkHostname(parsed.hostname)) {
       // Local API media is exposed through the storefront's same-origin media
       // route. Relative URLs keep server-rendered markup usable from LAN hosts.
       return `${parsed.pathname}${parsed.search}`;
