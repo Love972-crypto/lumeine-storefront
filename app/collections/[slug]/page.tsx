@@ -53,8 +53,15 @@ export default async function CollectionPage({
 
   return (
     <div className="inner-page catalogue-route catalogue-route--collection">
-      <header className="collection-hero catalogue-editorial-hero catalogue-editorial-hero--collection">
-        <div className="catalogue-editorial-hero__copy">
+      <header
+        className="collection-hero catalogue-editorial-hero catalogue-editorial-hero--collection"
+        data-site-parallax
+      >
+        <div
+          className="catalogue-editorial-hero__copy"
+          data-header-theme="light"
+          data-site-hero-copy
+        >
           <Link className="catalogue-editorial-hero__back" href="/shop">
             <ArrowLeft aria-hidden="true" size={14} strokeWidth={1.5} />
             Complete wardrobe
@@ -77,7 +84,10 @@ export default async function CollectionPage({
             </div>
           </dl>
         </div>
-        <div className="collection-hero-media catalogue-editorial-hero__media">
+        <div
+          className="collection-hero-media catalogue-editorial-hero__media"
+          data-header-theme="dark"
+        >
           <img
             className="collection-hero-backdrop"
             src={collection.image}

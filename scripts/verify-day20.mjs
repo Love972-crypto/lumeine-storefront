@@ -61,7 +61,8 @@ async function runProcess(id, command, args, options = {}) {
       resolve(exitCode ?? 1);
     });
   });
-  await writeFile(logPath, Buffer.concat(chunks));
+  const output = Buffer.concat(chunks);
+  await writeFile(logPath, output);
   const result = {
     id,
     status: code === 0 ? "passed" : "failed",
@@ -71,17 +72,81 @@ async function runProcess(id, command, args, options = {}) {
   };
   results.push(result);
   if (code !== 0) throw new Error(`${id} failed with exit code ${code}`);
-  return result;
+  return { result, output: output.toString("utf8") };
 }
 
 async function runNpm(id, args) {
   return runProcess(id, process.execPath, [npmCli, ...args]);
 }
 
-async function runPlaywright(id, files, projects) {
-  const args = [playwrightCli, "test", ...files, "--workers=1"];
+function stripAnsi(value) {
+  return value.replace(/\u001B\[[0-?]*[ -/]*[@-~]/gu, "");
+}
+
+function assertPlaywrightManifest(id, output, projects, expectedTitles) {
+  const entries = stripAnsi(output)
+    .split(/\r?\n/u)
+    .flatMap((line) => {
+      const match = line.match(/^\s*\[([^\]]+)\]\s+›\s+(.+)$/u);
+      if (!match) return [];
+      const title = match[2].split(" › ").at(-1)?.trim();
+      return title ? [`${match[1]}\u001f${title}`] : [];
+    })
+    .sort();
+  const expected = projects
+    .flatMap((project) => expectedTitles.map((title) => `${project}\u001f${title}`))
+    .sort();
+
+  if (JSON.stringify(entries) !== JSON.stringify(expected)) {
+    throw new Error(
+      `${id} Playwright manifest drifted: expected ${expected.length} exact ` +
+        `project/title identities, received ${entries.length}`,
+    );
+  }
+  return expected.length;
+}
+
+function assertPlaywrightExecution(id, output, expectedCount) {
+  const clean = stripAnsi(output);
+  const declaredCount = Number(
+    clean.match(/Running\s+(\d+)\s+tests?\s+using/u)?.[1] ?? "-1",
+  );
+  const passedCounts = [...clean.matchAll(/(?:^|\s)(\d+)\s+passed\b/gmu)].map(
+    (match) => Number(match[1]),
+  );
+  const passedCount = passedCounts.at(-1) ?? -1;
+
+  if (declaredCount !== expectedCount || passedCount !== expectedCount) {
+    throw new Error(
+      `${id} Playwright execution cardinality drifted: expected ${expectedCount}, ` +
+        `runner declared ${declaredCount} and passed ${passedCount}`,
+    );
+  }
+}
+
+async function runPlaywright(id, files, projects, extraArgs = [], expectedTitles = null) {
+  const args = [playwrightCli, "test", ...files, "--workers=1", "--retries=0", ...extraArgs];
   for (const project of projects) args.push(`--project=${project}`);
-  return runProcess(id, process.execPath, args);
+  let expectedCount = null;
+  if (expectedTitles) {
+    const listing = await runProcess(
+      `${id}-manifest`,
+      process.execPath,
+      [...args, "--list"],
+    );
+    expectedCount = assertPlaywrightManifest(
+      id,
+      listing.output,
+      projects,
+      expectedTitles,
+    );
+  }
+
+  const execution = await runProcess(id, process.execPath, args);
+  if (expectedCount !== null) {
+    assertPlaywrightExecution(id, execution.output, expectedCount);
+  }
+  return execution.result;
 }
 
 async function gitOutput(args) {
@@ -152,6 +217,24 @@ const nonFirefoxDeviceProjects = [
   "chromium-844x390-landscape",
   "webkit-390x844-reduced-motion",
 ];
+const storefrontMotionProjects = [
+  "chrome-1440x900",
+  "firefox-1440x900",
+  "webkit-390x844-touch",
+  "chromium-844x390-landscape",
+  "webkit-390x844-reduced-motion",
+  "chromium-320x568-touch",
+  "webkit-820x1180-tablet",
+];
+const storefrontMotionTitles = [
+  "Thread 01→05 reaches the complete-garment reveal while scrolling",
+  "Fashion Stage 01→06 responds to scroll and keyboard controls",
+  "cinematic skip link lands beyond the pinned stage",
+];
+const storefrontParallaxTitles = [
+  "/shop reflows without clipped page chrome",
+  "/collections/dresses reflows without clipped page chrome",
+];
 
 try {
   const trackedChanges = await gitOutput(["status", "--porcelain", "--untracked-files=no"]);
@@ -181,6 +264,20 @@ try {
   );
   await runPlaywright("browser-admin-foundation", adminFoundationFiles, ["chrome-1440x900"]);
   await runPlaywright("browser-admin-operations", adminOperationsFiles, ["chrome-1440x900"]);
+  await runPlaywright(
+    "browser-storefront-motion",
+    ["tests/e2e/home-motion.spec.ts"],
+    storefrontMotionProjects,
+    [],
+    storefrontMotionTitles,
+  );
+  await runPlaywright(
+    "browser-storefront-parallax",
+    ["tests/e2e/device-matrix.spec.ts"],
+    storefrontMotionProjects,
+    ["--grep=(?:/shop|/collections/dresses) reflows without clipped page chrome"],
+    storefrontParallaxTitles,
+  );
   await runPlaywright(
     "browser-day19-device-engines",
     ["tests/e2e/day19-integrated-hardening.spec.ts"],

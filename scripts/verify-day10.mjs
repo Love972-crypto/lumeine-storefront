@@ -2827,7 +2827,9 @@ async function main() {
   report.browserServices = browserServiceSnapshot();
   await writeReport(report);
 
-  const playwrightArgs = isFull ? ["run", "test:e2e"] : ["run", "test:e2e:smoke"];
+  const playwrightArgs = isFull
+    ? ["run", "test:e2e:day10"]
+    : ["run", "test:e2e:day10:smoke"];
   await runGate({
     id: isFull ? "browser-matrix" : "browser-smoke",
     label: isFull ? "complete Playwright browser/device matrix" : "explicit quick-mode Chromium smoke",

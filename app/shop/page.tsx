@@ -48,8 +48,15 @@ export default async function ShopPage({
 
   return (
     <div className="inner-page catalogue-route catalogue-route--shop">
-      <header className="shop-campaign catalogue-editorial-hero catalogue-editorial-hero--shop">
-        <div className="shop-campaign-copy catalogue-editorial-hero__copy">
+      <header
+        className="shop-campaign catalogue-editorial-hero catalogue-editorial-hero--shop"
+        data-header-theme="dark"
+        data-site-parallax
+      >
+        <div
+          className="shop-campaign-copy catalogue-editorial-hero__copy"
+          data-site-hero-copy
+        >
           <div className="catalogue-editorial-hero__edition" aria-label="Current edition">
             <span>Edition 01</span>
             <span>Woven in light</span>

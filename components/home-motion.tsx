@@ -481,6 +481,11 @@ export function HomeMotion({ children }: { children: ReactNode }) {
               duration: 0.42,
               ease: "power3.out",
             });
+            let cardFrame: number | null = null;
+            let cardTarget: HTMLElement | null = null;
+            let pointerTarget: Element | null = null;
+            let pointerX = 0;
+            let pointerY = 0;
 
             gsap.set(cursorElement, {
               autoAlpha: 0,
@@ -499,24 +504,37 @@ export function HomeMotion({ children }: { children: ReactNode }) {
             const onPointerMove = (event: PointerEvent) => {
               moveX(event.clientX);
               moveY(event.clientY);
+              pointerTarget = event.target instanceof Element ? event.target : null;
+              pointerX = event.clientX;
+              pointerY = event.clientY;
 
-              const target = (event.target as HTMLElement | null)?.closest<HTMLElement>(
-                "[data-motion-card]",
-              );
+              if (cardFrame !== null) return;
+              cardFrame = window.requestAnimationFrame(() => {
+                cardFrame = null;
+                const nextTarget = pointerTarget?.closest<HTMLElement>(
+                  "[data-motion-card]",
+                ) ?? null;
 
-              if (target) {
-                const bounds = target.getBoundingClientRect();
-                target.style.setProperty(
+                cardTarget = nextTarget;
+
+                if (!cardTarget) return;
+                const bounds = cardTarget.getBoundingClientRect();
+                cardTarget.style.setProperty(
                   "--motion-pointer-x",
-                  `${((event.clientX - bounds.left) / bounds.width) * 100}%`,
+                  `${((pointerX - bounds.left) / bounds.width) * 100}%`,
                 );
-                target.style.setProperty(
+                cardTarget.style.setProperty(
                   "--motion-pointer-y",
-                  `${((event.clientY - bounds.top) / bounds.height) * 100}%`,
+                  `${((pointerY - bounds.top) / bounds.height) * 100}%`,
                 );
-              }
+              });
             };
             const onPointerLeave = () => {
+              if (cardFrame !== null) {
+                window.cancelAnimationFrame(cardFrame);
+                cardFrame = null;
+              }
+              cardTarget = null;
               gsap.to(cursorElement, {
                 autoAlpha: 0,
                 scale: 0.72,
@@ -524,12 +542,12 @@ export function HomeMotion({ children }: { children: ReactNode }) {
                 overwrite: true,
               });
             };
-
             scope.addEventListener("pointerenter", onPointerEnter);
             scope.addEventListener("pointermove", onPointerMove);
             scope.addEventListener("pointerleave", onPointerLeave);
 
             pointerCleanups.push(() => {
+              if (cardFrame !== null) window.cancelAnimationFrame(cardFrame);
               scope.removeEventListener("pointerenter", onPointerEnter);
               scope.removeEventListener("pointermove", onPointerMove);
               scope.removeEventListener("pointerleave", onPointerLeave);

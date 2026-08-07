@@ -1,7 +1,7 @@
 "use client";
 
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUpRight } from "lucide-react";
 import gsap from "gsap";
@@ -33,6 +33,17 @@ export function CatalogueCinematicReveal({
   const mediaFrame = useRef<HTMLDivElement>(null);
   const colourLayer = useRef<HTMLDivElement>(null);
   const progress = useRef<HTMLSpanElement>(null);
+  const lightGlow = useRef<HTMLElement>(null);
+  const lightFrame = useRef<number | null>(null);
+  const lightPosition = useRef({ x: 0, y: 0 });
+
+  useEffect(() => {
+    return () => {
+      if (lightFrame.current !== null) {
+        window.cancelAnimationFrame(lightFrame.current);
+      }
+    };
+  }, []);
 
   useGSAP(
     () => {
@@ -86,16 +97,16 @@ export function CatalogueCinematicReveal({
           });
 
           if (colourLayer.current) {
-            timeline.fromTo(
-              colourLayer.current,
-              {
-                clipPath: desktop
-                  ? "inset(0 0 100% 0)"
-                  : "inset(0 100% 0 0)",
-              },
-              { clipPath: "inset(0 0% 0% 0)" },
-              0,
-            );
+            if (desktop) {
+              timeline.fromTo(
+                colourLayer.current,
+                { clipPath: "inset(0 0 100% 0)" },
+                { clipPath: "inset(0 0% 0% 0)" },
+                0,
+              );
+            } else {
+              gsap.set(colourLayer.current, { clipPath: "inset(0)" });
+            }
           }
 
           if (mediaFrame.current) {
@@ -196,15 +207,29 @@ export function CatalogueCinematicReveal({
       return;
     }
 
-    const bounds = event.currentTarget.getBoundingClientRect();
-    event.currentTarget.style.setProperty(
-      "--catalogue-light-x",
-      `${((event.clientX - bounds.left) / bounds.width) * 100}%`,
-    );
-    event.currentTarget.style.setProperty(
-      "--catalogue-light-y",
-      `${((event.clientY - bounds.top) / bounds.height) * 100}%`,
-    );
+    lightPosition.current = { x: event.clientX, y: event.clientY };
+    if (lightFrame.current !== null) return;
+
+    lightFrame.current = window.requestAnimationFrame(() => {
+      lightFrame.current = null;
+      const element = root.current;
+      const glow = lightGlow.current;
+      if (!element || !glow) return;
+
+      const { x, y } = lightPosition.current;
+      const bounds = glow.offsetParent instanceof HTMLElement
+        ? glow.offsetParent.getBoundingClientRect()
+        : { left: 0, top: 0 };
+      glow.style.transform = `translate3d(${(x - bounds.left).toFixed(1)}px, ${(y - bounds.top).toFixed(1)}px, 0) translate3d(-50%, -50%, 0)`;
+    });
+  };
+
+  const releaseLight = () => {
+    if (lightFrame.current !== null) {
+      window.cancelAnimationFrame(lightFrame.current);
+      lightFrame.current = null;
+    }
+    lightGlow.current?.style.removeProperty("transform");
   };
 
   const visibleRelated = related
@@ -217,9 +242,15 @@ export function CatalogueCinematicReveal({
       className="catalogue-cinematic-reveal"
       data-header-theme="dark"
       aria-labelledby={`catalogue-cinematic-${product.id}`}
+      onPointerLeave={releaseLight}
       onPointerMove={moveLight}
     >
       <div className="catalogue-cinematic-reveal__sticky">
+        <i
+          ref={lightGlow}
+          className="catalogue-cinematic-reveal__light"
+          aria-hidden="true"
+        />
         <p className="catalogue-cinematic-reveal__ghost" aria-hidden="true">
           {collectionName}
         </p>

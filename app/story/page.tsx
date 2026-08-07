@@ -10,13 +10,17 @@ export const metadata: Metadata = {
 export default function StoryPage() {
   return (
     <div className="story-page story-page--maison">
-      <section className="story-hero story-hero--maison" data-header-theme="dark">
+      <section
+        className="story-hero story-hero--maison"
+        data-header-theme="dark"
+        data-site-parallax
+      >
         <img
           src="/images/hero-v2/frame-02-needle.webp"
           alt=""
           fetchPriority="high"
         />
-        <div className="story-hero__copy">
+        <div className="story-hero__copy" data-site-hero-copy>
           <p className="eyebrow">The maison / New Delhi</p>
           <h1>The future is cut by hand.</h1>
           <p>

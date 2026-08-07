@@ -59,8 +59,8 @@ export function ThreadRevealHero() {
     window.addEventListener("load", scheduleRefresh);
     window.addEventListener("pageshow", scheduleRefresh);
     window.addEventListener("orientationchange", handleOrientationChange);
-    window.addEventListener("scroll", scheduleProgressUpdate, { passive: true });
-    window.addEventListener("touchmove", scheduleProgressUpdate, { passive: true });
+    // ScrollTrigger already owns the native scroll stream. A single touch-end
+    // catch-up is enough for Safari momentum without duplicating every update.
     window.addEventListener("touchend", scheduleProgressUpdate, { passive: true });
 
     return () => {
@@ -72,8 +72,6 @@ export function ThreadRevealHero() {
       window.removeEventListener("load", scheduleRefresh);
       window.removeEventListener("pageshow", scheduleRefresh);
       window.removeEventListener("orientationchange", handleOrientationChange);
-      window.removeEventListener("scroll", scheduleProgressUpdate);
-      window.removeEventListener("touchmove", scheduleProgressUpdate);
       window.removeEventListener("touchend", scheduleProgressUpdate);
     };
   }, []);
@@ -97,7 +95,9 @@ export function ThreadRevealHero() {
             trigger: root.current,
             start: "top top",
             end: scrollDistance,
-            scrub: coarse ? true : 0.45,
+            // A short catch-up on touch absorbs uneven momentum-scroll events
+            // without making the garment reveal feel detached from the finger.
+            scrub: coarse ? 0.24 : 0.45,
             invalidateOnRefresh: true,
           },
           defaults: { ease: "none" },

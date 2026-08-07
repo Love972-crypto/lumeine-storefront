@@ -45,6 +45,8 @@ const imageRevealSelector = [
   ".story-craft > img",
 ].join(",");
 
+const parallaxSelector = "[data-site-parallax]";
+
 type ConnectionNavigator = Navigator & {
   connection?: {
     saveData?: boolean;
@@ -103,6 +105,10 @@ export function SiteMotion() {
 
     const prepared = new WeakSet<Element>();
     const observers = new Set<Element>();
+    const pendingMeasurements = new Set<HTMLElement>();
+    const parallaxTargets = new Set<HTMLElement>();
+    let measurementFrame: number | null = null;
+    let parallaxFrame: number | null = null;
 
     const intersectionObserver = new IntersectionObserver(
       (entries) => {
@@ -118,6 +124,38 @@ export function SiteMotion() {
         threshold: 0.08,
       },
     );
+
+    const measurePreparedElements = () => {
+      measurementFrame = null;
+      const elements = Array.from(pendingMeasurements).filter(
+        (element) => element.isConnected,
+      );
+      pendingMeasurements.clear();
+      const measurements = elements.map((element) => ({
+        element,
+        bounds: element.getBoundingClientRect(),
+      }));
+
+      measurements.forEach(({ element, bounds }) => {
+        if (!element.isConnected) return;
+        const alreadyVisible =
+          bounds.bottom > 0 && bounds.top < window.innerHeight * 0.94;
+
+        if (alreadyVisible) {
+          element.classList.add("is-site-visible");
+          return;
+        }
+
+        observers.add(element);
+        intersectionObserver.observe(element);
+      });
+    };
+
+    const scheduleMeasurements = () => {
+      if (measurementFrame === null) {
+        measurementFrame = window.requestAnimationFrame(measurePreparedElements);
+      }
+    };
 
     const prepare = (element: Element) => {
       if (!(element instanceof HTMLElement) || prepared.has(element)) return;
@@ -144,17 +182,46 @@ export function SiteMotion() {
         );
       }
 
-      const bounds = element.getBoundingClientRect();
-      const alreadyVisible =
-        bounds.bottom > 0 && bounds.top < window.innerHeight * 0.94;
+      pendingMeasurements.add(element);
+    };
 
-      if (alreadyVisible) {
-        element.classList.add("is-site-visible");
-        return;
+    const registerParallaxTargets = (root: ParentNode) => {
+      if (root instanceof HTMLElement && root.matches(parallaxSelector)) {
+        parallaxTargets.add(root);
       }
+      root.querySelectorAll<HTMLElement>(parallaxSelector).forEach((element) => {
+        parallaxTargets.add(element);
+      });
+    };
 
-      observers.add(element);
-      intersectionObserver.observe(element);
+    const updateParallax = () => {
+      parallaxFrame = null;
+      const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
+      const measurements = Array.from(parallaxTargets).flatMap((element) => {
+        if (!element.isConnected) {
+          parallaxTargets.delete(element);
+          return [];
+        }
+        return [{ element, bounds: element.getBoundingClientRect() }];
+      });
+
+      measurements.forEach(({ element, bounds }) => {
+        const isVisible = bounds.bottom > 0 && bounds.top < viewportHeight;
+        element.toggleAttribute("data-site-parallax-active", isVisible);
+
+        if (!isVisible) return;
+
+        const travel = Math.max(1, Math.min(1000, bounds.height));
+        const progress = Math.max(0, Math.min(1, -bounds.top / travel));
+        element.style.setProperty("--site-parallax-progress", progress.toFixed(4));
+      });
+    };
+
+    const scheduleParallax = () => {
+      if (parallaxTargets.size === 0) return;
+      if (parallaxFrame === null) {
+        parallaxFrame = window.requestAnimationFrame(updateParallax);
+      }
     };
 
     const scan = (root: ParentNode) => {
@@ -162,6 +229,27 @@ export function SiteMotion() {
         prepare(root);
       }
       root.querySelectorAll(revealSelector).forEach(prepare);
+      registerParallaxTargets(root);
+      scheduleMeasurements();
+      scheduleParallax();
+    };
+
+    const unregister = (element: Element) => {
+      if (!(element instanceof HTMLElement)) return;
+      prepared.delete(element);
+      pendingMeasurements.delete(element);
+      if (observers.delete(element)) intersectionObserver.unobserve(element);
+      if (parallaxTargets.delete(element)) {
+        element.removeAttribute("data-site-parallax-active");
+        element.style.removeProperty("--site-parallax-progress");
+      }
+    };
+
+    const unregisterTree = (root: Element) => {
+      unregister(root);
+      root
+        .querySelectorAll<HTMLElement>(`${revealSelector},${parallaxSelector}`)
+        .forEach(unregister);
     };
 
     scan(document);
@@ -169,6 +257,11 @@ export function SiteMotion() {
 
     const main = document.querySelector("#main-content");
     const mutationObserver = new MutationObserver((mutations) => {
+      mutations.forEach((mutation) => {
+        mutation.removedNodes.forEach((node) => {
+          if (node instanceof Element) unregisterTree(node);
+        });
+      });
       mutations.forEach((mutation) => {
         mutation.addedNodes.forEach((node) => {
           if (node instanceof Element) scan(node);
@@ -180,10 +273,27 @@ export function SiteMotion() {
       mutationObserver.observe(main, { childList: true, subtree: true });
     }
 
+    window.addEventListener("scroll", scheduleParallax, { passive: true });
+    window.addEventListener("touchmove", scheduleParallax, { passive: true });
+    window.addEventListener("resize", scheduleParallax, { passive: true });
+    window.visualViewport?.addEventListener("resize", scheduleParallax, {
+      passive: true,
+    });
+
     return () => {
+      if (measurementFrame !== null) window.cancelAnimationFrame(measurementFrame);
+      if (parallaxFrame !== null) window.cancelAnimationFrame(parallaxFrame);
       mutationObserver.disconnect();
       observers.forEach((element) => intersectionObserver.unobserve(element));
       intersectionObserver.disconnect();
+      window.removeEventListener("scroll", scheduleParallax);
+      window.removeEventListener("touchmove", scheduleParallax);
+      window.removeEventListener("resize", scheduleParallax);
+      window.visualViewport?.removeEventListener("resize", scheduleParallax);
+      parallaxTargets.forEach((element) => {
+        element.removeAttribute("data-site-parallax-active");
+        element.style.removeProperty("--site-parallax-progress");
+      });
       document.documentElement.classList.remove("site-motion-ready");
     };
   }, []);

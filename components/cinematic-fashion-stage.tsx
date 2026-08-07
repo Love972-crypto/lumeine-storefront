@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
@@ -49,6 +50,21 @@ type OrbitItemStyle = CSSProperties & {
   "--fashion-stage-orbit-index": string;
   "--fashion-stage-orbit-offset": string;
   "--fashion-stage-orbit-distance": string;
+};
+
+type QuickMotionSetter = ((value: number) => unknown) & {
+  tween?: { kill: () => void };
+};
+
+type StagePointerSetters = {
+  parallaxX: QuickMotionSetter;
+  parallaxY: QuickMotionSetter;
+  parallaxRotateX: QuickMotionSetter;
+  parallaxRotateY: QuickMotionSetter;
+  backdropX: QuickMotionSetter;
+  backdropY: QuickMotionSetter;
+  orbitX: QuickMotionSetter;
+  orbitY: QuickMotionSetter;
 };
 
 const looks: FashionLook[] = [
@@ -206,15 +222,64 @@ export function CinematicFashionStage() {
   const modelShell = useRef<HTMLDivElement>(null);
   const parallaxLayer = useRef<HTMLDivElement>(null);
   const modelImage = useRef<HTMLImageElement>(null);
+  const backdropLayer = useRef<HTMLDivElement>(null);
   const backdropImage = useRef<HTMLImageElement>(null);
   const orbit = useRef<HTMLOListElement>(null);
   const details = useRef<HTMLDivElement>(null);
   const pointerFrame = useRef<number | null>(null);
+  const pointerPosition = useRef({ x: 0, y: 0 });
+  const pointerSetters = useRef<StagePointerSetters | null>(null);
   const transitionDirection = useRef(1);
   const [activeIndex, setActiveIndex] = useState(0);
   const reducedMotion = usePrefersReducedMotion();
 
   const activeLook = looks[activeIndex];
+
+  useEffect(() => {
+    return () => {
+      if (pointerFrame.current !== null) {
+        window.cancelAnimationFrame(pointerFrame.current);
+      }
+    };
+  }, []);
+
+  useGSAP(
+    () => {
+      const media = gsap.matchMedia();
+      media.add(pointerMotionQuery, () => {
+        const parallax = parallaxLayer.current;
+        const backdrop = backdropLayer.current;
+        const orbitElement = orbit.current;
+        if (!parallax || !backdrop || !orbitElement) return;
+
+        const setters: StagePointerSetters = {
+          parallaxX: gsap.quickTo(parallax, "x", { duration: 0.75, ease: "power3.out" }),
+          parallaxY: gsap.quickTo(parallax, "y", { duration: 0.75, ease: "power3.out" }),
+          parallaxRotateX: gsap.quickTo(parallax, "rotationX", {
+            duration: 0.75,
+            ease: "power3.out",
+          }),
+          parallaxRotateY: gsap.quickTo(parallax, "rotationY", {
+            duration: 0.75,
+            ease: "power3.out",
+          }),
+          backdropX: gsap.quickTo(backdrop, "x", { duration: 1, ease: "power3.out" }),
+          backdropY: gsap.quickTo(backdrop, "y", { duration: 1, ease: "power3.out" }),
+          orbitX: gsap.quickTo(orbitElement, "x", { duration: 0.9, ease: "power3.out" }),
+          orbitY: gsap.quickTo(orbitElement, "y", { duration: 0.9, ease: "power3.out" }),
+        };
+        pointerSetters.current = setters;
+
+        return () => {
+          Object.values(setters).forEach((setter) => setter.tween?.kill());
+          if (pointerSetters.current === setters) pointerSetters.current = null;
+        };
+      });
+
+      return () => media.revert();
+    },
+    { scope: root },
+  );
 
   const selectLook = useCallback(
     (nextIndex: number) => {
@@ -242,9 +307,22 @@ export function CinematicFashionStage() {
     () => {
       const media = gsap.matchMedia();
 
-      media.add(motionQuery, () => {
-        const compact = window.matchMedia(compactLayoutQuery).matches;
-        const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
+      media.add(
+        {
+          motion: motionQuery,
+          compact: compactLayoutQuery,
+          coarsePointer: "(pointer: coarse)",
+        },
+        (context) => {
+        const conditions = context.conditions as {
+          motion?: boolean;
+          compact?: boolean;
+          coarsePointer?: boolean;
+        };
+        if (!conditions.motion) return;
+
+        const compact = Boolean(conditions.compact);
+        const coarsePointer = Boolean(conditions.coarsePointer);
         const scrollDistance = () =>
           `+=${Math.max(
             1,
@@ -296,7 +374,7 @@ export function CinematicFashionStage() {
               trigger: root.current,
               start: "top top",
               end: scrollDistance,
-              scrub: coarsePointer ? true : compact ? 0.35 : 0.65,
+              scrub: coarsePointer ? 0.24 : compact ? 0.35 : 0.65,
               invalidateOnRefresh: true,
             },
           },
@@ -327,7 +405,7 @@ export function CinematicFashionStage() {
                 trigger: root.current,
                 start: "top top",
                 end: scrollDistance,
-                scrub: coarsePointer ? true : 0.45,
+                scrub: coarsePointer ? 0.24 : 0.45,
                 invalidateOnRefresh: true,
               },
               defaults: { ease: "none" },
@@ -387,7 +465,8 @@ export function CinematicFashionStage() {
           root.current?.removeAttribute("data-motion-layout");
           root.current?.style.removeProperty("--fashion-stage-scroll");
         };
-      });
+        },
+      );
 
       media.add("(prefers-reduced-motion: reduce)", () => {
         gsap.set([modelShell.current, parallaxLayer.current, orbit.current], {
@@ -497,6 +576,19 @@ export function CinematicFashionStage() {
     }
   };
 
+  const handleSkip = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    const target = document.getElementById("fashion-stage-end");
+    if (!target) return;
+
+    event.preventDefault();
+    window.history.pushState(null, "", "#fashion-stage-end");
+    const previousScrollBehavior = document.documentElement.style.scrollBehavior;
+    document.documentElement.style.scrollBehavior = "auto";
+    target.scrollIntoView({ block: "start" });
+    document.documentElement.style.scrollBehavior = previousScrollBehavior;
+    target.focus({ preventScroll: true });
+  };
+
   const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     if (
       reducedMotion ||
@@ -507,41 +599,28 @@ export function CinematicFashionStage() {
       return;
     }
 
-    const bounds = (stickyStage.current ?? root.current).getBoundingClientRect();
-    const x = ((event.clientX - bounds.left) / bounds.width - 0.5) * 2;
-    const y = ((event.clientY - bounds.top) / bounds.height - 0.5) * 2;
-
-    if (pointerFrame.current !== null) {
-      window.cancelAnimationFrame(pointerFrame.current);
-    }
+    pointerPosition.current = { x: event.clientX, y: event.clientY };
+    if (pointerFrame.current !== null) return;
 
     pointerFrame.current = window.requestAnimationFrame(() => {
+      pointerFrame.current = null;
+      const element = stickyStage.current ?? root.current;
+      if (!element) return;
+      const bounds = element.getBoundingClientRect();
+      const x = ((pointerPosition.current.x - bounds.left) / bounds.width - 0.5) * 2;
+      const y = ((pointerPosition.current.y - bounds.top) / bounds.height - 0.5) * 2;
+
       root.current?.style.setProperty("--fashion-stage-pointer-x", x.toFixed(3));
       root.current?.style.setProperty("--fashion-stage-pointer-y", y.toFixed(3));
-
-      gsap.to(parallaxLayer.current, {
-        x: x * 18,
-        y: y * 12,
-        rotationY: x * 1.4,
-        rotationX: y * -0.8,
-        duration: 0.75,
-        ease: "power3.out",
-        overwrite: true,
-      });
-      gsap.to(backdropImage.current, {
-        x: x * -10,
-        y: y * -7,
-        duration: 1,
-        ease: "power3.out",
-        overwrite: "auto",
-      });
-      gsap.to(orbit.current, {
-        x: x * -7,
-        y: y * -4,
-        duration: 0.9,
-        ease: "power3.out",
-        overwrite: "auto",
-      });
+      const setters = pointerSetters.current;
+      setters?.parallaxX(x * 18);
+      setters?.parallaxY(y * 12);
+      setters?.parallaxRotateY(x * 1.4);
+      setters?.parallaxRotateX(y * -0.8);
+      setters?.backdropX(x * -10);
+      setters?.backdropY(y * -7);
+      setters?.orbitX(x * -7);
+      setters?.orbitY(y * -4);
     });
   };
 
@@ -550,21 +629,18 @@ export function CinematicFashionStage() {
       window.cancelAnimationFrame(pointerFrame.current);
       pointerFrame.current = null;
     }
-
     root.current?.style.setProperty("--fashion-stage-pointer-x", "0");
     root.current?.style.setProperty("--fashion-stage-pointer-y", "0");
 
-    if (reducedMotion || !window.matchMedia(pointerMotionQuery).matches) return;
-
-    gsap.to([parallaxLayer.current, backdropImage.current, orbit.current], {
-      x: 0,
-      y: 0,
-      rotationX: 0,
-      rotationY: 0,
-      duration: 0.9,
-      ease: "power3.out",
-      overwrite: "auto",
-    });
+    const setters = pointerSetters.current;
+    setters?.parallaxX(0);
+    setters?.parallaxY(0);
+    setters?.parallaxRotateX(0);
+    setters?.parallaxRotateY(0);
+    setters?.backdropX(0);
+    setters?.backdropY(0);
+    setters?.orbitX(0);
+    setters?.orbitY(0);
   };
 
   const stageStyle: FashionStageStyle = {
@@ -594,23 +670,31 @@ export function CinematicFashionStage() {
       onPointerLeave={handlePointerLeave}
     >
       <div ref={stickyStage} className="fashion-stage-sticky">
-        <a className="fashion-stage-skip" href="#fashion-stage-end">
+        <a
+          className="fashion-stage-skip"
+          href="#fashion-stage-end"
+          onClick={handleSkip}
+        >
           Skip cinematic showcase
         </a>
 
-        <div className="fashion-stage-backdrop" aria-hidden="true">
-        <img
-          ref={backdropImage}
-          key={`backdrop-${activeLook.slug}`}
-          className="fashion-stage-backdrop-image"
-          data-fashion-stage-backdrop=""
-          src={activeLook.image}
-          alt=""
-          width={activeLook.width}
-          height={activeLook.height}
-          loading="lazy"
-          decoding="async"
-        />
+        <div
+          ref={backdropLayer}
+          className="fashion-stage-backdrop"
+          aria-hidden="true"
+        >
+          <img
+            ref={backdropImage}
+            key={`backdrop-${activeLook.slug}`}
+            className="fashion-stage-backdrop-image"
+            data-fashion-stage-backdrop=""
+            src={activeLook.image}
+            alt=""
+            width={activeLook.width}
+            height={activeLook.height}
+            loading="lazy"
+            decoding="async"
+          />
         </div>
 
         <div className="fashion-stage-aurora" aria-hidden="true">
@@ -798,8 +882,12 @@ export function CinematicFashionStage() {
         Look {activeIndex + 1} of {looks.length}: {activeLook.name},{" "}
         {inr.format(activeLook.price)}
       </p>
-      <span id="fashion-stage-end" className="sr-only">
-        End of cinematic showcase
+      <span
+        id="fashion-stage-end"
+        className="fashion-stage-end-marker"
+        tabIndex={-1}
+      >
+        <span className="sr-only">End of cinematic showcase</span>
       </span>
     </section>
   );
