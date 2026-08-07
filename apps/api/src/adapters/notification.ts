@@ -82,19 +82,19 @@ const formatValue = (key: string, value: unknown): string => {
 
 const topicCopy: Record<string, { subject: string; heading: string; intro: string }> = {
   "order.confirmed": {
-    subject: "Your LUMEINE order is confirmed",
+    subject: "Your LUMIÈRE order is confirmed",
     heading: "Your order is in our atelier",
     intro:
-      "Thank you for choosing LUMEINE. We have received your order and will share the next update as it moves forward.",
+      "Thank you for choosing LUMIÈRE. We have received your order and will share the next update as it moves forward.",
   },
   "order.cancelled": {
-    subject: "Your LUMEINE order was cancelled",
+    subject: "Your LUMIÈRE order was cancelled",
     heading: "Order cancellation confirmed",
     intro:
       "Your cancellation has been recorded. Any applicable refund will be handled through the original payment path.",
   },
   "order.reservation_expired": {
-    subject: "Your LUMEINE checkout reservation expired",
+    subject: "Your LUMIÈRE checkout reservation expired",
     heading: "Your reserved pieces were released",
     intro:
       "Payment was not completed within the reservation window, so the reserved stock has safely returned to the collection.",
@@ -103,10 +103,10 @@ const topicCopy: Record<string, { subject: string; heading: string; intro: strin
     subject: "Payment could not be completed",
     heading: "Your payment needs attention",
     intro:
-      "No successful payment was recorded for this attempt. You can safely return to LUMEINE and try again.",
+      "No successful payment was recorded for this attempt. You can safely return to LUMIÈRE and try again.",
   },
   "payment.refunded": {
-    subject: "Your LUMEINE refund was processed",
+    subject: "Your LUMIÈRE refund was processed",
     heading: "Refund processed",
     intro:
       "The refund has been recorded. Your bank or payment provider may take additional time to reflect it in your account.",
@@ -118,30 +118,30 @@ const topicCopy: Record<string, { subject: string; heading: string; intro: strin
       "Our atelier care team has received your request and will share the approval or next action shortly.",
   },
   "return.approved": {
-    subject: "Your LUMEINE return was approved",
+    subject: "Your LUMIÈRE return was approved",
     heading: "Return approved",
     intro:
       "Your return is approved. Follow the pickup instructions shared with your order to keep the journey smooth.",
   },
   "return.received": {
-    subject: "Your return reached LUMEINE",
+    subject: "Your return reached LUMIÈRE",
     heading: "Return received",
     intro:
       "The returned pieces have reached us and are moving into item-level quality inspection.",
   },
   "return.inspected": {
-    subject: "Your LUMEINE return was inspected",
+    subject: "Your LUMIÈRE return was inspected",
     heading: "Inspection complete",
     intro:
       "Our team has completed the item-level quality check. The resolution details are included below.",
   },
   "return.refunded": {
-    subject: "Your LUMEINE return refund was processed",
+    subject: "Your LUMIÈRE return refund was processed",
     heading: "Return refund processed",
     intro: "The approved refund for your returned pieces has been recorded.",
   },
   "return.closed": {
-    subject: "Your LUMEINE return is closed",
+    subject: "Your LUMIÈRE return is closed",
     heading: "Return journey complete",
     intro:
       "This return request has reached its final state. The details below remain your reference.",
@@ -150,7 +150,7 @@ const topicCopy: Record<string, { subject: string; heading: string; intro: strin
     subject: "Action required: payment reconciliation",
     heading: "Payment reconciliation required",
     intro:
-      "A provider result needs an administrator to compare LUMEINE state with the payment provider before any further action.",
+      "A provider result needs an administrator to compare LUMIÈRE state with the payment provider before any further action.",
   },
   "refund.reconciliation_required": {
     subject: "Action required: refund reconciliation",
@@ -163,9 +163,9 @@ const topicCopy: Record<string, { subject: string; heading: string; intro: strin
 export const renderNotification = (message: OutboxMessage): RenderedNotification => {
   const fallbackTitle = message.topic.split(".").map(label).join(" · ");
   const copy = topicCopy[message.topic] ?? {
-    subject: `LUMEINE update · ${fallbackTitle}`,
+    subject: `LUMIÈRE update · ${fallbackTitle}`,
     heading: fallbackTitle,
-    intro: "There is a new update from LUMEINE. The reference details are included below.",
+    intro: "There is a new update from LUMIÈRE. The reference details are included below.",
   };
   const entries = Object.entries(message.payload).filter(([key]) => !key.startsWith("__"));
   const textDetails = entries.length
@@ -183,7 +183,7 @@ export const renderNotification = (message: OutboxMessage): RenderedNotification
   return {
     subject: copy.subject,
     text: [
-      "LUMEINE — Woven in light.",
+      "LUMIÈRE — Woven in light.",
       "",
       copy.heading,
       copy.intro,
@@ -193,7 +193,7 @@ export const renderNotification = (message: OutboxMessage): RenderedNotification
       `Notification reference: ${message.id}`,
       "This is an automated transactional update. Please do not share payment credentials by email.",
     ].join("\n"),
-    html: `<!doctype html><html lang="en"><body style="margin:0;background:#f7f2e9;color:#21171d;font-family:Arial,sans-serif"><div style="max-width:640px;margin:0 auto;padding:32px 20px"><div style="background:#21171d;color:#f7f2e9;padding:24px 28px;letter-spacing:.24em;font-size:18px">LUMEINE</div><main style="background:#fff;padding:32px 28px;border:1px solid #eadfd5"><p style="margin:0 0 10px;color:#b9975b;font-size:12px;letter-spacing:.18em;text-transform:uppercase">Woven in light</p><h1 style="margin:0 0 16px;font-size:28px;font-weight:500">${escapeHtml(copy.heading)}</h1><p style="line-height:1.6;color:#4c4047">${escapeHtml(copy.intro)}</p><table role="presentation" style="width:100%;border-collapse:collapse;margin:24px 0;background:#f7f2e9">${rows}</table><p style="font-size:12px;color:#766970">Notification reference: ${escapeHtml(message.id)}</p></main></div></body></html>`,
+    html: `<!doctype html><html lang="en"><body style="margin:0;background:#f7f2e9;color:#21171d;font-family:Arial,sans-serif"><div style="max-width:640px;margin:0 auto;padding:32px 20px"><div style="background:#21171d;color:#f7f2e9;padding:24px 28px;letter-spacing:.24em;font-size:18px">LUMIÈRE</div><main style="background:#fff;padding:32px 28px;border:1px solid #eadfd5"><p style="margin:0 0 10px;color:#b9975b;font-size:12px;letter-spacing:.18em;text-transform:uppercase">Woven in light</p><h1 style="margin:0 0 16px;font-size:28px;font-weight:500">${escapeHtml(copy.heading)}</h1><p style="line-height:1.6;color:#4c4047">${escapeHtml(copy.intro)}</p><table role="presentation" style="width:100%;border-collapse:collapse;margin:24px 0;background:#f7f2e9">${rows}</table><p style="font-size:12px;color:#766970">Notification reference: ${escapeHtml(message.id)}</p></main></div></body></html>`,
   };
 };
 

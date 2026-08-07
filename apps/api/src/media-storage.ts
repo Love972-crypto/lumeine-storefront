@@ -166,7 +166,7 @@ export class LocalProductMediaStorage {
       throw new DomainError(
         400,
         "INVALID_MEDIA_REFERENCE",
-        "Product media must reference an uploaded LUMEINE image",
+        "Product media must reference an uploaded LUMIÈRE image",
       );
     }
 
@@ -187,7 +187,7 @@ export class LocalProductMediaStorage {
       throw new DomainError(
         400,
         "INVALID_MEDIA_REFERENCE",
-        "Product media must reference the matching uploaded LUMEINE image",
+        "Product media must reference the matching uploaded LUMIÈRE image",
       );
     }
 

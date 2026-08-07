@@ -1,4 +1,4 @@
-# LUMEINE API
+# LUMIÈRE API
 
 Fastify/TypeScript commerce API for the customer storefront and the separate
 admin application. The default development adapter is deterministic and

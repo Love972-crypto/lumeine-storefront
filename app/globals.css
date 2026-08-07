@@ -2960,7 +2960,7 @@ h3 {
   top: 50%;
   left: 50%;
   color: rgba(247, 242, 233, 0.045);
-  content: "LUMEINE";
+  content: "LUMIÈRE";
   font-family: var(--font-sans), Arial, sans-serif;
   font-size: clamp(8rem, 18vw, 20rem);
   font-weight: 600;
@@ -5129,9 +5129,9 @@ h3 {
 }
 
 /* ============================================================
-   LUMEINE HOUSE SYSTEM
+   LUMIÈRE HOUSE SYSTEM
    Site-wide commerce polish inspired by 21st.dev components
-   18131, 5650 and 7820, re-authored for the LUMEINE atelier.
+   18131, 5650 and 7820, re-authored for the LUMIÈRE atelier.
    ============================================================ */
 
 #main-content {
@@ -10653,7 +10653,7 @@ h3 {
 }
 
 /* -------------------------------------------------------------------------- */
-/* 21st.dev 17441 / LUMEINE cinematic catalogue reveal                        */
+/* 21st.dev 17441 / LUMIÈRE cinematic catalogue reveal                        */
 /* -------------------------------------------------------------------------- */
 
 .catalogue-editorial-hero--collection + .catalogue-cinematic-reveal {

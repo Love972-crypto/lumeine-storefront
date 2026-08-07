@@ -32,7 +32,7 @@ export function WishlistView() {
     sizes: [item.size],
     occasions: [],
     tags: [],
-    fabric: "LUMEINE atelier construction",
+    fabric: "LUMIÈRE atelier construction",
     fit: `${item.size} · ${item.colourName}`,
     care: "See product details",
     description: `Saved in ${item.colourName}, size ${item.size}.`,
@@ -60,7 +60,7 @@ export function WishlistView() {
         <p className="eyebrow">Your wishlist</p>
         <h1>Keep the pieces you want to revisit.</h1>
         <Link className="primary-button" href="/shop">
-          Explore LUMEINE
+          Explore LUMIÈRE
         </Link>
       </div>
     );

@@ -35,6 +35,7 @@ async function waitBeforeProbeRetry(attempt: number): Promise<void> {
 }
 
 type GuardOptions = {
+  allowConsole?: (message: string, url: string) => boolean;
   allowHttp?: (status: number, url: string) => boolean;
   allowRequestFailure?: (message: string, url: string) => boolean;
 };
@@ -45,7 +46,10 @@ export function observeBrowserIssues(page: Page, options: GuardOptions = {}) {
   page.on("console", (message) => {
     if (message.type() === "error") {
       const sourceUrl = message.location().url;
-      issues.push({ kind: "console", message: message.text(), url: sourceUrl || page.url() });
+      const url = sourceUrl || page.url();
+      if (!options.allowConsole?.(message.text(), url)) {
+        issues.push({ kind: "console", message: message.text(), url });
+      }
     }
   });
   page.on("pageerror", (error) => {

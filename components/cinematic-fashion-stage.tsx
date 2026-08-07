@@ -704,7 +704,7 @@ export function CinematicFashionStage() {
         </div>
 
         <header className="fashion-stage-header">
-          <p className="fashion-stage-kicker">LUMEINE / Spatial edit 01</p>
+          <p className="fashion-stage-kicker">LUMIÈRE / Spatial edit 01</p>
           <p className="fashion-stage-counter" aria-hidden="true">
             <span>{String(activeIndex + 1).padStart(2, "0")}</span>
             <i />

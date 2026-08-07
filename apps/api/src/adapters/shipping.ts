@@ -58,8 +58,8 @@ export class MockShiprocketProvider implements ShippingProvider {
       estimatedDays: serviceable ? 4 : 0,
       couriers: serviceable
         ? [
-            { name: "LUMEINE Priority", ratePaise: 14_900, estimatedDays: 3 },
-            { name: "LUMEINE Standard", ratePaise: 9_900, estimatedDays: 5 },
+            { name: "LUMIÈRE Priority", ratePaise: 14_900, estimatedDays: 3 },
+            { name: "LUMIÈRE Standard", ratePaise: 9_900, estimatedDays: 5 },
           ]
         : [],
     };
@@ -83,13 +83,13 @@ export class MockShiprocketProvider implements ShippingProvider {
       ? {
           providerShipmentId: `sr_reverse_${suffix}`,
           awb: `SRREV${suffix}`,
-          courier: "LUMEINE Reverse",
+          courier: "LUMIÈRE Reverse",
           labelUrl: `https://mock.shiprocket.local/reverse/${order.publicId}.pdf`,
         }
       : {
           providerShipmentId: `sr_ship_${suffix}`,
           awb: `SRLUM${suffix}`,
-          courier: "LUMEINE Priority",
+          courier: "LUMIÈRE Priority",
           labelUrl: `https://mock.shiprocket.local/labels/${order.publicId}.pdf`,
         };
     this.creationsByKey.set(context.idempotencyKey, {

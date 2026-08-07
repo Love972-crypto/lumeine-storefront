@@ -127,7 +127,7 @@ export function CartView() {
                 {!line.inStock && <span>Unavailable</span>}
               </Link>
               <div className="cart-line-copy">
-                <p className="cart-line-category">{product?.categoryLabel ?? "LUMEINE"}</p>
+                <p className="cart-line-category">{product?.categoryLabel ?? "LUMIÈRE"}</p>
                 <Link className="cart-line-name" href={`/product/${line.productSlug}`}>
                   {line.productName}
                 </Link>

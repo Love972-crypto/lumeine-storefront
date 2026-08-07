@@ -16,7 +16,7 @@ it(
       smtpSecure: false,
       smtpUser: "",
       smtpPassword: "",
-      smtpFrom: "LUMEINE Orders <orders@lumeine.local>",
+      smtpFrom: "LUMIÈRE Orders <orders@lumeine.local>",
     });
     const topics: Array<[string, Record<string, unknown>]> = [
       ["order.confirmed", { orderNumber: "LM-2026-000001", totalPaise: 314_900 }],
@@ -62,11 +62,11 @@ it(
     assert.deepEqual(
       new Set(matching.map((entry) => entry.Subject)),
       new Set([
-        "Your LUMEINE order is confirmed",
-        "Your LUMEINE order was cancelled",
+        "Your LUMIÈRE order is confirmed",
+        "Your LUMIÈRE order was cancelled",
         "Payment could not be completed",
-        "Your LUMEINE refund was processed",
-        "Your LUMEINE return was approved",
+        "Your LUMIÈRE refund was processed",
+        "Your LUMIÈRE return was approved",
       ]),
     );
 
@@ -74,8 +74,9 @@ it(
       const response = await fetch(`${mailpitOrigin}/api/v1/message/${summary.ID}`);
       assert.equal(response.ok, true, `Mailpit message read failed with ${response.status}`);
       const detail = (await response.json()) as { Text?: string; HTML?: string };
-      assert.match(detail.Text ?? "", /LUMEINE — Woven in light/u);
+      assert.match(detail.Text ?? "", /LUMIÈRE — Woven in light/u);
       assert.match(detail.HTML ?? "", /<!doctype html>/u);
+      assert.match(detail.HTML ?? "", /LUMIÈRE/u);
       assert.doesNotMatch(`${detail.Text}${detail.HTML}`, /Â|â€”/u);
     }
     provider.close();

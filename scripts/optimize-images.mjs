@@ -71,4 +71,4 @@ await sharp(socialCard)
   .png({ compressionLevel: 9, adaptiveFiltering: true })
   .toFile(socialCardOutput);
 await rename(socialCardOutput, socialCard);
-console.log("Optimized the LUMEINE social card to 1200×630.");
+console.log("Optimized the LUMIÈRE social card to 1200×630.");

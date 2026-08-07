@@ -40,7 +40,7 @@ export default async function SearchPage({
           <span>{String(complete.total).padStart(2, "0")}</span>
         </div>
         <div className="catalogue-search-hero__copy">
-          <p className="eyebrow">Search LUMEINE</p>
+          <p className="eyebrow">Search LUMIÈRE</p>
           <h1>{state.q ? `Results for “${state.q}”` : "What are you drawn to?"}</h1>
           <p>
             Search by garment, fabric, colour, or occasion. The right piece should feel

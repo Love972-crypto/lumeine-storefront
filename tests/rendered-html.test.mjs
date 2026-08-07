@@ -20,12 +20,12 @@ async function render(pathname) {
   );
 }
 
-test("server-renders the LUMEINE homepage", async () => {
+test("server-renders the LUMIÈRE homepage", async () => {
   const response = await render("/");
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html = await response.text();
-  assert.match(html, /LUMEINE/);
+  assert.match(html, /LUMIÈRE/u);
   assert.match(html, /Woven in light/);
   assert.match(html, /Before she wears the light, she makes it/);
   assert.match(html, /fashion-stage/);
@@ -53,7 +53,7 @@ test("server-renders commerce and editorial routes", async () => {
     const response = await render(pathname);
     assert.equal(response.status, 200, pathname);
     const html = await response.text();
-    assert.match(html, /LUMEINE/, pathname);
+    assert.match(html, /LUMIÈRE/u, pathname);
   }
 });
 
@@ -69,7 +69,7 @@ test("catalogue shell keeps every department and an explicit API fallback", asyn
   assert.match(html, /shop-mega-menu-trigger/);
   assert.match(html, /catalogue-empty-state/);
   assert.match(html, /The edit is being relit/);
-  assert.match(html, /The LUMEINE catalogue is temporarily unavailable/);
+  assert.match(html, /The LUMIÈRE catalogue is temporarily unavailable/u);
   assert.match(html, /Try the catalogue again/);
 });
 
@@ -97,13 +97,13 @@ test("static campaign frames stay complete while API routes fail safely", async 
   assert.equal(collection.status, 200);
   const collectionHtml = await collection.text();
   assert.match(collectionHtml, /catalogue-empty-state/);
-  assert.match(collectionHtml, /The LUMEINE catalogue is temporarily unavailable/);
+  assert.match(collectionHtml, /The LUMIÈRE catalogue is temporarily unavailable/u);
 
   const product = await render("/product/avia-ivory-column-suit");
   assert.equal(product.status, 200);
   const productHtml = await product.text();
   assert.match(productHtml, /catalogue-empty-state/);
-  assert.match(productHtml, /The LUMEINE catalogue is temporarily unavailable/);
+  assert.match(productHtml, /The LUMIÈRE catalogue is temporarily unavailable/u);
   assert.doesNotMatch(productHtml, /Embroidery and fabric detail/);
 
   const story = await render("/story");
@@ -113,7 +113,7 @@ test("static campaign frames stay complete while API routes fail safely", async 
   assert.match(storyHtml, /story-closing-model/);
 });
 
-test("utility journeys use the LUMEINE commerce and editorial shells", async () => {
+test("utility journeys use the LUMIÈRE commerce and editorial shells", async () => {
   const cart = await render("/cart");
   assert.equal(cart.status, 200);
   const cartHtml = await cart.text();

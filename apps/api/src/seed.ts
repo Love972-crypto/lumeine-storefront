@@ -247,7 +247,7 @@ export const seedCollections: Collection[] = [
     id: "30000000-0000-4000-8000-000000000003",
     slug: "woven-in-light",
     name: "Woven in Light",
-    description: "The signature LUMEINE language across tailoring and drape.",
+    description: "The signature LUMIÈRE language across tailoring and drape.",
     image: "https://lumeine.in/images/collections/woven-in-light.webp",
     active: true,
   },

@@ -630,7 +630,7 @@ async function mailCaptureInfo({ restartDurabilityProven = false } = {}) {
     }
     const body = await response.json();
     if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-    const fallback = body.Name === "LUMEINE local mail capture";
+    const fallback = body.Name === "LUMIÈRE local mail capture";
     const version = body.Version ?? body.version ?? null;
     const runtime = body.Runtime ?? body.runtime ?? null;
     const compatibility = body.Compatibility ?? body.compatibility ?? null;
@@ -729,7 +729,7 @@ async function waitForMailCaptureMessage(predicate, timeoutMs = 5_000) {
 async function proveMailCaptureRestartPersistence(provider, log) {
   const nonce = `${Date.now()}-${process.pid}`;
   const recipient = `day10-restart-${nonce}@example.test`;
-  const subject = `LUMEINE mail persistence ${nonce}`;
+  const subject = `LUMIÈRE mail persistence ${nonce}`;
   const { default: nodemailer } = await import("nodemailer");
   const transport = nodemailer.createTransport({
     host: "127.0.0.1",
@@ -739,7 +739,7 @@ async function proveMailCaptureRestartPersistence(provider, log) {
   });
   try {
     await transport.sendMail({
-      from: "LUMEINE Verification <verification@lumeine.local>",
+      from: "LUMIÈRE Verification <verification@lumeine.local>",
       to: recipient,
       subject,
       text: "This local-only message proves Mailpit-compatible restart durability.",

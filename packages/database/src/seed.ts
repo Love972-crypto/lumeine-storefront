@@ -206,7 +206,7 @@ try {
 
   process.stdout.write(
     [
-      "LUMEINE seed complete:",
+      "LUMIÈRE seed complete:",
       `${plan.products.length} products`,
       `${plan.variants.length} variants`,
       `${plan.inventory.length} inventory rows`,

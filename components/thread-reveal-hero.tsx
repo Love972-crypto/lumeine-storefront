@@ -250,7 +250,7 @@ export function ThreadRevealHero() {
                   sizes={index === 0 ? "100vw" : undefined}
                   alt={
                     index === frames.length - 1
-                      ? "A LUMEINE woman wearing the finished ivory and midnight-plum atelier look"
+                      ? "A LUMIÈRE woman wearing the finished ivory and midnight-plum atelier look"
                       : ""
                   }
                   aria-hidden={index === frames.length - 1 ? undefined : true}
@@ -318,7 +318,7 @@ export function ThreadRevealHero() {
         <div className="thread-film-copy thread-film-copy-final">
           <div className="thread-film-copy-motion" data-film-copy="become">
             <p className="eyebrow">04 / Become</p>
-            <h2>LUMEINE</h2>
+            <h2>LUMIÈRE</h2>
             <p className="thread-film-tagline">Woven in light.</p>
             <Link className="light-button" href="/shop?sort=newest">
               Enter the collection <ArrowRight aria-hidden="true" size={15} />

@@ -37,7 +37,7 @@ test.describe("admin system status", () => {
     await page.goto(adminStatusUrl);
     await expect(page.getByRole("status")).toContainText("API unavailable");
     await expect(page.getByRole("button", { name: "Retry connection" })).toBeEnabled();
-    await expect(page.getByRole("link", { name: "LUMEINE" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "LUMIÈRE" })).toBeVisible();
   });
 
   test("retry recovers an unavailable state", async ({ page }) => {

@@ -13,7 +13,7 @@ import { getCollections, getProducts } from "@/lib/commerce-api";
 export const metadata: Metadata = {
   title: "Shop",
   description:
-    "Explore LUMEINE dresses, denim, tailoring, suit sets, kurtas, lehengas, and contemporary drapes.",
+    "Explore LUMIÈRE dresses, denim, tailoring, suit sets, kurtas, lehengas, and contemporary drapes.",
 };
 
 export default async function ShopPage({
@@ -116,7 +116,7 @@ export default async function ShopPage({
       <CatalogueCategoryIndex collections={collections} />
       <section className="catalogue-route__collection" aria-labelledby="complete-edit-title">
         <div className="catalogue-route__introduction">
-          <p className="eyebrow">The LUMEINE index</p>
+          <p className="eyebrow">The LUMIÈRE index</p>
           <h2 id="complete-edit-title">The complete edit</h2>
           <p>
             Every silhouette in one considered wardrobe, from precision denim to fluid

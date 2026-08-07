@@ -7,7 +7,7 @@ const eslintConfig = defineConfig([
   ...nextTs,
   {
     rules: {
-      // LUMEINE serves a checked, pre-optimised local media library. Several
+      // LUMIÈRE serves a checked, pre-optimised local media library. Several
       // cinematic layers need direct HTMLImageElement access for GSAP and
       // responsive object-position choreography, which Next Image abstracts.
       "@next/next/no-img-element": "off",

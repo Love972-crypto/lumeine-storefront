@@ -90,7 +90,7 @@ export function buildSeedPlan(fixture: CatalogFixture, initialStock = 8): SeedPl
       name,
       sortOrder,
       status: "active",
-      description: `${name} in the LUMEINE catalogue.`,
+      description: `${name} in the LUMIÈRE catalogue.`,
     }));
   const categoryIdBySlug = new Map(categoryRows.map((row) => [row.slug, row.id]));
 
@@ -122,7 +122,7 @@ export function buildSeedPlan(fixture: CatalogFixture, initialStock = 8): SeedPl
       care: product.care,
       badge: product.badge?.toLowerCase() as "new" | "bestseller" | "limited" | undefined,
       status: "active",
-      seoTitle: `${product.name} | LUMEINE`,
+      seoTitle: `${product.name} | LUMIÈRE`,
       seoDescription: product.description.slice(0, 320),
       publishedAt,
     });
@@ -216,7 +216,7 @@ export function buildSeedPlan(fixture: CatalogFixture, initialStock = 8): SeedPl
       status: "active",
       sortOrder,
       publishedAt,
-      seoTitle: `${collection.name} | LUMEINE`,
+      seoTitle: `${collection.name} | LUMIÈRE`,
       seoDescription: collection.description.slice(0, 320),
     }),
   );
@@ -243,7 +243,7 @@ export function buildSeedPlan(fixture: CatalogFixture, initialStock = 8): SeedPl
     id: deterministicId(`role:${key}`),
     key,
     name: key.charAt(0).toUpperCase() + key.slice(1),
-    description: `LUMEINE ${key} role`,
+    description: `LUMIÈRE ${key} role`,
     system: true,
   }));
   const rolePermissionRows: RolePermissionInsert[] = Object.entries(ROLE_PERMISSIONS).flatMap(

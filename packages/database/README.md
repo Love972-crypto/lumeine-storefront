@@ -1,6 +1,6 @@
 # @lumeine/database
 
-MySQL 8 persistence package for the LUMEINE storefront, admin application, and API.
+MySQL 8 persistence package for the LUMIÈRE storefront, admin application, and API.
 
 ## Guarantees
 

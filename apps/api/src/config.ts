@@ -217,7 +217,7 @@ export const loadConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
     smtpSecure: boolean(process.env.SMTP_SECURE, false, "SMTP_SECURE"),
     smtpUser: process.env.SMTP_USER || "",
     smtpPassword: process.env.SMTP_PASSWORD || "",
-    smtpFrom: process.env.SMTP_FROM || "LUMEINE <orders@lumeine.in>",
+    smtpFrom: process.env.SMTP_FROM || "LUMIÈRE <orders@lumeine.in>",
     internalJobSecret: process.env.INTERNAL_JOB_SECRET || "local_internal_job_secret",
     closureShutdownSecret: process.env.LUMEINE_CLOSURE_SHUTDOWN_SECRET?.trim() || null,
     checkoutEnabled: boolean(

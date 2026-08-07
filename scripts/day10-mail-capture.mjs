@@ -207,14 +207,14 @@ function inboxHtml() {
       (message) => `<article><p>${escapeHtml(message.To.map((entry) => entry.Address).join(", "))}</p><h2>${escapeHtml(message.Subject)}</h2><time>${escapeHtml(message.Created)}</time></article>`,
     )
     .join("");
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="4"><title>LUMEINE local inbox</title><style>html{color-scheme:dark}body{font:15px system-ui;margin:0;background:#171014;color:#f7f2e9}header{padding:2rem;border-bottom:1px solid #4b3943}main{max-width:900px;margin:auto;padding:1rem}article{padding:1.25rem 0;border-bottom:1px solid #4b3943}p,time{color:#c7b7bf}h1,h2{font-weight:500}</style><header><h1>LUMEINE local mail capture</h1><p>Policy-safe Mailpit API-compatible fallback · ${messages.length} message(s)</p></header><main>${rows || "<p>No messages captured yet.</p>"}</main></html>`;
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="4"><title>LUMIÈRE local inbox</title><style>html{color-scheme:dark}body{font:15px system-ui;margin:0;background:#171014;color:#f7f2e9}header{padding:2rem;border-bottom:1px solid #4b3943}main{max-width:900px;margin:auto;padding:1rem}article{padding:1.25rem 0;border-bottom:1px solid #4b3943}p,time{color:#c7b7bf}h1,h2{font-weight:500}</style><header><h1>LUMIÈRE local mail capture</h1><p>Policy-safe Mailpit API-compatible fallback · ${messages.length} message(s)</p></header><main>${rows || "<p>No messages captured yet.</p>"}</main></html>`;
 }
 
 const http = createHttpServer((request, response) => {
   const url = new URL(request.url ?? "/", `http://${config.host}:${config.httpPort}`);
   if (request.method === "GET" && (url.pathname === "/api/v1/info" || url.pathname === "/healthz")) {
     sendJson(response, 200, {
-      Name: "LUMEINE local mail capture",
+      Name: "LUMIÈRE local mail capture",
       Version: "1.0.0",
       Runtime: "node",
       Compatibility: "Mailpit API v1 subset",

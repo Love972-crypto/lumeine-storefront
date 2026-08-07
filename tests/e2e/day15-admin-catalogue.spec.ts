@@ -51,7 +51,7 @@ const mockSession = {
     user: {
       id: "admin_owner_mock",
       email: "owner@lumeine.local",
-      displayName: "LUMEINE Owner",
+      displayName: "LUMIÈRE Owner",
       roles: ["owner"],
       permissions: ["catalogue.read", "catalogue.write", "catalogue.publish"],
       twoFactorEnabled: true,

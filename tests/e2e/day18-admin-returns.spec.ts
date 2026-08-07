@@ -11,7 +11,7 @@ const mockSession = {
     user: {
       id: "admin_owner_day18",
       email: "owner@lumeine.local",
-      displayName: "LUMEINE Owner",
+      displayName: "LUMIÈRE Owner",
       roles: ["owner"],
       permissions: ["returns.read", "returns.manage", "payments.refund", "audit.read", "orders.read"],
       twoFactorEnabled: true,

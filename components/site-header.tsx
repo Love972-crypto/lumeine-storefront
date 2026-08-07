@@ -189,10 +189,10 @@ export function SiteHeader() {
           <Link
             className="wordmark"
             href="/"
-            aria-label="LUMEINE home"
+            aria-label="LUMIÈRE home"
             aria-current={pathname === "/" ? "page" : undefined}
           >
-            <span>LUMEINE</span>
+            <span>LUMIÈRE</span>
             <i aria-hidden="true" />
           </Link>
 
@@ -218,7 +218,7 @@ export function SiteHeader() {
             <Link
               className="icon-link"
               href="/search"
-              aria-label="Search LUMEINE"
+              aria-label="Search LUMIÈRE"
               aria-current={pathname === "/search" ? "page" : undefined}
             >
               <Search aria-hidden="true" size={20} strokeWidth={1.45} />
@@ -260,7 +260,7 @@ export function SiteHeader() {
       >
           <div className="mobile-menu-top">
             <Link className="wordmark dark-wordmark" href="/" onClick={closeMobileMenu}>
-              <span>LUMEINE</span>
+              <span>LUMIÈRE</span>
               <i aria-hidden="true" />
             </Link>
             <button

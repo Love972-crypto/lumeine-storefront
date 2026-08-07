@@ -28,7 +28,7 @@ test.describe("declared viewport smoke matrix", () => {
 
       const viewport = page.viewportSize();
       expect(viewport?.width).toBeGreaterThanOrEqual(320);
-      await expect(page.getByRole("link", { name: "LUMEINE home" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "LUMIÈRE home" })).toBeVisible();
       await expect(page.getByRole("link", { name: /Bag with/iu })).toBeVisible();
 
       if (route === "/shop" || route === "/collections/dresses") {

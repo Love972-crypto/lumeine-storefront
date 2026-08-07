@@ -18,7 +18,7 @@ export default function HelpPage() {
     <div className="inner-page help-page help-page--concierge">
       <header className="catalog-hero help-hero">
         <div>
-          <p className="eyebrow">LUMEINE concierge / Prototype care</p>
+          <p className="eyebrow">LUMIÈRE concierge / Prototype care</p>
           <h1>Everything clear. Nothing hidden.</h1>
           <p>
             Fit, delivery, garment care, and exactly how this demonstration checkout
@@ -48,7 +48,7 @@ export default function HelpPage() {
       <aside className="prototype-disclosure" aria-label="Prototype notice">
         <span>Important</span>
         <p>
-          LUMEINE is currently a shoppable prototype. No payment is collected, no real
+          LUMIÈRE is currently a shoppable prototype. No payment is collected, no real
           order is submitted, and checkout contact details are not saved.
         </p>
         <Link className="text-link" href="/shop">
@@ -188,7 +188,7 @@ export default function HelpPage() {
           <details>
             <summary>Is this a live shop?</summary>
             <p>
-              No. LUMEINE is an interactive storefront prototype; no payment, order,
+              No. LUMIÈRE is an interactive storefront prototype; no payment, order,
               or fulfilment request is submitted.
             </p>
           </details>
@@ -196,7 +196,7 @@ export default function HelpPage() {
             <summary>Are the garments and photographs original?</summary>
             <p>
               Yes. The collection, product information, models, and imagery are
-              original AI-created concepts developed for LUMEINE.
+              original AI-created concepts developed for LUMIÈRE.
             </p>
           </details>
           <details>

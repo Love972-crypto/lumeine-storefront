@@ -65,7 +65,7 @@ export const MoneySchema = z.strictObject({
 
 export const SizeCodeSchema = z
   .enum(["XS", "S", "M", "L", "XL", "2XL", "3XL", "One Size"])
-  .describe("LUMEINE apparel size");
+  .describe("LUMIÈRE apparel size");
 
 export const QuantitySchema = z
   .number()
@@ -88,7 +88,7 @@ export const HexColourSchema = z
 export const OrderNumberSchema = z
   .string()
   .regex(/^LM-[0-9]{4}-[0-9]{6,12}$/)
-  .describe("Public LUMEINE order number");
+  .describe("Public LUMIÈRE order number");
 
 export const RequestIdSchema = z
   .string()

@@ -8,16 +8,16 @@ export function SiteFooter() {
         <span />
       </div>
       <div className="footer-brand">
-        <p className="eyebrow">LUMEINE / Woven in light</p>
+        <p className="eyebrow">LUMIÈRE / Woven in light</p>
         <h2>Wear the light.<br />Leave the afterimage.</h2>
         <Link className="footer-cta" href="/shop">
           Enter the collection <ArrowUpRight aria-hidden="true" size={18} />
         </Link>
       </div>
-      <Link className="footer-campaign" href="/story" aria-label="Discover the LUMEINE story">
+      <Link className="footer-campaign" href="/story" aria-label="Discover the LUMIÈRE story">
         <img
           src="/images/products-v4/39-astra-opal-sculpted-mini.webp"
-          alt="LUMEINE Astra Opal sculpted mini campaign"
+          alt="LUMIÈRE Astra Opal sculpted mini campaign"
           loading="lazy"
           decoding="async"
         />
@@ -51,10 +51,10 @@ export function SiteFooter() {
         </div>
       </div>
       <div className="footer-wordmark" aria-hidden="true">
-        LUMEINE
+        LUMIÈRE
       </div>
       <div className="footer-bottom">
-        <span>© 2026 LUMEINE</span>
+        <span>© 2026 LUMIÈRE</span>
         <span>Woven in light · New Delhi / Worldwide</span>
         <span>Interactive concept store</span>
       </div>

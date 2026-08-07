@@ -75,7 +75,7 @@ const mockSession = {
     user: {
       id: "admin_owner_day17",
       email: "owner@lumeine.local",
-      displayName: "LUMEINE Owner",
+      displayName: "LUMIÈRE Owner",
       roles: ["owner"],
       permissions: ["orders.read", "shipments.read", "shipments.manage", "payments.read"],
       twoFactorEnabled: true,
@@ -147,7 +147,7 @@ const mockShipment = {
   provider: "shiprocket",
   providerShipmentId: "mock_shipment_day17",
   awb: "AWB-DAY17-001",
-  courier: "LUMEINE Mock Express",
+  courier: "LUMIÈRE Mock Express",
   labelUrl: "https://mock-shiprocket.test/labels/day17.pdf",
   pickupScheduled: false,
   reverse: false,

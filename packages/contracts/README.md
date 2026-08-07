@@ -1,6 +1,6 @@
 # @lumeine/contracts
 
-Shared runtime validation and TypeScript contracts for the LUMEINE storefront,
+Shared runtime validation and TypeScript contracts for the LUMIÈRE storefront,
 admin application, and API. Import public members from `@lumeine/contracts`.
 
 All client request schemas are strict. Product prices, checkout totals, stock,

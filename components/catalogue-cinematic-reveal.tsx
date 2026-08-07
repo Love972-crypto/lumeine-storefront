@@ -22,7 +22,7 @@ type CatalogueCinematicRevealProps = {
 };
 
 // Scroll-mask and progressive product-story architecture adapted from
-// 21st.dev component 17441, rebuilt for LUMEINE without extra dependencies.
+// 21st.dev component 17441, rebuilt for LUMIÈRE without extra dependencies.
 export function CatalogueCinematicReveal({
   product,
   collectionName,
@@ -258,7 +258,7 @@ export function CatalogueCinematicReveal({
         <i className="catalogue-cinematic-reveal__thread" aria-hidden="true" />
 
         <div className="catalogue-cinematic-reveal__header">
-          <span>LUMEINE / Collection film</span>
+          <span>LUMIÈRE / Collection film</span>
           <span>{String(collectionNumber).padStart(2, "0")} / In colour</span>
         </div>
 

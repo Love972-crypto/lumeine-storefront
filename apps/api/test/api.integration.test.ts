@@ -668,7 +668,7 @@ const prepareInspectedCodReturn = async (
   };
 };
 
-describe("LUMEINE Day 1-10 API", () => {
+describe("LUMIÈRE Day 1-10 API", () => {
   it("exposes health probes, request IDs, security headers and structured errors", async () => {
     const { app } = await makeApp();
     const health = await app.inject({ method: "GET", url: "/v1/health" });
@@ -1135,7 +1135,7 @@ describe("LUMEINE Day 1-10 API", () => {
     await repository.saveAdminUser({
       id: repository.nextId("admin"),
       email: "analyst@lumeine.local",
-      displayName: "LUMEINE Analyst",
+      displayName: "LUMIÈRE Analyst",
       passwordSalt: password.salt,
       passwordHash: password.hash,
       totpSecret: "JBSWY3DPEHPK3PXP",
@@ -1526,7 +1526,7 @@ describe("LUMEINE Day 1-10 API", () => {
       await repository.saveAdminUser({
         id: repository.nextId("admin"),
         email: "publish.analyst@lumeine.local",
-        displayName: "LUMEINE Publish Analyst",
+        displayName: "LUMIÈRE Publish Analyst",
         passwordSalt: analystPassword.salt,
         passwordHash: analystPassword.hash,
         totpSecret: "JBSWY3DPEHPK3PXP",
@@ -1969,7 +1969,7 @@ describe("LUMEINE Day 1-10 API", () => {
         smtpSecure: false,
         smtpUser: "",
         smtpPassword: "",
-        smtpFrom: "LUMEINE <orders@lumeine.in>",
+        smtpFrom: "LUMIÈRE <orders@lumeine.in>",
       },
       transport,
     );
@@ -1987,6 +1987,7 @@ describe("LUMEINE Day 1-10 API", () => {
     });
     assert.equal(delivered.length, 1);
     assert.equal(delivered[0]?.to, "aarohi@example.com");
+    assert.equal(delivered[0]?.from, "LUMIÈRE <orders@lumeine.in>");
     assert.match(String(delivered[0]?.subject), /order is confirmed/u);
     assert.match(String(delivered[0]?.html), /Your order is in our atelier/u);
     assert.match(String(delivered[0]?.text), /LM-2026-000001/u);

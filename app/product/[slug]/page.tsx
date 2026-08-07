@@ -40,10 +40,10 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
           <span>/</span>
           <span>{product.name}</span>
         </nav>
-        <p>Woven in light · LUMEINE atelier</p>
+        <p>Woven in light · LUMIÈRE atelier</p>
       </div>
       <ProductDetailView product={product} />
-      <section className="product-service-story" aria-label="The LUMEINE promise">
+      <section className="product-service-story" aria-label="The LUMIÈRE promise">
         <div>
           <p className="eyebrow">The house standard</p>
           <h2>Designed to hold the room. Finished to last beyond it.</h2>

@@ -11,7 +11,7 @@ const session = {
     user: {
       id: "admin_owner_day19",
       email: "owner@lumeine.local",
-      displayName: "LUMEINE Owner",
+      displayName: "LUMIÈRE Owner",
       roles: ["owner"],
       permissions: [
         "catalogue.read", "catalogue.write", "catalogue.publish", "inventory.read", "inventory.adjust",

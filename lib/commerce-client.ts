@@ -318,7 +318,7 @@ async function request<T>(
       credentials: "include",
     });
   } catch {
-    throw new CommerceClientError("The LUMEINE commerce service is unavailable.", 503);
+    throw new CommerceClientError("The LUMIÈRE commerce service is unavailable.", 503);
   }
 
   let envelope: ApiEnvelope<T>;
@@ -451,7 +451,7 @@ function productFromDetail(value: ApiProductDetail): Product {
     occasions: value.occasions,
     tags: value.collectionSlugs,
     fabric: value.fabric.join(" · "),
-    fit: value.tagline ?? "A considered LUMEINE silhouette",
+    fit: value.tagline ?? "A considered LUMIÈRE silhouette",
     care: value.care.join(" · "),
     description: value.story || value.description,
     inStock: variants.some((variant) => variant.inStock),

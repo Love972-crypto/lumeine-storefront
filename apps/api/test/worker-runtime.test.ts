@@ -54,9 +54,10 @@ describe("durable notification worker", () => {
 
     for (const [topic, payload] of topics) {
       const rendered = renderNotification(message(topic, payload));
-      assert.match(rendered.subject, /LUMEINE|payment|return/i);
+      assert.match(rendered.subject, /LUMIÈRE|payment|return/iu);
       assert.match(rendered.text, /Woven in light/u);
       assert.match(rendered.html, /<!doctype html>/u);
+      assert.match(rendered.html, /LUMIÈRE/u);
       assert.doesNotMatch(`${rendered.subject}${rendered.text}`, /Â|â€”/u);
     }
 

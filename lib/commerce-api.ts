@@ -228,10 +228,10 @@ function mapSummary(value: ApiProductSummary): Product {
     sizes: value.sizes,
     occasions: [],
     tags: [],
-    fabric: "LUMEINE atelier construction",
-    fit: value.tagline ?? "A considered LUMEINE silhouette",
+    fabric: "LUMIÈRE atelier construction",
+    fit: value.tagline ?? "A considered LUMIÈRE silhouette",
     care: "See the product detail for care guidance",
-    description: value.tagline ?? "A considered LUMEINE silhouette.",
+    description: value.tagline ?? "A considered LUMIÈRE silhouette.",
     inStock: value.inStock,
   };
 }
@@ -260,8 +260,8 @@ function mapCollection(value: ApiCollection): Collection {
     id: value.id,
     slug: value.slug,
     name: value.name,
-    eyebrow: `LUMEINE / ${value.name}`,
-    description: value.description ?? "A considered LUMEINE edit.",
+    eyebrow: `LUMIÈRE / ${value.name}`,
+    description: value.description ?? "A considered LUMIÈRE edit.",
     image: localMediaUrl(value.heroMedia?.url ?? value.image ?? ""),
     productCount: value.productCount ?? 0,
     active: value.active,
@@ -276,7 +276,7 @@ async function request<T>(path: string): Promise<T> {
       headers: { accept: "application/json" },
     });
   } catch {
-    throw new CommerceApiError("The LUMEINE catalogue is temporarily unavailable.", 503);
+    throw new CommerceApiError("The LUMIÈRE catalogue is temporarily unavailable.", 503);
   }
 
   let payload: ApiEnvelope<T> | undefined;
@@ -287,7 +287,7 @@ async function request<T>(path: string): Promise<T> {
   }
   if (!response.ok || !payload.ok || payload.data === undefined) {
     throw new CommerceApiError(
-      response.status === 404 ? "That LUMEINE edit could not be found." : "The catalogue request failed.",
+      response.status === 404 ? "That LUMIÈRE edit could not be found." : "The catalogue request failed.",
       response.status,
       payload.requestId,
     );

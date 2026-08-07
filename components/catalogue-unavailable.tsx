@@ -8,7 +8,7 @@ export function CatalogueUnavailable({ message }: { message?: string }) {
         <RefreshCcw aria-hidden="true" size={30} strokeWidth={1.2} />
         <p className="eyebrow">Atelier connection</p>
         <h1>The edit is being relit.</h1>
-        <p>{message ?? "The LUMEINE catalogue is temporarily unavailable."}</p>
+        <p>{message ?? "The LUMIÈRE catalogue is temporarily unavailable."}</p>
         <Link className="primary-button" href="/shop">
           Try the catalogue again
         </Link>
@@ -16,4 +16,3 @@ export function CatalogueUnavailable({ message }: { message?: string }) {
     </main>
   );
 }
-

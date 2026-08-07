@@ -101,7 +101,7 @@ export default async function CollectionPage({
           />
           <div className="catalogue-editorial-hero__halo" aria-hidden="true" />
           <p className="catalogue-editorial-hero__caption">
-            LUMEINE / {String(collectionNumber).padStart(2, "0")}
+            LUMIÈRE / {String(collectionNumber).padStart(2, "0")}
           </p>
         </div>
       </header>

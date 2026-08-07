@@ -23,7 +23,7 @@ export default function Home() {
           <i className="statement-orbit statement-orbit-one" aria-hidden="true" />
           <i className="statement-orbit statement-orbit-two" aria-hidden="true" />
           <div className="v2-statement-primary" data-home-reveal>
-            <p className="eyebrow">LUMEINE / Collection 03</p>
+            <p className="eyebrow">LUMIÈRE / Collection 03</p>
             <h2 className="v2-statement-title">
               <span data-statement-line>Ethnic, without nostalgia.</span>
               <span data-statement-line>Western, without imitation.</span>
@@ -43,7 +43,7 @@ export default function Home() {
           <div className="making-image" data-making-frame data-header-theme="dark">
             <img
               src="/images/hero-v2/frame-03-stitch.webp"
-              alt="A LUMEINE atelier woman stitching champagne thread into ivory fabric"
+              alt="A LUMIÈRE atelier woman stitching champagne thread into ivory fabric"
               data-home-image
               data-making-media
               loading="lazy"
@@ -155,7 +155,7 @@ export default function Home() {
         <section
           className="kinetic-quote"
           data-header-theme="dark"
-          aria-label="LUMEINE point of view"
+          aria-label="LUMIÈRE point of view"
         >
           <p aria-hidden="true" data-kinetic-marquee>
             ONE WARDROBE · EVERY VERSION OF HER ·
@@ -224,7 +224,7 @@ export default function Home() {
           <img
             className="final-campaign-model"
             src="/images/hero-v2/frame-05-reveal.webp"
-            alt="LUMEINE woman in a complete ivory and midnight-plum atelier look"
+            alt="LUMIÈRE woman in a complete ivory and midnight-plum atelier look"
             data-final-model
             loading="lazy"
             decoding="async"
@@ -233,14 +233,14 @@ export default function Home() {
           <i className="final-campaign-orbit" aria-hidden="true" />
           <div className="final-campaign-positioner">
             <div className="final-campaign-copy" data-home-reveal data-final-copy>
-              <p className="eyebrow">LUMEINE / Woven in light</p>
+              <p className="eyebrow">LUMIÈRE / Woven in light</p>
               <h2>
                 Make an entrance.
                 <br />
                 Leave the light on.
               </h2>
               <Link className="light-button" href="/shop">
-                Discover LUMEINE <ArrowRight aria-hidden="true" size={15} />
+                Discover LUMIÈRE <ArrowRight aria-hidden="true" size={15} />
               </Link>
             </div>
           </div>
@@ -249,17 +249,17 @@ export default function Home() {
         <section
           className="trust-strip"
           data-header-theme="dark"
-          aria-label="LUMEINE promises"
+          aria-label="LUMIÈRE promises"
         >
           <div className="trust-strip-track">
             <div className="trust-strip-group">
-              <span>Original LUMEINE imagery</span>
+              <span>Original LUMIÈRE imagery</span>
               <span>XS–3XL across the collection</span>
               <span>Free delivery over ₹2,999</span>
               <span>Easy 7-day size exchange</span>
             </div>
             <div className="trust-strip-group" aria-hidden="true">
-              <span>Original LUMEINE imagery</span>
+              <span>Original LUMIÈRE imagery</span>
               <span>XS–3XL across the collection</span>
               <span>Free delivery over ₹2,999</span>
               <span>Easy 7-day size exchange</span>

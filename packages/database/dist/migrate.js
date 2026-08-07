@@ -5,7 +5,7 @@ const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
 const database = createDatabase();
 try {
     await migrate(database.db, { migrationsFolder });
-    process.stdout.write("LUMEINE database migrations applied successfully.\n");
+    process.stdout.write("LUMIÈRE database migrations applied successfully.\n");
 }
 finally {
     await database.close();

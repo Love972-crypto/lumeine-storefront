@@ -22,7 +22,7 @@ const overlay = Buffer.from(`
       font-family="Arial, Helvetica, sans-serif"
       font-size="76"
       font-weight="500"
-      letter-spacing="15">LUMEINE</text>
+      letter-spacing="13">LUMIÈRE</text>
     <line x1="74" y1="326" x2="458" y2="326"
       stroke="#B9975B" stroke-width="2"/>
     <text x="74" y="372"

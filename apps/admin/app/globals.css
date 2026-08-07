@@ -1310,6 +1310,7 @@ input:focus-visible {
 }
 
 @media (max-width: 560px) {
+  .status-page > header { align-items: flex-start; flex-direction: column; gap: 10px; padding-block: 12px; }
   .auth-art { min-height: 31svh; }
   .auth-art::before { width: 85vw; left: 26%; top: 8%; }
   .auth-art-copy { padding-top: 34px; }

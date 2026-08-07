@@ -19,12 +19,20 @@ import {
 test.describe("canonical route manifest", () => {
   test("local metadata resolves to a reachable HTTP social image", async ({ page, request }) => {
     await page.goto("/");
-    const expectedImageUrl = new URL("/og.png", page.url()).toString();
-    await expect(page.locator("meta[property='og:image']"))
-      .toHaveAttribute("content", expectedImageUrl);
-    expect(expectedImageUrl).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/og\.png$/u);
+    const socialImage = page.locator("meta[property='og:image']");
+    await expect(socialImage).toHaveAttribute("content", /^https?:\/\//u);
+    const socialImageUrl = await socialImage.getAttribute("content");
+    expect(socialImageUrl).not.toBeNull();
+    if (!socialImageUrl) throw new Error("Open Graph image metadata is missing");
+    const expectedImageUrl = new URL(socialImageUrl);
+    expect(expectedImageUrl.protocol).toMatch(/^https?:$/u);
+    expect(expectedImageUrl.pathname).toBe("/og.png");
+    expect(expectedImageUrl.search).toBe("");
+    expect(expectedImageUrl.hash).toBe("");
+    await expect(page.locator("meta[name='twitter:image']"))
+      .toHaveAttribute("content", expectedImageUrl.toString());
 
-    const imageResponse = await request.get(expectedImageUrl);
+    const imageResponse = await request.get(new URL("/og.png", page.url()).toString());
     expect(imageResponse.status()).toBe(200);
     expect(imageResponse.headers()["content-type"]).toMatch(/^image\//u);
 
@@ -83,7 +91,7 @@ test.describe("canonical route manifest", () => {
       await waitForInteractivePage(page);
       await waitForStoreHydration(page);
       await expect(page.locator("main")).toBeVisible();
-      await expect(page).toHaveTitle(/LUMEINE/iu);
+      await expect(page).toHaveTitle(/LUMIÈRE/iu);
       await assertNoHorizontalOverflow(page);
       await assertImagesHealthy(page, request);
       browser.assertClean();
@@ -138,13 +146,26 @@ test.describe("admin route integrity", () => {
 
   for (const route of adminRoutes) {
     test(`admin: ${route}`, async ({ page }) => {
-      const browser = observeBrowserIssues(page);
+      const expectedAdminSessionUrl = new URL(
+        "/v1/admin/auth/session",
+        process.env.PLAYWRIGHT_API_URL ?? "http://127.0.0.1:4000",
+      ).toString();
+      const isAnonymousSessionProbe = (url: string) =>
+        route === "/" && url === expectedAdminSessionUrl;
+      const browser = observeBrowserIssues(page, {
+        allowHttp: (status, url) => status === 401 && isAnonymousSessionProbe(url),
+        allowConsole: (message, url) =>
+          /(?:\b401\b|Unauthorized)/iu.test(message) && isAnonymousSessionProbe(url),
+      });
       const response = await page.goto(`http://127.0.0.1:3001${route}`, {
         waitUntil: "networkidle",
       });
       expect(response?.status(), route).toBeLessThan(400);
       await waitForInteractivePage(page);
       await expect(page.locator("main")).toBeVisible();
+      if (route === "/") {
+        await expect(page.getByRole("heading", { name: "Atelier access." })).toBeVisible();
+      }
       await assertNoHorizontalOverflow(page);
       browser.assertClean();
     });

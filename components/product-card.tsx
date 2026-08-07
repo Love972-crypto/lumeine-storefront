@@ -90,7 +90,7 @@ export function ProductCard({
 
         <div className="product-card__image-index" aria-hidden="true">
           <span>{String(position).padStart(2, "0")}</span>
-          <span>LUMEINE</span>
+          <span>LUMIÈRE</span>
         </div>
         {product.badge && <span className="product-badge">{product.badge}</span>}
         <button
@@ -227,7 +227,7 @@ export function ProductGrid({ items }: { items: Product[] }) {
       <div className="empty-state catalogue-empty-state" role="status">
         <p className="eyebrow">Nothing found</p>
         <h2>Try a wider search.</h2>
-        <p>Clear a filter or explore the complete LUMEINE collection.</p>
+        <p>Clear a filter or explore the complete LUMIÈRE collection.</p>
         <Link className="text-link" href="/shop">
           View all pieces
         </Link>
@@ -239,7 +239,7 @@ export function ProductGrid({ items }: { items: Product[] }) {
     <div
       className="product-grid catalogue-product-grid"
       role="list"
-      aria-label={`${items.length} LUMEINE pieces`}
+      aria-label={`${items.length} LUMIÈRE pieces`}
     >
       {items.map((product, index) => (
         <ProductCard key={product.id} product={product} position={index + 1} />

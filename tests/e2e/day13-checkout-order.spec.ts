@@ -17,7 +17,7 @@ async function addFromShop(page: Page): Promise<void> {
 
 async function fillCheckout(page: Page, pin = "160017"): Promise<void> {
   await page.getByLabel("Email address").fill("day13@example.test");
-  await page.getByLabel("First name").fill("Lumeine");
+  await page.getByLabel("First name").fill("Lumière");
   await page.getByLabel("Last name").fill("Closure");
   await page.getByLabel("Phone number").fill("9876543210");
   await page.getByLabel("Street address").fill("21 Atelier Road");

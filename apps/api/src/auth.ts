@@ -27,7 +27,7 @@ export class AdminAuthService {
     const user: AdminUser = {
       id: this.repository.nextId("admin"),
       email: this.config.adminBootstrapEmail.toLowerCase(),
-      displayName: "LUMEINE Owner",
+      displayName: "LUMIÈRE Owner",
       passwordSalt: password.salt,
       passwordHash: password.hash,
       totpSecret: this.config.adminBootstrapTotpSecret,

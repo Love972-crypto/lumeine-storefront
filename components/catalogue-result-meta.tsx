@@ -90,7 +90,7 @@ export function CatalogueResultMeta({
             </Link>
           ))
         ) : (
-          <p className="catalogue-result-meta__curation">Curated in LUMEINE editorial order</p>
+          <p className="catalogue-result-meta__curation">Curated in LUMIÈRE editorial order</p>
         )}
       </div>
 

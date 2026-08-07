@@ -428,7 +428,7 @@ async function adminRequest<T>(
       cache: "no-store",
     });
   } catch {
-    throw new AdminApiError("The LUMEINE API is unavailable. Check System status and retry.", 503);
+    throw new AdminApiError("The LUMIÈRE API is unavailable. Check System status and retry.", 503);
   }
 
   let payload: ApiEnvelope<T> | null = null;

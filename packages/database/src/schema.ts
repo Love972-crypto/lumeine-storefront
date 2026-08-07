@@ -17,7 +17,7 @@ import {
 } from "drizzle-orm/mysql-core";
 
 /**
- * LUMEINE commerce schema.
+ * LUMIÈRE commerce schema.
  *
  * Invariants shared by every table:
  * - Monetary values are integer paise, never floating-point rupees.

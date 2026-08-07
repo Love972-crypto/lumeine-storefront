@@ -46,7 +46,7 @@ export default function OrderSuccessPage() {
           </Link>
         </div>
         <p className="success-disclaimer">
-          This confirmation belongs to the local LUMEINE technical environment.
+          This confirmation belongs to the local LUMIÈRE technical environment.
           No real payment, external shipment, or production fulfilment is created.
         </p>
       </section>

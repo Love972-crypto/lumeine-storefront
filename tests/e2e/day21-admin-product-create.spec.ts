@@ -483,7 +483,7 @@ test.describe.serial("Add new product regression", () => {
         user: {
           id: "admin_owner_boundary",
           email: ownerEmail,
-          displayName: "LUMEINE Owner",
+          displayName: "LUMIÈRE Owner",
           roles: ["owner"],
           permissions: ["catalogue.read", "catalogue.write", "catalogue.publish", "inventory.read"],
           twoFactorEnabled: true,
@@ -670,7 +670,7 @@ test.describe.serial("Add new product regression", () => {
         user: {
           id: "admin_owner_product_create",
           email: ownerEmail,
-          displayName: "LUMEINE Owner",
+          displayName: "LUMIÈRE Owner",
           roles: ["owner"],
           permissions: ["catalogue.read", "catalogue.write", "catalogue.publish", "inventory.read"],
           twoFactorEnabled: true,

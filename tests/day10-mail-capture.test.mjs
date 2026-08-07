@@ -149,11 +149,11 @@ test("captures SMTP, exposes the required Mailpit API subset, and survives resta
     connectionTimeout: 3_000,
   });
   await transport.sendMail({
-    from: "LUMEINE Orders <orders@lumeine.local>",
+    from: "LUMIÈRE Orders <orders@lumeine.local>",
     to: "day10@example.test",
-    subject: "LUMEINE fallback proof",
-    text: "LUMEINE — Woven in light.",
-    html: "<!doctype html><p>LUMEINE — Woven in light.</p>",
+    subject: "LUMIÈRE fallback proof",
+    text: "LUMIÈRE — Woven in light.",
+    html: "<!doctype html><p>LUMIÈRE — Woven in light.</p>",
   });
   transport.close();
 
@@ -161,7 +161,7 @@ test("captures SMTP, exposes the required Mailpit API subset, and survives resta
   assert.equal(listResponse.status, 200);
   const list = await listResponse.json();
   assert.equal(list.total, 1);
-  assert.equal(list.messages[0].Subject, "LUMEINE fallback proof");
+  assert.equal(list.messages[0].Subject, "LUMIÈRE fallback proof");
   assert.equal(list.messages[0].To[0].Address, "day10@example.test");
 
   const detailResponse = await fetch(
@@ -169,7 +169,7 @@ test("captures SMTP, exposes the required Mailpit API subset, and survives resta
   );
   assert.equal(detailResponse.status, 200);
   const detail = await detailResponse.json();
-  assert.match(detail.Text, /LUMEINE — Woven in light/u);
+  assert.match(detail.Text, /LUMIÈRE — Woven in light/u);
   assert.match(detail.HTML, /<!doctype html>/u);
   assert.equal(
     (await fetch(`http://127.0.0.1:${httpPort}/api/v1/message/not-present`)).status,
@@ -185,7 +185,7 @@ test("captures SMTP, exposes the required Mailpit API subset, and survives resta
 
   const inboxResponse = await fetch(`http://127.0.0.1:${httpPort}/`);
   assert.equal(inboxResponse.status, 200);
-  assert.match(await inboxResponse.text(), /LUMEINE fallback proof/u);
+  assert.match(await inboxResponse.text(), /LUMIÈRE fallback proof/u);
 
   await stopService();
   await startService();
@@ -193,7 +193,7 @@ test("captures SMTP, exposes the required Mailpit API subset, and survives resta
     response.json(),
   );
   assert.equal(restarted.total, 1);
-  assert.equal(restarted.messages[0].Subject, "LUMEINE fallback proof");
+  assert.equal(restarted.messages[0].Subject, "LUMIÈRE fallback proof");
 
   const afterRestartTransport = nodemailer.createTransport({
     host: "127.0.0.1",
@@ -202,7 +202,7 @@ test("captures SMTP, exposes the required Mailpit API subset, and survives resta
     connectionTimeout: 3_000,
   });
   await afterRestartTransport.sendMail({
-    from: "LUMEINE Orders <orders@lumeine.local>",
+    from: "LUMIÈRE Orders <orders@lumeine.local>",
     to: "restart@example.test",
     subject: "Persistence remained writable",
     text: "Second message after restart.",

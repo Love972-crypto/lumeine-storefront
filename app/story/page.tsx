@@ -4,7 +4,7 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Maison",
   description:
-    "The women, line, light, and contemporary Indian point of view behind LUMEINE.",
+    "The women, line, light, and contemporary Indian point of view behind LUMIÈRE.",
 };
 
 export default function StoryPage() {
@@ -29,7 +29,7 @@ export default function StoryPage() {
           </p>
         </div>
         <p className="story-hero__index" aria-hidden="true">
-          LUMEINE / 01
+          LUMIÈRE / 01
         </p>
       </section>
 
@@ -38,7 +38,7 @@ export default function StoryPage() {
         aria-labelledby="story-manifesto"
       >
         <div>
-          <p className="eyebrow">LUMEINE · loo-MAYN</p>
+          <p className="eyebrow">LUMIÈRE · loo-MYEHR</p>
           <h2 id="story-manifesto">
             Light is our material. India is our instinct. The woman is the point.
           </h2>
@@ -46,7 +46,7 @@ export default function StoryPage() {
         <div className="story-intro__note">
           <span>Woven in light.</span>
           <p>
-            LUMEINE is a contemporary Indian fashion concept built on one refusal:
+            LUMIÈRE is a contemporary Indian fashion concept built on one refusal:
             craft should never be treated like a museum object. We place handwork
             beside denim, silk beside severe tailoring, and familiar drapes against
             unfamiliar proportion.
@@ -59,7 +59,7 @@ export default function StoryPage() {
         </div>
       </section>
 
-      <section className="story-principles" aria-label="LUMEINE design principles">
+      <section className="story-principles" aria-label="LUMIÈRE design principles">
         <article>
           <span>01</span>
           <p className="eyebrow">Cut</p>
@@ -87,7 +87,7 @@ export default function StoryPage() {
         </article>
       </section>
 
-      <section className="story-quote" aria-label="LUMEINE point of view">
+      <section className="story-quote" aria-label="LUMIÈRE point of view">
         <p className="eyebrow">Our point of view</p>
         <blockquote>
           We do not preserve craft by keeping it still. We preserve it by giving it a
@@ -169,7 +169,7 @@ export default function StoryPage() {
         <img
           className="story-closing-model"
           src="/images/hero-v2/frame-05-reveal.webp"
-          alt="LUMEINE woman wearing the finished ivory and midnight-plum atelier look"
+          alt="LUMIÈRE woman wearing the finished ivory and midnight-plum atelier look"
           loading="lazy"
           decoding="async"
         />

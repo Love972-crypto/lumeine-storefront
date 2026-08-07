@@ -6,9 +6,9 @@
     <meta name="color-scheme" content="light" />
     <meta
       name="description"
-      content="LUMEINE — a self-contained offline concept presentation. Woven in light."
+      content="LUMIÈRE — a self-contained offline concept presentation. Woven in light."
     />
-    <title>LUMEINE — Offline Boss Presentation</title>
+    <title>LUMIÈRE — Offline Boss Presentation</title>
     <style>
       :root {
         --ink: #21171d;
@@ -1792,7 +1792,7 @@
   <body>
     <a class="skip-link" href="#main">Skip to presentation</a>
     <header class="topbar">
-      <a class="wordmark" href="#/" aria-label="LUMEINE home">LUMEINE</a>
+      <a class="wordmark" href="#/" aria-label="LUMIÈRE home">LUMIÈRE</a>
       <nav class="topnav" aria-label="Store navigation">
         <a href="#/shop">New</a>
         <a href="#/collections/dresses">Dresses</a>
@@ -1811,7 +1811,7 @@
 
     <main id="main">
       <div id="homeRoute">
-      <section class="hero" id="top" aria-label="LUMEINE scroll film">
+      <section class="hero" id="top" aria-label="LUMIÈRE scroll film">
         <div class="hero-pin">
           <div class="hero-stack" id="heroStack"></div>
           <div class="hero-shade"></div>
@@ -1833,7 +1833,7 @@
 
       <section class="manifesto">
         <div class="reveal">
-          <p class="eyebrow">LUMEINE / Woven in light</p>
+          <p class="eyebrow">LUMIÈRE / Woven in light</p>
           <h2>Ethnic, without nostalgia.<br />Western, without imitation.</h2>
         </div>
         <aside class="reveal">
@@ -1852,7 +1852,7 @@
             <h2>Choose your light.</h2>
           </div>
           <p>
-            A compact view of the LUMEINE wardrobe—from after-dark satin to indigo,
+            A compact view of the LUMIÈRE wardrobe—from after-dark satin to indigo,
             contemporary Indian dressing and sculpted structure.
           </p>
         </header>
@@ -1861,7 +1861,7 @@
 
       <section class="atelier" id="atelier">
         <div class="atelier-visual">
-          <img id="atelierImage" alt="A LUMEINE atelier woman stitching champagne thread" />
+          <img id="atelierImage" alt="A LUMIÈRE atelier woman stitching champagne thread" />
           <span>THE ACT<br />OF MAKING</span>
         </div>
         <div class="atelier-copy reveal">
@@ -1929,7 +1929,7 @@
       <section class="final-campaign">
         <div class="final-visual" id="finalVisual"></div>
         <div class="final-copy reveal">
-          <p class="eyebrow">LUMEINE / Woven in light</p>
+          <p class="eyebrow">LUMIÈRE / Woven in light</p>
           <h2>Make an entrance.<br />Leave the light on.</h2>
           <a class="primary-button" href="#/shop">Discover the collection →</a>
         </div>
@@ -1940,9 +1940,9 @@
 
     <footer class="footer">
       <div>
-        <strong>LUMEINE</strong>
+        <strong>LUMIÈRE</strong>
         <p>
-          Offline storefront · Original LUMEINE campaign imagery ·
+          Offline storefront · Original LUMIÈRE campaign imagery ·
           <span id="buildDate">__BUILD_DATE__</span>
         </p>
       </div>
@@ -2130,7 +2130,7 @@
         },
         {
           eyebrow: "05 / Become",
-          title: "LUMEINE",
+          title: "LUMIÈRE",
           accent: "Woven in light.",
           description:
             "Indian instinct, dresses, denim and tailoring—one wardrobe with a singular point of view.",
@@ -2142,7 +2142,7 @@
       heroStack.innerHTML = HERO.map(
         (frame, index) => `
           <figure class="hero-frame" data-frame="${index}">
-            <img src="${frame.src}" alt="${index === HERO.length - 1 ? "LUMEINE model in the completed ivory and plum look" : ""}" style="object-position:${heroPositions[index]}" />
+            <img src="${frame.src}" alt="${index === HERO.length - 1 ? "LUMIÈRE model in the completed ivory and plum look" : ""}" style="object-position:${heroPositions[index]}" />
           </figure>
         `,
       ).join("");
@@ -2205,7 +2205,7 @@
       document.getElementById("atelierImage").src = HERO[2].src;
       document.getElementById("finalVisual").innerHTML = `
         <img class="media-backdrop" src="${HERO[4].src}" alt="" aria-hidden="true" />
-        <img class="media-model" src="${HERO[4].src}" alt="The completed LUMEINE campaign look" />
+        <img class="media-model" src="${HERO[4].src}" alt="The completed LUMIÈRE campaign look" />
       `;
 
       const editIds = ["lum-020", "lum-023", "lum-031", "lum-026"];
@@ -2566,7 +2566,7 @@
         <form class="catalog-controls" data-catalog-form data-base-path="${escapeHtml(basePath)}">
           <label>
             Search
-            <input name="q" type="search" value="${escapeHtml(params.get("q") ?? "")}" placeholder="Search LUMEINE" />
+            <input name="q" type="search" value="${escapeHtml(params.get("q") ?? "")}" placeholder="Search LUMIÈRE" />
           </label>
           ${
             hideCategory
@@ -2686,7 +2686,7 @@
           <section class="route-content">
             <header class="route-title">
               <div><p class="eyebrow">Shop all</p><h1>The collection</h1></div>
-              <p>Original LUMEINE campaign imagery, XS–3XL sizing and a complete device-local commerce prototype.</p>
+              <p>Original LUMIÈRE campaign imagery, XS–3XL sizing and a complete device-local commerce prototype.</p>
             </header>
             ${catalogControls("/shop", params)}
             <p class="catalog-count">${items.length} looks</p>
@@ -2843,7 +2843,7 @@
           <section class="route-content">
             <header class="route-title">
               <div>
-                <p class="eyebrow">Search LUMEINE</p>
+                <p class="eyebrow">Search LUMIÈRE</p>
                 <h1>${query ? `Results for “${escapeHtml(query)}”` : "What are you drawn to?"}</h1>
               </div>
             </header>
@@ -3035,7 +3035,7 @@
             <div><p class="eyebrow">The maison</p><h1>The future is cut by hand.</h1></div>
           </section>
           <section class="manifesto">
-            <div><p class="eyebrow">LUMEINE · loo-MAYN</p><h2>Light is our material. India is our instinct.</h2></div>
+            <div><p class="eyebrow">LUMIÈRE · loo-MYEHR</p><h2>Light is our material. India is our instinct.</h2></div>
             <aside><p>Craft should never be treated like a museum object. We place handwork beside denim, silk beside severe tailoring, and familiar drapes against unfamiliar proportion.</p></aside>
           </section>
           <section class="story">
@@ -3057,7 +3057,7 @@
               <p>Everything needed to present and explore this offline prototype.</p>
             </header>
             <div class="help-grid">
-              <aside><p class="eyebrow">LUMEINE care</p><h2>Details matter after the fitting too.</h2></aside>
+              <aside><p class="eyebrow">LUMIÈRE care</p><h2>Details matter after the fitting too.</h2></aside>
               <div class="faq">
                 <details id="size-guide" open>
                   <summary>Size guide</summary>
@@ -3066,7 +3066,7 @@
                 <details id="shipping"><summary>Delivery</summary><p>₹149 below ₹2,999 and complimentary at ₹2,999 or above. Standard presentation estimate: 2–4 business days.</p></details>
                 <details id="care"><summary>Care and exchange</summary><p>Each product page carries its own care note. The prototype demonstrates a 7-day size exchange on unworn pieces.</p></details>
                 <details><summary>Is this store live?</summary><p>No. This is a self-contained offline concept with device-local demo state and no real inventory, fulfilment or payment processing.</p></details>
-                <details><summary>Where do the visuals come from?</summary><p>Every campaign and catalogue visual was generated specifically for LUMEINE. No Pinterest image is copied into the store.</p></details>
+                <details><summary>Where do the visuals come from?</summary><p>Every campaign and catalogue visual was generated specifically for LUMIÈRE. No Pinterest image is copied into the store.</p></details>
               </div>
             </div>
           </section>
@@ -3086,7 +3086,7 @@
         if (route.path === "/") {
           homeRoute.hidden = false;
           routeView.hidden = true;
-          document.title = "LUMEINE — Woven in light";
+          document.title = "LUMIÈRE — Woven in light";
           renderFilters();
           renderProducts();
           updateHeaderCounts();
@@ -3113,7 +3113,7 @@
         else if (route.path === "/help") renderHelpRoute();
         else renderNotFound();
 
-        document.title = `LUMEINE · ${route.parts.at(-1)?.replaceAll("-", " ") ?? "Store"}`;
+        document.title = `LUMIÈRE · ${route.parts.at(-1)?.replaceAll("-", " ") ?? "Store"}`;
         updateHeaderCounts();
         if (shouldScroll) scrollTo({ top: 0, behavior: "auto" });
         routeView.setAttribute("tabindex", "-1");

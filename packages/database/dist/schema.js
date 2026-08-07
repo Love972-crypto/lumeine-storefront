@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, foreignKey, index, int, json, mysqlEnum, mysqlTable, primaryKey, text, timestamp, uniqueIndex, varchar, } from "drizzle-orm/mysql-core";
 /**
- * LUMEINE commerce schema.
+ * LUMIÈRE commerce schema.
  *
  * Invariants shared by every table:
  * - Monetary values are integer paise, never floating-point rupees.

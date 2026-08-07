@@ -5726,7 +5726,7 @@ export class MySqlCommerceRepository implements CommerceRepository {
             id: candidateRoleId,
             key: role,
             name: role.charAt(0).toUpperCase() + role.slice(1),
-            description: `LUMEINE ${role} role`,
+            description: `LUMIÈRE ${role} role`,
             system: true,
           })
           .onDuplicateKeyUpdate({ set: { name: role.charAt(0).toUpperCase() + role.slice(1) } });

@@ -161,11 +161,11 @@ export default function AdminConsole() {
   if (phase === "anonymous" || !session) {
     return (
       <main className="auth-shell">
-        <section className="auth-art" aria-label="LUMEINE Atelier Console">
+        <section className="auth-art" aria-label="LUMIÈRE Atelier Console">
           <div className="auth-grain" aria-hidden="true" />
           <div className="auth-orbit orbit-one" aria-hidden="true" />
           <div className="auth-orbit orbit-two" aria-hidden="true" />
-          <p className="auth-wordmark">LUMEINE</p>
+          <p className="auth-wordmark">LUMIÈRE</p>
           <div className="auth-art-copy">
             <p className="eyebrow">PRIVATE ATELIER / 01</p>
             <h1>Control,<br />cut to light.</h1>
@@ -270,7 +270,7 @@ export default function AdminConsole() {
     <main className="console-shell">
       <aside className="console-sidebar">
         <div>
-          <p className="wordmark">LUMEINE</p>
+          <p className="wordmark">LUMIÈRE</p>
           <p className="sidebar-label">ATELIER CONSOLE</p>
         </div>
         <nav aria-label="Admin modules">

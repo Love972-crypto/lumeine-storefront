@@ -1,4 +1,4 @@
-# LUMEINE — Woven in light
+# LUMIÈRE — Woven in light
 
 A cinematic fashion storefront concept for contemporary Indian craft, dresses, denim,
 tailoring, and occasionwear.
@@ -24,13 +24,13 @@ npm test
 - 48-piece catalogue with category, occasion, size, colour, price, and search filters
 - product detail, local wishlist, local Bag, and demo checkout flow
 - GSAP ScrollTrigger hero and editorial homepage motion
-- original AI-generated LUMEINE campaign and product imagery
+- original AI-generated LUMIÈRE campaign and product imagery
 - device-local state only; no real payment collection or order submission
 
 The product-card interaction is adapted from 21st.dev component `5650`, the
 product-detail/gallery interaction from `7820`, the desktop collection menu from
 `18131`, and the cinematic spatial showcase from `9679`. Every pattern is re-authored
-for the LUMEINE design system rather than shipped with its default appearance.
+for the LUMIÈRE design system rather than shipped with its default appearance.
 
 ## Production commerce foundation
 

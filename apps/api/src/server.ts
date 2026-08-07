@@ -71,7 +71,7 @@ try {
       buildId: config.buildId,
       storeDriver: config.storeDriver,
     },
-    "LUMEINE API started",
+    "LUMIÈRE API started",
   );
 } catch (error) {
   process.exitCode = 1;

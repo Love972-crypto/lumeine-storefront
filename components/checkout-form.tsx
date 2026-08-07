@@ -222,7 +222,7 @@ export function CheckoutForm() {
           <div>
             <strong>Local commerce checkout</strong>
             <p>
-              This creates a real order only inside the local LUMEINE backend. No card,
+              This creates a real order only inside the local LUMIÈRE backend. No card,
               UPI, bank detail, charge, shipment, or external fulfilment is initiated.
             </p>
           </div>

@@ -132,7 +132,7 @@ export default function SystemStatusPage() {
   return (
     <main className="status-page">
       <header>
-        <Link className="wordmark" href="/">LUMEINE</Link>
+        <Link className="wordmark" href="/">LUMIÈRE</Link>
         <span>Private console · system proof</span>
       </header>
 
