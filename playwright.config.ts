@@ -178,6 +178,11 @@ export default defineConfig({
         browserName: "webkit",
         viewport: { width: 390, height: 844 },
         contextOptions: { reducedMotion: "reduce" },
+        // WebKit can wedge while BrowserContext.newPage initializes its video
+        // recorder under sustained Windows process pressure. Trace and failure
+        // screenshots remain enabled, so this removes only the implicated
+        // fixture resource without weakening product assertions or retries.
+        video: "off",
       },
     },
   ],

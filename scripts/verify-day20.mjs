@@ -226,6 +226,12 @@ const storefrontMotionProjects = [
   "chromium-320x568-touch",
   "webkit-820x1180-tablet",
 ];
+const storefrontParallaxStandardProjects = storefrontMotionProjects.filter(
+  (project) => project !== "webkit-390x844-reduced-motion",
+);
+const storefrontParallaxReducedMotionProjects = [
+  "webkit-390x844-reduced-motion",
+];
 const storefrontMotionTitles = [
   "Thread 01→05 reaches the complete-garment reveal while scrolling",
   "Fashion Stage 01→06 responds to scroll and keyboard controls",
@@ -272,9 +278,16 @@ try {
     storefrontMotionTitles,
   );
   await runPlaywright(
-    "browser-storefront-parallax",
+    "browser-storefront-parallax-standard",
     ["tests/e2e/device-matrix.spec.ts"],
-    storefrontMotionProjects,
+    storefrontParallaxStandardProjects,
+    ["--grep=(?:/shop|/collections/dresses) reflows without clipped page chrome"],
+    storefrontParallaxTitles,
+  );
+  await runPlaywright(
+    "browser-storefront-parallax-reduced-motion",
+    ["tests/e2e/device-matrix.spec.ts"],
+    storefrontParallaxReducedMotionProjects,
     ["--grep=(?:/shop|/collections/dresses) reflows without clipped page chrome"],
     storefrontParallaxTitles,
   );
