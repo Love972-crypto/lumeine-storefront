@@ -103,8 +103,19 @@ test.describe("Day 12 guest session, Bag and wishlist handoff", () => {
   });
 
   test("a corrupted CSRF cookie is rotated and the customer mutation is retried once", async ({ page, context }) => {
+    const isExpectedCsrfRejection = (url: string) => {
+      const actual = new URL(url);
+      const expected = new URL(apiUrl);
+      return actual.origin === expected.origin &&
+        actual.pathname === "/v1/cart/items" &&
+        actual.search === "" &&
+        actual.hash === "";
+    };
     const browser = observeBrowserIssues(page, {
-      allowHttp: (status, url) => status === 403 && url.includes("/v1/cart/items"),
+      allowHttp: (status, url) => status === 403 && isExpectedCsrfRejection(url),
+      allowConsole: (message, url) =>
+        isExpectedCsrfRejection(url) &&
+        message === "Failed to load resource: the server responded with a status of 403 (Forbidden)",
     });
     await page.goto("/shop");
     await waitForStoreHydration(page);
