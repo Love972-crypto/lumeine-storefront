@@ -92,7 +92,7 @@ async function login(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { name: "Verification." })).toBeVisible();
   await page.getByLabel("6-digit code").fill(currentTotp());
   await page.getByRole("button", { name: "Open console" }).click();
-  await expect(page.getByRole("heading", { name: "The atelier is live." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Every promise, in view." })).toBeVisible();
 }
 
 async function adminCsrf(context: BrowserContext): Promise<string> {

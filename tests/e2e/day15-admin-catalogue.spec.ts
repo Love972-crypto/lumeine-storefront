@@ -41,7 +41,7 @@ async function login(page: import("@playwright/test").Page) {
   await expect(page.getByRole("heading", { name: "Verification." })).toBeVisible();
   await page.getByLabel("6-digit code").fill(currentTotp());
   await page.getByRole("button", { name: "Open console" }).click();
-  await expect(page.getByRole("heading", { name: "The atelier is live." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Every promise, in view." })).toBeVisible();
 }
 
 const mockSession = {
@@ -199,7 +199,7 @@ test.describe.serial("Day 15 admin catalogue workspace", () => {
     const implementation = await readFile("apps/admin/app/catalogue-workspace.tsx", "utf8");
     const creation = await readFile("apps/admin/app/product-creation-workspace.tsx", "utf8");
     const apiClient = await readFile("apps/admin/lib/admin-api.ts", "utf8");
-    expect(implementation).toContain("VARIANTS / READ-ONLY");
+    expect(implementation).toContain("VARIANTS / INSPECTION");
     expect(implementation).toContain("ProductCreationWorkspace");
     expect(creation).toContain('type="file"');
     expect(creation).toContain('accept="image/jpeg,image/png,image/webp,image/avif"');

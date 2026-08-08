@@ -41,7 +41,7 @@ async function login(page: Page) {
   await page.getByRole("button", { name: "Continue securely" }).click();
   await page.getByLabel("6-digit code").fill(currentTotp());
   await page.getByRole("button", { name: "Open console" }).click();
-  await expect(page.getByRole("heading", { name: "The atelier is live." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Every promise, in view." })).toBeVisible();
 }
 
 async function createCustomerOrder(page: Page): Promise<string> {

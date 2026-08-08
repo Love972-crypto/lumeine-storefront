@@ -48,7 +48,7 @@ test.describe("Day 19 integrated responsive, accessibility and failure hardening
     await mockEmptyOperations(page);
     const browser = observeBrowserIssues(page);
     await page.goto(adminUrl);
-    await expect(page.getByRole("heading", { name: "The atelier is live." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Every promise, in view." })).toBeVisible();
     await assertNoHorizontalOverflow(page);
 
     const modules = [
@@ -68,7 +68,7 @@ test.describe("Day 19 integrated responsive, accessibility and failure hardening
       await back.focus();
       await expect(back).toBeFocused();
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("heading", { name: "The atelier is live." })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Every promise, in view." })).toBeVisible();
     }
     await assertMinimumTouchTargets(page);
     browser.assertClean();
@@ -90,7 +90,7 @@ test.describe("Day 19 integrated responsive, accessibility and failure hardening
     authenticated = true;
     await mockEmptyOperations(page);
     await page.reload();
-    await expect(page.getByRole("heading", { name: "The atelier is live." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Every promise, in view." })).toBeVisible();
     expect(await blockingAxeViolations(page)).toEqual([]);
     await page.getByRole("button", { name: "Open Returns" }).last().click();
     await expect(page.getByRole("heading", { name: "Inspect with care. Resolve with proof." })).toBeVisible();

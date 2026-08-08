@@ -52,7 +52,7 @@ test.describe.serial("Day 14 secure admin console", () => {
   test("keeps the dashboard behind an authenticated session", async ({ page }) => {
     await page.goto(adminUrl);
     await expect(page.getByRole("heading", { name: "Atelier access." })).toBeVisible();
-    await expect(page.getByText("The atelier is live.")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Every promise, in view." })).toHaveCount(0);
     await expect(page.getByLabel("Password")).toHaveAttribute("type", "password");
     await assertNoHorizontalOverflow(page);
   });
@@ -87,7 +87,7 @@ test.describe.serial("Day 14 secure admin console", () => {
     await page.getByLabel("6-digit code").fill(currentTotp());
     await page.getByRole("button", { name: "Open console" }).click();
 
-    await expect(page.getByRole("heading", { name: "The atelier is live." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Every promise, in view." })).toBeVisible();
     await expect(page.getByText("2FA SECURED")).toBeVisible();
     await expect(page.getByText("ACTIVE PERMISSIONS")).toBeVisible();
 
