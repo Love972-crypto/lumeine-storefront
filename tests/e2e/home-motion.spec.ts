@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { assertNoHorizontalOverflow, observeBrowserIssues } from "./qa-helpers";
+import {
+  assertNoHorizontalOverflow,
+  observeBrowserIssues,
+  waitForStoreHydration,
+} from "./qa-helpers";
 
 async function scrollWithin(page: import("@playwright/test").Page, selector: string, progress: number) {
   const target = await page.locator(selector).evaluate((node, ratio) => {
@@ -54,6 +58,7 @@ test.describe("homepage cinematic choreography", () => {
   }, testInfo) => {
     const browser = observeBrowserIssues(page);
     await page.goto("/");
+    await waitForStoreHydration(page);
     const film = page.locator(".thread-film");
     await expect(film).toBeVisible();
     await expect(film.locator("[data-film-frame]")).toHaveCount(5);
@@ -81,6 +86,7 @@ test.describe("homepage cinematic choreography", () => {
     await assertNoHorizontalOverflow(page);
 
     await page.goto("/story");
+    await waitForStoreHydration(page);
     const story = page.locator(".story-hero--maison[data-site-parallax]");
     const header = page.locator(".site-header");
     await expect(story).toBeVisible();
@@ -113,6 +119,7 @@ test.describe("homepage cinematic choreography", () => {
   test("Fashion Stage 01→06 responds to scroll and keyboard controls", async ({ page }, testInfo) => {
     const browser = observeBrowserIssues(page);
     await page.goto("/");
+    await waitForStoreHydration(page);
     const stage = page.locator("[data-fashion-stage]");
     await stage.evaluate((node) => {
       document.documentElement.style.scrollBehavior = "auto";
@@ -202,6 +209,7 @@ test.describe("homepage cinematic choreography", () => {
   test("cinematic skip link lands beyond the pinned stage", async ({ page }) => {
     const browser = observeBrowserIssues(page);
     await page.goto("/");
+    await waitForStoreHydration(page);
     const skip = page.getByRole("link", { name: "Skip cinematic showcase" });
     await skip.focus();
     await page.keyboard.press("Enter");
