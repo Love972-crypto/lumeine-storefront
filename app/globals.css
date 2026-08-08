@@ -31,6 +31,13 @@
   --muted: #71666b;
   --line: rgba(33, 23, 29, 0.16);
   --header-height: 78px;
+  --glass-plum-fallback: rgba(25, 16, 22, 0.95);
+  --glass-plum: rgba(25, 16, 22, 0.78);
+  --glass-ivory-fallback: rgba(247, 242, 233, 0.97);
+  --glass-ivory: rgba(247, 242, 233, 0.9);
+  --glass-gold-edge: rgba(185, 151, 91, 0.34);
+  --glass-ivory-edge: rgba(247, 242, 233, 0.18);
+  --glass-shadow: 0 28px 80px rgba(15, 8, 12, 0.28);
 }
 
 * {
@@ -12275,5 +12282,272 @@ h3 {
   .catalogue-focus-hero > a,
   .product-image-expand {
     transition: none;
+  }
+}
+
+/* ============================================================
+   SELECTIVE SMOKED-CRYSTAL GLASS
+   Frost only compact decision surfaces; imagery and editorial
+   canvases stay optically clean and inexpensive to composite.
+   ============================================================ */
+
+.site-header.is-inner,
+.site-header.is-scrolled,
+.site-header.is-mega-open,
+.site-header.is-over-home-hero {
+  -webkit-backdrop-filter: blur(14px) saturate(118%);
+  backdrop-filter: blur(14px) saturate(118%);
+  box-shadow:
+    inset 0 -1px rgba(185, 151, 91, 0.16),
+    0 12px 32px rgba(15, 8, 12, 0.06);
+}
+
+.site-header.is-home:not(.is-scrolled) .header-inner {
+  background: linear-gradient(90deg, rgba(25, 16, 22, 0.16), transparent 28%, transparent 72%, rgba(25, 16, 22, 0.16));
+}
+
+.shop-mega-menu-panel {
+  background: var(--glass-ivory-fallback);
+  border-top-color: var(--glass-gold-edge);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.filter-bar.catalogue-refine {
+  background:
+    radial-gradient(circle at 100% 0, rgba(185, 151, 91, 0.15), transparent 24rem),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.24), transparent 45%),
+    var(--glass-ivory-fallback);
+  border-color: rgba(107, 47, 69, 0.18);
+  box-shadow:
+    inset 0 1px rgba(255, 255, 255, 0.58),
+    0 26px 72px rgba(33, 23, 29, 0.09);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.predictive-search__form,
+.predictive-search__results {
+  background-color: var(--glass-plum-fallback);
+  border-color: var(--glass-gold-edge);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.predictive-search__form {
+  background-image:
+    radial-gradient(circle at 88% -30%, rgba(185, 151, 91, 0.2), transparent 18rem),
+    linear-gradient(125deg, rgba(247, 242, 233, 0.08), transparent 48%);
+  box-shadow:
+    inset 0 1px var(--glass-ivory-edge),
+    0 24px 70px rgba(5, 2, 4, 0.26);
+}
+
+.predictive-search__form input::placeholder {
+  color: rgba(247, 242, 233, 0.68);
+}
+
+.predictive-search__results {
+  background-image:
+    linear-gradient(145deg, rgba(247, 242, 233, 0.06), transparent 38%),
+    radial-gradient(circle at 100% 0, rgba(107, 47, 69, 0.2), transparent 22rem);
+  box-shadow:
+    inset 0 1px var(--glass-ivory-edge),
+    0 35px 90px rgba(5, 2, 4, 0.48);
+}
+
+.quick-add-trigger {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.quick-add-panel.product-card__quick-add {
+  background:
+    radial-gradient(circle at 100% 0, rgba(107, 47, 69, 0.28), transparent 17rem),
+    linear-gradient(145deg, rgba(247, 242, 233, 0.08), transparent 40%),
+    var(--glass-plum-fallback);
+  border-color: var(--glass-gold-edge);
+  box-shadow:
+    inset 0 1px var(--glass-ivory-edge),
+    var(--glass-shadow);
+  color: var(--ivory);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.product-card__quick-add-heading span,
+.quick-add-panel .quick-add-variant legend {
+  color: rgba(247, 242, 233, 0.68);
+}
+
+.quick-add-panel .size-row button {
+  border-color: rgba(247, 242, 233, 0.24);
+  background: rgba(247, 242, 233, 0.04);
+  color: var(--ivory);
+}
+
+.quick-add-panel .size-row button.is-selected {
+  border-color: var(--ivory);
+  background: var(--ivory);
+  color: var(--ink);
+}
+
+.quick-add-panel .size-row button:disabled {
+  background: linear-gradient(
+    to bottom right,
+    transparent 48%,
+    rgba(247, 242, 233, 0.3) 49%,
+    rgba(247, 242, 233, 0.3) 51%,
+    transparent 52%
+  );
+  color: rgba(247, 242, 233, 0.5);
+}
+
+.quick-add-panel .quick-add-colors button {
+  border-color: rgba(247, 242, 233, 0.84);
+  box-shadow: 0 0 0 1px rgba(247, 242, 233, 0.24);
+}
+
+.quick-add-panel .quick-add-colors button.is-selected {
+  box-shadow:
+    0 0 0 2px var(--glass-plum-fallback),
+    0 0 0 4px var(--gold);
+}
+
+.quick-add-panel .quick-add-submit {
+  border-color: var(--ivory);
+  background: var(--ivory);
+  color: var(--ink);
+}
+
+.quick-add-panel .purchase-message {
+  color: var(--rose);
+}
+
+@media (min-width: 821px) {
+  .product-detail-stage .product-information {
+    background:
+      radial-gradient(circle at 90% 0, rgba(185, 151, 91, 0.15), transparent 18rem),
+      linear-gradient(145deg, rgba(255, 255, 255, 0.25), transparent 44%),
+      var(--glass-ivory-fallback);
+    box-shadow:
+      inset 0 1px rgba(255, 255, 255, 0.64),
+      0 40px 110px rgba(5, 2, 4, 0.3);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .shop-mega-menu-panel {
+    background: rgba(247, 242, 233, 0.92);
+    -webkit-backdrop-filter: blur(16px) saturate(118%);
+    backdrop-filter: blur(16px) saturate(118%);
+  }
+
+  .filter-bar.catalogue-refine {
+    background:
+      radial-gradient(circle at 100% 0, rgba(185, 151, 91, 0.15), transparent 24rem),
+      linear-gradient(135deg, rgba(255, 255, 255, 0.24), transparent 45%),
+      var(--glass-ivory);
+    -webkit-backdrop-filter: blur(14px) saturate(116%);
+    backdrop-filter: blur(14px) saturate(116%);
+  }
+
+  .predictive-search__form {
+    background-color: rgba(25, 16, 22, 0.68);
+    -webkit-backdrop-filter: blur(14px) saturate(124%);
+    backdrop-filter: blur(14px) saturate(124%);
+  }
+
+  .predictive-search__results {
+    background-color: var(--glass-plum);
+    -webkit-backdrop-filter: blur(16px) saturate(120%);
+    backdrop-filter: blur(16px) saturate(120%);
+  }
+
+  .quick-add-panel.product-card__quick-add {
+    background-color: var(--glass-plum);
+    -webkit-backdrop-filter: blur(16px) saturate(122%);
+    backdrop-filter: blur(16px) saturate(122%);
+  }
+
+  @media (min-width: 821px) {
+    .product-detail-stage .product-information {
+      background:
+        radial-gradient(circle at 90% 0, rgba(185, 151, 91, 0.15), transparent 18rem),
+        linear-gradient(145deg, rgba(255, 255, 255, 0.25), transparent 44%),
+        rgba(247, 242, 233, 0.92);
+      -webkit-backdrop-filter: blur(14px) saturate(116%);
+      backdrop-filter: blur(14px) saturate(116%);
+    }
+  }
+}
+
+@media (max-width: 820px) {
+  .site-header.is-inner,
+  .site-header.is-scrolled,
+  .site-header.is-mega-open,
+  .site-header.is-over-home-hero {
+    -webkit-backdrop-filter: blur(9px) saturate(110%);
+    backdrop-filter: blur(9px) saturate(110%);
+  }
+
+  .filter-bar.catalogue-refine,
+  .predictive-search__form,
+  .predictive-search__results,
+  .quick-add-panel.product-card__quick-add {
+    -webkit-backdrop-filter: blur(10px) saturate(112%);
+    backdrop-filter: blur(10px) saturate(112%);
+  }
+
+  .product-detail-stage .product-information {
+    background: var(--glass-ivory-fallback);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .purchase-row {
+    background: rgba(247, 242, 233, 0.94);
+    border-top-color: var(--glass-gold-edge);
+    -webkit-backdrop-filter: blur(10px) saturate(112%);
+    backdrop-filter: blur(10px) saturate(112%);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .site-header.is-inner,
+  .site-header.is-scrolled,
+  .site-header.is-mega-open,
+  .site-header.is-over-home-hero,
+  .shop-mega-menu-panel,
+  .filter-bar.catalogue-refine,
+  .predictive-search__form,
+  .predictive-search__results,
+  .quick-add-panel.product-card__quick-add,
+  .product-detail-stage .product-information,
+  .purchase-row {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .predictive-search__form,
+  .predictive-search__results,
+  .quick-add-panel.product-card__quick-add {
+    background-color: var(--glass-plum-fallback);
+  }
+}
+
+@media (forced-colors: active) {
+  .filter-bar.catalogue-refine,
+  .predictive-search__form,
+  .predictive-search__results,
+  .quick-add-panel.product-card__quick-add,
+  .product-detail-stage .product-information {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }

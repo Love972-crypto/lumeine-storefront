@@ -9,6 +9,11 @@
   --line: rgba(247, 242, 233, .14);
   --muted: rgba(247, 242, 233, .58);
   --green: #a6cf9b;
+  --glass-panel-fallback: rgba(20, 14, 18, .95);
+  --glass-panel: rgba(20, 14, 18, .76);
+  --glass-gold-edge: rgba(185, 151, 91, .3);
+  --glass-highlight: rgba(247, 242, 233, .08);
+  --glass-shadow: 0 26px 72px rgba(3, 2, 3, .28);
 }
 
 * { box-sizing: border-box; }
@@ -1502,4 +1507,116 @@ input:focus-visible {
   .creation-review-visual img,
   .creation-review-visual img:nth-child(2) { height: 124vw; }
   .creation-footer > div { grid-template-columns: 1fr; }
+}
+
+/* Selective smoked glass: operational signals, never data-dense workspaces. */
+:is(
+  .security-strip,
+  .catalogue-counts,
+  .inventory-counts,
+  .order-counts,
+  .return-counts,
+  .status-grid
+) {
+  border-color: var(--glass-gold-edge);
+  background:
+    radial-gradient(circle at 100% 0, rgba(107, 47, 69, .18), transparent 22rem),
+    linear-gradient(135deg, rgba(247, 242, 233, .045), transparent 48%),
+    rgba(247, 242, 233, .018);
+  box-shadow:
+    inset 0 1px var(--glass-highlight),
+    var(--glass-shadow);
+}
+
+:is(
+  .session-proof,
+  .live-indicator,
+  .operation-confirm,
+  .publish-confirm
+) {
+  border-color: var(--glass-gold-edge);
+  background:
+    radial-gradient(circle at 100% 0, rgba(185, 151, 91, .12), transparent 13rem),
+    linear-gradient(145deg, var(--glass-highlight), transparent 46%),
+    var(--glass-panel-fallback);
+  box-shadow:
+    inset 0 1px var(--glass-highlight),
+    0 18px 48px rgba(3, 2, 3, .22);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:is(
+  .order-state-stack,
+  .shipment-facts,
+  .return-proof
+) {
+  border-color: rgba(185, 151, 91, .22);
+  background:
+    linear-gradient(135deg, rgba(247, 242, 233, .035), transparent 50%),
+    rgba(247, 242, 233, .012);
+  box-shadow: inset 0 1px rgba(247, 242, 233, .055);
+}
+
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  :is(
+    .session-proof,
+    .live-indicator,
+    .operation-confirm,
+    .publish-confirm
+  ) {
+    background-color: var(--glass-panel);
+    -webkit-backdrop-filter: blur(11px) saturate(118%);
+    backdrop-filter: blur(11px) saturate(118%);
+  }
+}
+
+@media (max-width: 560px) {
+  :is(
+    .session-proof,
+    .live-indicator,
+    .operation-confirm,
+    .publish-confirm
+  ) {
+    -webkit-backdrop-filter: blur(8px) saturate(110%);
+    backdrop-filter: blur(8px) saturate(110%);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :is(
+    .session-proof,
+    .live-indicator,
+    .operation-confirm,
+    .publish-confirm
+  ) {
+    background: var(--glass-panel-fallback);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (forced-colors: active) {
+  :is(
+    .security-strip,
+    .catalogue-counts,
+    .inventory-counts,
+    .order-counts,
+    .return-counts,
+    .status-grid,
+    .session-proof,
+    .live-indicator,
+    .operation-confirm,
+    .publish-confirm,
+    .order-state-stack,
+    .shipment-facts,
+    .return-proof
+  ) {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
