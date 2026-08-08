@@ -33,7 +33,7 @@
     "demo:offline:check": "node scripts/validate-offline-demo.mjs",
     "images:optimize": "node scripts/optimize-images.mjs",
     "test": "npm run test:storefront",
-    "test:storefront": "npm run build && node --test tests/rendered-html.test.mjs",
+    "test:storefront": "npm run build && cross-env COMMERCE_API_URL=http://127.0.0.1:0/v1 node --test tests/rendered-html.test.mjs",
     "test:local-origin": "tsx --test tests/local-network-origin.test.ts",
     "test:e2e": "playwright test",
     "test:e2e:day10": "playwright test tests/e2e/accessibility.spec.ts tests/e2e/admin-status.spec.ts tests/e2e/commerce.spec.ts tests/e2e/device-matrix.spec.ts tests/e2e/home-motion.spec.ts tests/e2e/project-contract.spec.ts tests/e2e/route-integrity.spec.ts",
