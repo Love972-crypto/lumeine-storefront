@@ -7,13 +7,21 @@ const noor = products.find((product) => product.id === "lum-001")!;
 const naira = products.find((product) => product.id === "lum-009")!;
 const apiUrl = process.env.PLAYWRIGHT_API_URL ?? "http://127.0.0.1:4000";
 
-async function addFromShop(page: Page, productName: string, size = "S"): Promise<void> {
+async function addFromShop(
+  page: Page,
+  product: (typeof products)[number],
+  size = "S",
+): Promise<void> {
   await page.goto("/shop");
   await waitForStoreHydration(page);
-  await page.getByRole("button", { name: `Quick add ${productName} to Bag` }).click();
-  const chooser = page.getByRole("group", { name: `Choose a size for ${productName}` });
+  await page.getByRole("button", { name: `Quick add ${product.name} to Bag` }).click();
+  const chooser = page.getByRole("group", {
+    name: `Choose a colour and size for ${product.name}`,
+  });
+  const colourName = product.colors[0].name;
+  await chooser.getByRole("button", { name: colourName, exact: true }).click();
   await chooser.getByRole("button", { name: size, exact: true }).click();
-  await chooser.getByRole("button", { name: `Add size ${size}` }).click();
+  await chooser.getByRole("button", { name: `Add ${colourName}, size ${size}`, exact: true }).click();
 }
 
 async function state(page: Page) {
@@ -38,7 +46,7 @@ async function state(page: Page) {
 test.describe("Day 12 guest session, Bag and wishlist handoff", () => {
   test("storefront state is server-backed and the session bearer remains HttpOnly", async ({ page, context }) => {
     const browser = observeBrowserIssues(page);
-    await addFromShop(page, noor.name);
+    await addFromShop(page, noor);
     await page.getByRole("button", { name: `Save ${noor.name}` }).click();
     const snapshot = await state(page);
 
@@ -101,7 +109,11 @@ test.describe("Day 12 guest session, Bag and wishlist handoff", () => {
     await page.goto("/shop");
     await waitForStoreHydration(page);
     await page.getByRole("button", { name: `Quick add ${noor.name} to Bag` }).click();
-    const chooser = page.getByRole("group", { name: `Choose a size for ${noor.name}` });
+    const chooser = page.getByRole("group", {
+      name: `Choose a colour and size for ${noor.name}`,
+    });
+    const noorColour = noor.colors[0].name;
+    await chooser.getByRole("button", { name: noorColour, exact: true }).click();
     await chooser.getByRole("button", { name: "S", exact: true }).click();
     await context.addCookies([{
       name: "lumeine_csrf",
@@ -110,7 +122,10 @@ test.describe("Day 12 guest session, Bag and wishlist handoff", () => {
       path: "/",
       sameSite: "Lax",
     }]);
-    await chooser.getByRole("button", { name: "Add size S" }).click();
+    await chooser.getByRole("button", {
+      name: `Add ${noorColour}, size S`,
+      exact: true,
+    }).click();
     await expect.poll(async () => (await state(page)).cart.itemCount).toBe(1);
     expect((await state(page)).cookies).not.toContain("corrupted-token");
     browser.assertClean();

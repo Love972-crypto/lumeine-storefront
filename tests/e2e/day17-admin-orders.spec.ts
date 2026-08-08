@@ -48,9 +48,16 @@ async function createCustomerOrder(page: Page): Promise<string> {
   await page.goto(`${storefrontUrl}/shop`);
   await waitForStoreHydration(page);
   await page.getByRole("button", { name: `Quick add ${noor.name} to Bag` }).click();
-  const chooser = page.getByRole("group", { name: `Choose a size for ${noor.name}` });
+  const chooser = page.getByRole("group", {
+    name: `Choose a colour and size for ${noor.name}`,
+  });
+  const noorColour = noor.colors[0].name;
+  await chooser.getByRole("button", { name: noorColour, exact: true }).click();
   await chooser.getByRole("button", { name: "M", exact: true }).click();
-  await chooser.getByRole("button", { name: "Add size M" }).click();
+  await chooser.getByRole("button", {
+    name: `Add ${noorColour}, size M`,
+    exact: true,
+  }).click();
   await page.goto(`${storefrontUrl}/checkout`);
   await waitForStoreHydration(page);
   await page.getByLabel("Email address").fill("day17-orders@example.test");

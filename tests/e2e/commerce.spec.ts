@@ -33,13 +33,21 @@ async function apiCart(page: Page): Promise<CartSnapshot> {
   }, apiUrl);
 }
 
-async function addFromShop(page: Page, productName: string, size = "S"): Promise<void> {
+async function addFromShop(
+  page: Page,
+  product: (typeof products)[number],
+  size = "S",
+): Promise<void> {
   await page.goto("/shop");
   await waitForStoreHydration(page);
-  await page.getByRole("button", { name: `Quick add ${productName} to Bag` }).click();
-  const chooser = page.getByRole("group", { name: `Choose a size for ${productName}` });
+  await page.getByRole("button", { name: `Quick add ${product.name} to Bag` }).click();
+  const chooser = page.getByRole("group", {
+    name: `Choose a colour and size for ${product.name}`,
+  });
+  const colourName = product.colors[0].name;
+  await chooser.getByRole("button", { name: colourName, exact: true }).click();
   await chooser.getByRole("button", { name: size, exact: true }).click();
-  await chooser.getByRole("button", { name: `Add size ${size}` }).click();
+  await chooser.getByRole("button", { name: `Add ${colourName}, size ${size}`, exact: true }).click();
   await expect.poll(async () => (await apiCart(page)).itemCount).toBeGreaterThan(0);
 }
 
@@ -70,15 +78,24 @@ test.describe("API-backed storefront commerce", () => {
     await page.goto("/shop");
     await waitForStoreHydration(page);
     await page.getByRole("button", { name: `Quick add ${noor.name} to Bag` }).click();
-    const chooser = page.getByRole("group", { name: `Choose a size for ${noor.name}` });
-    await expect(chooser.getByRole("button", { name: "Choose a size" })).toBeDisabled();
+    const chooser = page.getByRole("group", {
+      name: `Choose a colour and size for ${noor.name}`,
+    });
+    const noorColour = noor.colors[0].name;
+    await expect(
+      chooser.getByRole("button", { name: "Choose an available size", exact: true }),
+    ).toBeDisabled();
+    await chooser.getByRole("button", { name: noorColour, exact: true }).click();
     await chooser.getByRole("button", { name: "S", exact: true }).click();
-    await chooser.getByRole("button", { name: "Add size S" }).click();
+    await chooser.getByRole("button", {
+      name: `Add ${noorColour}, size S`,
+      exact: true,
+    }).click();
     await expect.poll(async () => (await apiCart(page)).items).toMatchObject([
       { productSlug: noor.slug, size: "S", quantity: 1 },
     ]);
 
-    await addFromShop(page, noor.name, "S");
+    await addFromShop(page, noor, "S");
     await expect.poll(async () => (await apiCart(page)).items).toMatchObject([
       { productSlug: noor.slug, size: "S", quantity: 2 },
     ]);
@@ -98,7 +115,7 @@ test.describe("API-backed storefront commerce", () => {
   });
 
   test("shipping boundary is ₹149 below ₹2,999 and free at or above it", async ({ page }) => {
-    await addFromShop(page, naira.name, "S");
+    await addFromShop(page, naira, "S");
     await page.goto("/cart");
     await waitForStoreHydration(page);
     const summary = page.locator(".cart-summary");
@@ -134,7 +151,7 @@ test.describe("API-backed storefront commerce", () => {
 
   test("checkout validates details, stores only a safe order reference, and clears COD Bag", async ({ page }) => {
     const browser = observeBrowserIssues(page);
-    await addFromShop(page, noor.name, "S");
+    await addFromShop(page, noor, "S");
     await page.goto("/checkout");
     await waitForStoreHydration(page);
     await expect(page.locator("input[type='text'][name*='card' i], input[name*='upi' i]"))

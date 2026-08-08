@@ -10,9 +10,16 @@ async function addFromShop(page: Page): Promise<void> {
   await page.goto("/shop");
   await waitForStoreHydration(page);
   await page.getByRole("button", { name: `Quick add ${noor.name} to Bag` }).click();
-  const chooser = page.getByRole("group", { name: `Choose a size for ${noor.name}` });
+  const chooser = page.getByRole("group", {
+    name: `Choose a colour and size for ${noor.name}`,
+  });
+  const noorColour = noor.colors[0].name;
+  await chooser.getByRole("button", { name: noorColour, exact: true }).click();
   await chooser.getByRole("button", { name: "S", exact: true }).click();
-  await chooser.getByRole("button", { name: "Add size S" }).click();
+  await chooser.getByRole("button", {
+    name: `Add ${noorColour}, size S`,
+    exact: true,
+  }).click();
   await expect(page.getByRole("link", { name: "Bag with 1 item" })).toBeVisible();
 }
 
