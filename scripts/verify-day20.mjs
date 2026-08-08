@@ -261,7 +261,7 @@ try {
   await runNpm("local-origin", ["run", "test:local-origin"]);
   await runNpm("storefront", ["run", "test:storefront"]);
   await runNpm("closure-harness", ["run", "test:closure-harness"]);
-  await runNpm("dependency-audit", ["audit", "--omit=dev", "--audit-level=high"]);
+  await runNpm("dependency-audit", ["run", "verify:dependencies"]);
 
   await runPlaywright(
     "browser-customer-canonical",

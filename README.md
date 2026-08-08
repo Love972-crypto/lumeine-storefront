@@ -17,7 +17,14 @@ Open [http://localhost:3000](http://localhost:3000).
 ```bash
 npm run lint
 npm test
+npm run verify:day20
 ```
+
+`verify:day20` includes the production dependency policy. The policy fails on any
+unknown high/critical advisory. The two unpatched `image-size@2.0.2` zero-length
+loop advisories are accepted only when the install-time ICNS/JXL/HEIF guards match
+their frozen SHA-256 proof and the malicious-fixture regression tests pass. Remove
+that compensating control as soon as an upstream patched release is available.
 
 ## Prototype scope
 
