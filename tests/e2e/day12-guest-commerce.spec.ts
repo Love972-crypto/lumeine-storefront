@@ -5,6 +5,7 @@ import { observeBrowserIssues, waitForStoreHydration } from "./qa-helpers";
 
 const noor = products.find((product) => product.id === "lum-001")!;
 const naira = products.find((product) => product.id === "lum-009")!;
+const apiUrl = process.env.PLAYWRIGHT_API_URL ?? "http://127.0.0.1:4000";
 
 async function addFromShop(page: Page, productName: string, size = "S"): Promise<void> {
   await page.goto("/shop");
@@ -16,8 +17,8 @@ async function addFromShop(page: Page, productName: string, size = "S"): Promise
 }
 
 async function state(page: Page) {
-  return page.evaluate(async () => {
-    const origin = `${window.location.protocol}//${window.location.hostname}:4000/v1`;
+  return page.evaluate(async (configuredApiUrl) => {
+    const origin = `${configuredApiUrl}/v1`;
     const [sessionResponse, cartResponse, wishlistResponse] = await Promise.all([
       fetch(`${origin}/sessions/guest`, { credentials: "include", cache: "no-store" }),
       fetch(`${origin}/cart`, { credentials: "include", cache: "no-store" }),
@@ -31,7 +32,7 @@ async function state(page: Page) {
       legacyCart: localStorage.getItem("lumeine:cart:v1"),
       legacyWishlist: localStorage.getItem("lumeine:wishlist:v1"),
     };
-  });
+  }, apiUrl);
 }
 
 test.describe("Day 12 guest session, Bag and wishlist handoff", () => {

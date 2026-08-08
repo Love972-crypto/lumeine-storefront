@@ -9,6 +9,7 @@ import {
 
 const noor = products.find((product) => product.id === "lum-001")!;
 const naira = products.find((product) => product.id === "lum-009")!;
+const apiUrl = process.env.PLAYWRIGHT_API_URL ?? "http://127.0.0.1:4000";
 const inr = (value: number) => new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",
@@ -22,14 +23,14 @@ type CartSnapshot = {
 };
 
 async function apiCart(page: Page): Promise<CartSnapshot> {
-  return page.evaluate(async () => {
+  return page.evaluate(async (configuredApiUrl) => {
     const response = await fetch(
-      `${window.location.protocol}//${window.location.hostname}:4000/v1/cart`,
+      `${configuredApiUrl}/v1/cart`,
       { credentials: "include", cache: "no-store" },
     );
     if (!response.ok) throw new Error(`Cart API returned ${response.status}`);
     return (await response.json()).data;
-  });
+  }, apiUrl);
 }
 
 async function addFromShop(page: Page, productName: string, size = "S"): Promise<void> {

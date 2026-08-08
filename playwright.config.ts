@@ -3,6 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 const storefrontUrl = process.env.PLAYWRIGHT_STOREFRONT_URL ?? "http://127.0.0.1:3000";
 const adminUrl = process.env.PLAYWRIGHT_ADMIN_URL ?? "http://127.0.0.1:3001";
 const apiUrl = process.env.PLAYWRIGHT_API_URL ?? "http://127.0.0.1:4000";
+const apiPort = new URL(apiUrl).port || (apiUrl.startsWith("https:") ? "443" : "80");
 const servicesAreVerifierManaged = process.env.DAY10_BROWSER_SERVICES_MANAGED === "1";
 const servicesUsePrebuiltBundles = process.env.DAY20_BROWSER_PREBUILT === "1";
 const evidenceRoot = process.env.PLAYWRIGHT_EVIDENCE_ROOT ?? "docs/evidence/day10";
@@ -10,10 +11,11 @@ const evidenceRoot = process.env.PLAYWRIGHT_EVIDENCE_ROOT ?? "docs/evidence/day1
 const localApiEnvironment = {
   NODE_ENV: "test",
   HOST: "127.0.0.1",
-  PORT: "4000",
+  PORT: apiPort,
   STORE_DRIVER: "memory",
   CORS_ORIGINS: `${storefrontUrl},${adminUrl}`,
   MEDIA_ORIGIN: storefrontUrl,
+  API_PUBLIC_ORIGIN: apiUrl,
   COOKIE_SECRET: "day10-browser-cookie-secret-32-characters",
   ADMIN_DATA_ENCRYPTION_KEY: "day10-browser-encryption-key-32-characters",
   INTERNAL_JOB_SECRET: "day10-browser-internal-secret-32-characters",

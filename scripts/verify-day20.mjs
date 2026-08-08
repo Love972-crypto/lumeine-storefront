@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import path from "node:path";
 import process from "node:process";
 
@@ -20,6 +21,26 @@ let activeChild = null;
 let candidateCommit = null;
 let candidateBuildId = null;
 
+async function availableLoopbackPort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        server.close();
+        reject(new Error("Could not allocate an isolated browser API port"));
+        return;
+      }
+      server.close((error) => error ? reject(error) : resolve(address.port));
+    });
+  });
+}
+
+const browserApiPort = await availableLoopbackPort();
+const browserApiUrl = `http://127.0.0.1:${browserApiPort}`;
+
 await mkdir(logsRoot, { recursive: true });
 
 function sanitizedEnvironment(extra = {}) {
@@ -29,6 +50,10 @@ function sanitizedEnvironment(extra = {}) {
   env.DAY20_BROWSER_PREBUILT = "1";
   env.PLAYWRIGHT_ADMIN_PASSWORD = "Day10Browser!123";
   env.PLAYWRIGHT_EVIDENCE_ROOT = "docs/evidence/day20";
+  env.PLAYWRIGHT_API_URL = browserApiUrl;
+  env.NEXT_PUBLIC_API_URL = `${browserApiUrl}/v1`;
+  env.COMMERCE_API_URL = `${browserApiUrl}/v1`;
+  env.API_PUBLIC_ORIGIN = browserApiUrl;
   if (candidateCommit && candidateBuildId) {
     env.RELEASE_COMMIT = candidateCommit;
     env.LUMEINE_BUILD_ID = candidateBuildId;

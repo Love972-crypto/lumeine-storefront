@@ -4,6 +4,7 @@ import { products } from "../../lib/catalog";
 import { observeBrowserIssues, waitForStoreHydration } from "./qa-helpers";
 
 const noor = products.find((product) => product.id === "lum-001")!;
+const apiUrl = process.env.PLAYWRIGHT_API_URL ?? "http://127.0.0.1:4000";
 
 async function addFromShop(page: Page): Promise<void> {
   await page.goto("/shop");
@@ -29,13 +30,13 @@ async function fillCheckout(page: Page, pin = "160017"): Promise<void> {
 }
 
 async function apiCartCount(page: Page): Promise<number> {
-  return page.evaluate(async () => {
+  return page.evaluate(async (configuredApiUrl) => {
     const response = await fetch(
-      `${window.location.protocol}//${window.location.hostname}:4000/v1/cart`,
+      `${configuredApiUrl}/v1/cart`,
       { credentials: "include", cache: "no-store" },
     );
     return (await response.json()).data.itemCount;
-  });
+  }, apiUrl);
 }
 
 test.describe("Day 13 server quote, order, payment intent and tracking", () => {
@@ -43,7 +44,7 @@ test.describe("Day 13 server quote, order, payment intent and tracking", () => {
     const browser = observeBrowserIssues(page);
     const writes: Array<{ url: string; body: unknown; idempotency?: string }> = [];
     page.on("request", (request) => {
-      if (request.method() !== "POST" || !request.url().includes(":4000/v1/")) return;
+      if (request.method() !== "POST" || !request.url().startsWith(`${apiUrl}/v1/`)) return;
       writes.push({
         url: request.url(),
         body: request.postDataJSON(),

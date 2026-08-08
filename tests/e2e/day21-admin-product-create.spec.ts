@@ -449,7 +449,9 @@ test.describe.serial("Add new product regression", () => {
     const published = ((await publicResponse.json()) as { data: PublicProduct }).data;
     expect(published).toMatchObject({ slug, name: productName });
     expect(published.variants[0]?.availability.availableQuantity).toBe(7);
-    expect(published.primaryMedia.url).toMatch(/^http:\/\/127\.0\.0\.1:4000\/v1\/media\/uploads\//u);
+    expect(published.primaryMedia.url).toMatch(
+      new RegExp(`^${apiOrigin.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}/v1/media/uploads/`, "u"),
+    );
     const mediaPath = new URL(published.primaryMedia.url).pathname;
     const storefrontMedia = await page.request.get(`${storefrontUrl}${mediaPath}`);
     expect(storefrontMedia.status()).toBe(200);
