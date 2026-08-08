@@ -724,7 +724,7 @@ export default function ProductCreationWorkspace({
           </label>
           <label className="creation-field">
             <span>URL slug</span>
-            <div className="creation-prefix-input"><em>lumeine.in/product/</em><input
+            <div className="creation-prefix-input"><em>lumiere.local/product/</em><input
               name="slug"
               value={draft.slug}
               onChange={(event) => {

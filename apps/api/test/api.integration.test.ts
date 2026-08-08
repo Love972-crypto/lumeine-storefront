@@ -758,6 +758,25 @@ describe("LUMIÈRE Day 1-10 API", () => {
       ),
     );
 
+    for (const [query, expectedSlug] of [
+      ["wine saree", "nysa-wine-satin-saree"],
+      ["night out", "aurelia-wine-sculpted-midi"],
+      ["evening dress", "aurelia-wine-sculpted-midi"],
+      ["wedding", "noor-zari-straight-suit"],
+    ] as const) {
+      const richSearch = await client.request({
+        method: "GET",
+        url: `/v1/search?q=${encodeURIComponent(query)}&pageSize=100`,
+      });
+      assert.equal(richSearch.statusCode, 200, richSearch.body);
+      assert.ok(
+        ProductListSchema.parse(richSearch.json().data).items.some(
+          (product) => product.slug === expectedSlug,
+        ),
+        `${query} should find ${expectedSlug}`,
+      );
+    }
+
     const detail = await client.request({
       method: "GET",
       url: "/v1/products/noor-zari-straight-suit",

@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CartView } from "@/components/cart-view";
 
-export const metadata: Metadata = { title: "Bag" };
+export const metadata: Metadata = {
+  title: "Bag",
+  robots: { index: false, follow: true },
+};
 
 export default function CartPage() {
   return (
@@ -32,7 +35,7 @@ export default function CartPage() {
         </ol>
       </header>
 
-      <section className="commerce-assurance" aria-label="Shopping assurances">
+      <section className="commerce-assurance" aria-label="Shopping assurances" tabIndex={0}>
         <p>
           <span>Delivery</span>
           Complimentary over ₹2,999

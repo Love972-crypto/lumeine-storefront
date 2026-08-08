@@ -100,6 +100,7 @@ export const ProductSummarySchema = z.strictObject({
   badge: ProductBadgeSchema.nullable(),
   colours: z.array(ProductColourSchema).min(1).max(20),
   sizes: z.array(SizeCodeSchema).min(1).max(7),
+  searchTerms: z.array(z.string().trim().min(1).max(240)).max(100),
   primaryMedia: ProductMediaSchema,
   hoverMedia: ProductMediaSchema.nullable(),
   inStock: z.boolean(),

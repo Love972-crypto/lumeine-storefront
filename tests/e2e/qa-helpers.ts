@@ -194,7 +194,9 @@ export async function assertHttpResourcesHealthy(
 }
 
 export async function assertMinimumTouchTargets(page: Page, minimum = 44): Promise<void> {
-  const undersized = await page.locator("button:visible, input:visible, select:visible, [role='button']:visible")
+  const undersized = await page.locator(
+    "button:visible, input:visible, select:visible, [role='button']:visible, a.catalogue-filter-chip:visible",
+  )
     .evaluateAll((nodes, min) =>
       nodes
         .filter((node) => {

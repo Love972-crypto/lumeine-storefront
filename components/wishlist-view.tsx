@@ -44,7 +44,7 @@ export function WishlistView() {
       <div className="empty-state" role="alert">
         <Heart aria-hidden="true" size={32} strokeWidth={1.2} />
         <p className="eyebrow">Wishlist connection</p>
-        <h1>Your saved edit could not be loaded.</h1>
+        <h2>Your saved edit could not be loaded.</h2>
         <p>{error}</p>
         <button className="primary-button" type="button" onClick={() => void retry()}>
           Try again
@@ -58,7 +58,7 @@ export function WishlistView() {
       <div className="empty-state">
         <Heart aria-hidden="true" size={32} strokeWidth={1.2} />
         <p className="eyebrow">Your wishlist</p>
-        <h1>Keep the pieces you want to revisit.</h1>
+        <h2>Keep the pieces you want to revisit.</h2>
         <Link className="primary-button" href="/shop">
           Explore LUMIÈRE
         </Link>

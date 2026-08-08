@@ -8,11 +8,13 @@ export function FilterBar({
   query,
   action,
   showCategory = true,
+  showSearch = true,
   colourOptions,
 }: {
   query: CatalogQuery;
   action: string;
   showCategory?: boolean;
+  showSearch?: boolean;
   colourOptions: ProductColor[];
 }) {
   const state = getCatalogState(query);
@@ -54,20 +56,22 @@ export function FilterBar({
         </span>
       </div>
 
-      <label className="search-field catalogue-refine__search">
-        <span className="filter-label">Find a look</span>
-        <span className="catalogue-refine__search-control">
-          <Search aria-hidden="true" size={15} strokeWidth={1.5} />
-          <input
-            type="search"
-            name="q"
-            defaultValue={state.q}
-            placeholder="Garment, fabric, colour"
-          />
-        </span>
-      </label>
+      {showSearch && (
+        <label className="search-field catalogue-refine__search">
+          <span className="filter-label">Find a look</span>
+          <span className="catalogue-refine__search-control">
+            <Search aria-hidden="true" size={15} strokeWidth={1.5} />
+            <input
+              type="search"
+              name="q"
+              defaultValue={state.q}
+              placeholder="Garment, fabric, colour"
+            />
+          </span>
+        </label>
+      )}
 
-      <div className="catalogue-refine__fields">
+      <div className={`catalogue-refine__fields ${showSearch ? "" : "catalogue-refine__fields--wide"}`}>
         {showCategory && (
           <label className="catalogue-refine__field">
             <span className="filter-label">Category</span>

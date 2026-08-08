@@ -91,6 +91,7 @@ const storefrontKeys = [
   "NEXT_PUBLIC_SITE_URL",
   "COMMERCE_API_URL",
   "NEXT_PUBLIC_API_URL",
+  "STOREFRONT_LAUNCH_READY",
 ];
 const databaseKeys = [
   "DATABASE_URL",
@@ -167,6 +168,9 @@ try {
   }
 } catch {
   failures.push("NEXT_PUBLIC_API_URL must be an absolute HTTP(S) /v1 URL");
+}
+if (rootValues.get("STOREFRONT_LAUNCH_READY") !== "false") {
+  failures.push("The canonical local STOREFRONT_LAUNCH_READY value must default to false");
 }
 const compare = (keys, source, sourceName) => {
   for (const key of keys) {

@@ -4,12 +4,17 @@ import { ArrowRight } from "lucide-react";
 import { CatalogueResultMeta } from "@/components/catalogue-result-meta";
 import { CatalogueUnavailable } from "@/components/catalogue-unavailable";
 import { FilterBar } from "@/components/filter-bar";
+import { PredictiveSearch } from "@/components/predictive-search";
 import { ProductGrid } from "@/components/product-card";
 import type { CatalogQuery } from "@/lib/catalog-filter";
 import { getCatalogState } from "@/lib/catalog-filter";
 import { getProducts, searchProducts } from "@/lib/commerce-api";
 
-export const metadata: Metadata = { title: "Search" };
+export const metadata: Metadata = {
+  title: "Search",
+  alternates: { canonical: "/search" },
+  robots: { index: false, follow: true },
+};
 
 export default async function SearchPage({
   searchParams,
@@ -46,6 +51,7 @@ export default async function SearchPage({
             Search by garment, fabric, colour, or occasion. The right piece should feel
             inevitable.
           </p>
+          <PredictiveSearch products={complete.items} initialQuery={state.q} />
         </div>
         <nav className="catalogue-search-hero__suggestions" aria-label="Suggested searches">
           <span>Begin with</span>
@@ -69,7 +75,12 @@ export default async function SearchPage({
             {state.q ? `${items.length} considered matches` : "Explore every silhouette"}
           </h2>
         </div>
-        <FilterBar query={query} action="/search" colourOptions={colourOptions} />
+        <FilterBar
+          query={query}
+          action="/search"
+          colourOptions={colourOptions}
+          showSearch={false}
+        />
         <CatalogueResultMeta
           query={query}
           action="/search"

@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { WishlistView } from "@/components/wishlist-view";
 
-export const metadata: Metadata = { title: "Wishlist" };
+export const metadata: Metadata = {
+  title: "Wishlist",
+  robots: { index: false, follow: true },
+};
 
 export default function WishlistPage() {
   return (

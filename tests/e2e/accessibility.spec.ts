@@ -92,7 +92,9 @@ test.describe("accessibility closure", () => {
   });
 
   test("visible form controls meet 44px touch target minimum", async ({ page }) => {
-    await page.goto("/shop");
+    await page.goto("/shop?category=suit-sets");
+    await assertMinimumTouchTargets(page, 44);
+    await page.goto("/product/noor-zari-straight-suit");
     await assertMinimumTouchTargets(page, 44);
   });
 

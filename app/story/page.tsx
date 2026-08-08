@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "Maison",
   description:
     "The women, line, light, and contemporary Indian point of view behind LUMIÈRE.",
+  alternates: { canonical: "/story" },
 };
 
 export default function StoryPage() {
@@ -22,7 +23,7 @@ export default function StoryPage() {
         />
         <div className="story-hero__copy" data-site-hero-copy>
           <p className="eyebrow">The maison / New Delhi</p>
-          <h1>The future is cut by hand.</h1>
+          <h1>The future is drawn in light.</h1>
           <p>
             A contemporary Indian house where light, line, and the intelligence of
             making shape every silhouette.
@@ -47,7 +48,7 @@ export default function StoryPage() {
           <span>Woven in light.</span>
           <p>
             LUMIÈRE is a contemporary Indian fashion concept built on one refusal:
-            craft should never be treated like a museum object. We place handwork
+            craft should never be treated like a museum object. We imagine handwork
             beside denim, silk beside severe tailoring, and familiar drapes against
             unfamiliar proportion.
           </p>
@@ -55,6 +56,10 @@ export default function StoryPage() {
             The result is neither a costume of the past nor an imitation of elsewhere.
             It is a wardrobe with its own point of view—precise, feminine, and alive in
             motion.
+          </p>
+          <p>
+            This local atelier is a shoppable concept: its original imagery, product
+            stories, and service details remain illustrative until launch.
           </p>
         </div>
       </section>
@@ -71,10 +76,10 @@ export default function StoryPage() {
         <article>
           <span>02</span>
           <p className="eyebrow">Make</p>
-          <h3>The hand leaves evidence.</h3>
+          <h3>The hand shapes the idea.</h3>
           <p>
-            Stitch, edge, and tension carry the intelligence of the woman who made
-            them.
+            Stitch, edge, and tension draw from the intelligence of the women whose
+            craft inspires them.
           </p>
         </article>
         <article>
@@ -107,9 +112,9 @@ export default function StoryPage() {
           <p className="eyebrow">Material study / Zari</p>
           <h2>Quiet details that refuse to disappear.</h2>
           <p>
-            Zari is drawn through silk one line at a time. Denim is cut with the
-            discipline of suiting. A drape is tested in motion, never only against a
-            mannequin. Nothing is added merely to look expensive.
+            Our concepts begin with how zari moves through silk. Denim is imagined
+            with the discipline of suiting. Every drape is studied in motion, never
+            only against a static frame. Nothing is added merely to look expensive.
           </p>
           <Link className="text-link" href="/collections/suit-sets">
             Discover the Indian Atelier
@@ -142,8 +147,8 @@ export default function StoryPage() {
             <div>
               <h3>Embroider</h3>
               <p>
-                Place handwork where it changes the line, never where it merely fills
-                space.
+                Place craft references where they change the line, never where they
+                merely fill space.
               </p>
             </div>
           </li>
@@ -151,7 +156,7 @@ export default function StoryPage() {
             <span>04</span>
             <div>
               <h3>Move</h3>
-              <p>Fit every drape and silhouette in motion, where clothes become presence.</p>
+              <p>Resolve every drape and silhouette through motion, where clothes become presence.</p>
             </div>
           </li>
         </ol>
@@ -175,7 +180,7 @@ export default function StoryPage() {
         />
         <div>
           <p className="eyebrow">Collection 03 / Woven in light</p>
-          <h2>Made by hand. Finished by her.</h2>
+          <h2>Inspired by craft. Finished by her.</h2>
           <p>
             Enter a wardrobe where Indian craft, after-dark dresses, denim, and
             tailoring speak with one voice.

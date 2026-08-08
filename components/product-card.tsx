@@ -4,6 +4,8 @@ import Link from "next/link";
 import { ArrowUpRight, Check, Heart, Plus } from "lucide-react";
 import { useRef, useState } from "react";
 import { formatINR, type Product } from "@/lib/catalog-model";
+import { readProductDetail } from "@/lib/commerce-client";
+import { trackCommerceEvent } from "@/lib/commerce-events";
 import { useStore } from "@/lib/store";
 
 // Interaction architecture adapted from 21st.dev component 5650.
@@ -16,6 +18,12 @@ export function ProductCard({
 }) {
   const { wishlist, toggleWishlist, addToCart, hydrated, pending, error } = useStore();
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddProduct, setQuickAddProduct] = useState<Product | null>(
+    product.variants ? product : null,
+  );
+  const [availabilityBusy, setAvailabilityBusy] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState("");
+  const [selectedColorId, setSelectedColorId] = useState("");
   const [selectedSize, setSelectedSize] = useState("");
   const [added, setAdded] = useState(false);
   const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
@@ -24,20 +32,92 @@ export function ProductCard({
   const isTallCampaign = product.image.includes("/products-v2/");
   const titleId = `product-title-${product.id}`;
   const descriptorId = `product-description-${product.id}`;
+  const quickAddVariants = quickAddProduct?.variants ?? [];
+  const hasVariantData = quickAddVariants.length > 0;
+  const firstAvailableVariant = quickAddVariants.find((variant) => variant.inStock);
+  const effectiveColorId = selectedColorId || firstAvailableVariant?.colorId || "";
+  const selectedColor = quickAddProduct?.colors.find(
+    (color) => color.id === effectiveColorId,
+  );
+  const selectedVariant = quickAddVariants.find(
+    (variant) =>
+      variant.colorId === effectiveColorId
+      && variant.size === selectedSize
+      && variant.inStock,
+  );
+  const colorIsAvailable = (colorId: string) =>
+    !hasVariantData
+    || quickAddVariants.some((variant) => variant.colorId === colorId && variant.inStock);
+  const sizeIsAvailable = (size: string, colorId = effectiveColorId) =>
+    !hasVariantData
+    || quickAddVariants.some(
+      (variant) => variant.colorId === colorId && variant.size === size && variant.inStock,
+    );
 
   const closeQuickAdd = () => {
     setQuickAddOpen(false);
     window.requestAnimationFrame(() => quickAddTriggerRef.current?.focus());
   };
 
+  const openQuickAdd = async (preferredColorId?: string) => {
+    setQuickAddOpen(true);
+    setAvailabilityError("");
+    let detail = quickAddProduct;
+    if (!detail) {
+      setAvailabilityBusy(true);
+      try {
+        detail = await readProductDetail(product.slug);
+        setQuickAddProduct(detail);
+      } catch {
+        setAvailabilityError("Live colour and size availability could not be loaded.");
+        return;
+      } finally {
+        setAvailabilityBusy(false);
+      }
+    }
+
+    const variants = detail.variants ?? [];
+    const preferredAvailable = preferredColorId
+      ? variants.some(
+          (variant) => variant.colorId === preferredColorId && variant.inStock,
+        )
+      : false;
+    const nextColorId = preferredAvailable && preferredColorId
+      ? preferredColorId
+      : variants.find((variant) => variant.inStock)?.colorId
+        ?? detail.colors[0]?.id
+        ?? "";
+    setSelectedColorId(nextColorId);
+    if (selectedSize && !variants.some(
+      (variant) =>
+        variant.colorId === nextColorId
+        && variant.size === selectedSize
+        && variant.inStock,
+    )) {
+      setSelectedSize("");
+    }
+  };
+
   const commitQuickAdd = async () => {
-    if (!hydrated || !selectedSize) return;
+    if (!hydrated || !selectedSize || !effectiveColorId || !selectedVariant) {
+      setAvailabilityError("Choose an available colour and size.");
+      return;
+    }
     try {
       await addToCart(
-        product,
-        { colorId: product.colors[0].id, size: selectedSize },
+        quickAddProduct ?? product,
+        { colorId: effectiveColorId, size: selectedSize },
         1,
       );
+      trackCommerceEvent("add_to_cart", {
+        item_id: product.id,
+        item_name: product.name,
+        price: selectedVariant.price,
+        quantity: 1,
+        size: selectedSize,
+        colour: effectiveColorId,
+        source: "quick_add",
+      });
       setAdded(true);
       window.setTimeout(() => {
         setAdded(false);
@@ -66,6 +146,11 @@ export function ProductCard({
           className="product-card__media-link"
           href={`/product/${product.slug}`}
           aria-label={`View ${product.name}`}
+          onClick={() => trackCommerceEvent("select_item", {
+            item_id: product.id,
+            item_name: product.name,
+            position,
+          })}
         >
           <img
             className="product-image product-image-full model-full-frame"
@@ -99,7 +184,15 @@ export function ProductCard({
           aria-label={saved ? `Remove ${product.name} from wishlist` : `Save ${product.name}`}
           aria-pressed={saved}
           disabled={!hydrated || pending}
-          onClick={() => void toggleWishlist(product, product.colors[0].id)}
+          onClick={() => {
+            if (!saved) {
+              trackCommerceEvent("add_to_wishlist", {
+                item_id: product.id,
+                item_name: product.name,
+              });
+            }
+            void toggleWishlist(product);
+          }}
         >
           <Heart
             aria-hidden="true"
@@ -119,57 +212,112 @@ export function ProductCard({
               ? `Close size selector for ${product.name}`
               : `Quick add ${product.name} to Bag`
           }
-          disabled={!hydrated || pending}
-          onClick={() => setQuickAddOpen((value) => !value)}
+          disabled={!hydrated || pending || product.inStock === false}
+          onClick={() => {
+            if (quickAddOpen) closeQuickAdd();
+            else void openQuickAdd();
+          }}
         >
           <Plus aria-hidden="true" size={16} />
-          {quickAddOpen ? "Close" : "Quick add"}
+          {product.inStock === false ? "Unavailable" : quickAddOpen ? "Close" : "Quick add"}
         </button>
         {quickAddOpen && (
           <div
             id={`quick-add-${product.id}`}
             className="quick-add-panel product-card__quick-add"
-            aria-label={`Choose a size for ${product.name}`}
+            aria-label={`Choose a colour and size for ${product.name}`}
             role="group"
             onKeyDown={(event) => {
               if (event.key === "Escape") closeQuickAdd();
             }}
           >
-            <div className="product-card__quick-add-heading">
-              <p>Select size</p>
-              <span>{product.colors[0].name}</span>
-            </div>
-            <div className="size-row" aria-label={`Available sizes for ${product.name}`}>
-              {product.sizes.map((size) => (
+            {availabilityBusy ? (
+              <p className="quick-add-status" role="status">Checking live availability…</p>
+            ) : availabilityError && !quickAddProduct ? (
+              <div className="quick-add-error" role="alert">
+                <p>{availabilityError}</p>
+                <Link href={`/product/${product.slug}`}>Open the piece</Link>
+              </div>
+            ) : (
+              <>
+                <div className="product-card__quick-add-heading">
+                  <p>Choose your piece</p>
+                  <span>{selectedColor?.name}</span>
+                </div>
+                <fieldset className="quick-add-variant">
+                  <legend>Colour</legend>
+                  <div className="quick-add-colors">
+                    {(quickAddProduct?.colors ?? product.colors).map((color) => {
+                      const available = colorIsAvailable(color.id);
+                      return (
+                        <button
+                          key={color.id}
+                          type="button"
+                          style={{ backgroundColor: color.value }}
+                          aria-label={`${color.name}${available ? "" : " unavailable"}`}
+                          aria-pressed={effectiveColorId === color.id}
+                          className={effectiveColorId === color.id ? "is-selected" : ""}
+                          disabled={!available}
+                          onClick={() => {
+                            setSelectedColorId(color.id);
+                            setAvailabilityError("");
+                            if (selectedSize && !sizeIsAvailable(selectedSize, color.id)) {
+                              setSelectedSize("");
+                            }
+                          }}
+                        >
+                          {effectiveColorId === color.id && <Check aria-hidden="true" size={12} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+                <fieldset className="quick-add-variant">
+                  <legend>Size</legend>
+                  <div className="size-row" aria-label={`Available sizes for ${product.name}`}>
+                    {(quickAddProduct?.sizes ?? product.sizes).map((size) => {
+                      const available = sizeIsAvailable(size);
+                      return (
+                        <button
+                          key={size}
+                          type="button"
+                          className={selectedSize === size ? "is-selected" : ""}
+                          aria-label={`${size}${available ? "" : " unavailable in selected colour"}`}
+                          aria-pressed={selectedSize === size}
+                          disabled={!available}
+                          onClick={() => {
+                            setSelectedSize(size);
+                            setAvailabilityError("");
+                          }}
+                        >
+                          {size}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
                 <button
-                  key={size}
+                  className="quick-add-submit"
                   type="button"
-                  className={selectedSize === size ? "is-selected" : ""}
-                  aria-pressed={selectedSize === size}
-                  onClick={() => setSelectedSize(size)}
+                  disabled={!hydrated || pending || !selectedSize || !selectedVariant}
+                  onClick={() => void commitQuickAdd()}
+                  aria-live="polite"
                 >
-                  {size}
+                  {added ? (
+                    <>
+                      <Check aria-hidden="true" size={15} /> Added to Bag
+                    </>
+                  ) : selectedSize && selectedVariant ? (
+                    `Add ${selectedColor?.name}, size ${selectedSize}`
+                  ) : (
+                    "Choose an available size"
+                  )}
                 </button>
-              ))}
-            </div>
-            <button
-              className="quick-add-submit"
-              type="button"
-              disabled={!hydrated || pending || !selectedSize}
-              onClick={() => void commitQuickAdd()}
-              aria-live="polite"
-            >
-              {added ? (
-                <>
-                  <Check aria-hidden="true" size={15} /> Added to Bag
-                </>
-              ) : selectedSize ? (
-                `Add size ${selectedSize}`
-              ) : (
-                "Choose a size"
-              )}
-            </button>
-            {error && <p className="purchase-message" role="alert">{error}</p>}
+                {(availabilityError || error) && (
+                  <p className="purchase-message" role="alert">{availabilityError || error}</p>
+                )}
+              </>
+            )}
           </div>
         )}
       </div>
@@ -196,12 +344,15 @@ export function ProductCard({
           <div className="product-card__colours">
             <div className="color-swatches" aria-label={`${product.name} colours`}>
               {product.colors.map((color) => (
-                <span
+                <button
                   key={color.id}
                   title={color.name}
                   style={{ backgroundColor: color.value }}
-                  role="img"
-                  aria-label={color.name}
+                  type="button"
+                  aria-label={`Choose ${color.name} for ${product.name}`}
+                  aria-pressed={quickAddOpen && effectiveColorId === color.id}
+                  disabled={!hydrated || pending || product.inStock === false}
+                  onClick={() => void openQuickAdd(color.id)}
                 />
               ))}
             </div>
@@ -222,6 +373,9 @@ export function ProductCard({
 }
 
 export function ProductGrid({ items }: { items: Product[] }) {
+  const pageSize = 16;
+  const [visibleCount, setVisibleCount] = useState(Math.min(pageSize, items.length));
+
   if (items.length === 0) {
     return (
       <div className="empty-state catalogue-empty-state" role="status">
@@ -235,15 +389,34 @@ export function ProductGrid({ items }: { items: Product[] }) {
     );
   }
 
+  const effectiveVisibleCount = Math.min(visibleCount, items.length);
+  const visibleItems = items.slice(0, effectiveVisibleCount);
+
   return (
-    <div
-      className="product-grid catalogue-product-grid"
-      role="list"
-      aria-label={`${items.length} LUMIÈRE pieces`}
-    >
-      {items.map((product, index) => (
-        <ProductCard key={product.id} product={product} position={index + 1} />
-      ))}
-    </div>
+    <>
+      <div
+        className="product-grid catalogue-product-grid"
+        role="list"
+        aria-label={`${items.length} LUMIÈRE pieces`}
+      >
+        {visibleItems.map((product, index) => (
+          <ProductCard key={product.id} product={product} position={index + 1} />
+        ))}
+      </div>
+      {effectiveVisibleCount < items.length && (
+        <div className="catalogue-load-more">
+          <p role="status" aria-live="polite">
+            <strong>{String(effectiveVisibleCount).padStart(2, "0")}</strong> of {String(items.length).padStart(2, "0")} pieces revealed
+          </p>
+          <progress max={items.length} value={effectiveVisibleCount} aria-label="Catalogue reveal progress" />
+          <button
+            type="button"
+            onClick={() => setVisibleCount((count) => Math.min(count + pageSize, items.length))}
+          >
+            Reveal the next {Math.min(pageSize, items.length - effectiveVisibleCount)} pieces
+          </button>
+        </div>
+      )}
+    </>
   );
 }

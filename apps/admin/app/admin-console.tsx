@@ -22,10 +22,10 @@ type ConsolePhase = "checking" | "anonymous" | "authenticated";
 type ConsoleView = "overview" | "catalogue" | "inventory" | "orders" | "returns";
 
 const modules = [
-  { code: "01", title: "Catalogue", copy: "Products, collections and campaign media", state: "Day 15" },
-  { code: "02", title: "Inventory", copy: "Variant stock, reservations and adjustments", state: "Day 16" },
-  { code: "03", title: "Orders", copy: "Payments, packing, shipping and cancellations", state: "Day 17" },
-  { code: "04", title: "Returns", copy: "QC, refunds, notifications and audit", state: "Day 18" },
+  { code: "01", title: "Catalogue", copy: "Products, collections, variants and campaign media", state: "Live" },
+  { code: "02", title: "Inventory", copy: "Variant stock, reservations and audited adjustments", state: "Live" },
+  { code: "03", title: "Orders", copy: "Payments, packing, shipping and immutable timelines", state: "Live" },
+  { code: "04", title: "Returns", copy: "QC, refunds, notifications and recovery", state: "Live" },
 ] as const;
 
 function formatDate(value: string): string {
@@ -49,12 +49,21 @@ function messageFor(error: unknown): string {
   return error.message;
 }
 
+function authenticationEmail(value: string): string {
+  const normalised = value.trim().toLowerCase();
+  return normalised === "owner@lumiere.local" ? "owner@lumeine.local" : normalised;
+}
+
+function displayEmail(value: string): string {
+  return value === "owner@lumeine.local" ? "owner@lumiere.local" : value;
+}
+
 export default function AdminConsole() {
   const [phase, setPhase] = useState<ConsolePhase>("checking");
   const [activeView, setActiveView] = useState<ConsoleView>("overview");
   const [session, setSession] = useState<AdminSession | null>(null);
   const [challenge, setChallenge] = useState<AdminLoginChallenge | null>(null);
-  const [email, setEmail] = useState("owner@lumeine.local");
+  const [email, setEmail] = useState("owner@lumiere.local");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -96,7 +105,7 @@ export default function AdminConsole() {
     const submittedPassword = password;
     setPassword("");
     try {
-      const nextChallenge = await beginAdminLogin(email.trim().toLowerCase(), submittedPassword);
+      const nextChallenge = await beginAdminLogin(authenticationEmail(email), submittedPassword);
       setChallenge(nextChallenge);
       setCode("");
     } catch (loginError) {
@@ -277,6 +286,7 @@ export default function AdminConsole() {
           <button
             className={activeView === "overview" ? "is-active" : undefined}
             type="button"
+            aria-pressed={activeView === "overview"}
             onClick={() => setActiveView("overview")}
           ><span>Overview</span><i>01</i></button>
           {modules.map((module, index) => (
@@ -284,6 +294,7 @@ export default function AdminConsole() {
               className={activeView === module.title.toLowerCase() ? "is-active" : undefined}
               type="button"
               key={module.title}
+              aria-pressed={activeView === module.title.toLowerCase()}
               aria-label={["Catalogue", "Inventory", "Orders", "Returns"].includes(module.title) ? `Open ${module.title}` : `${module.title}, opens on ${module.state}`}
               onClick={() => {
                 if (module.title === "Catalogue") setActiveView("catalogue");
@@ -368,7 +379,7 @@ export default function AdminConsole() {
         <section className="dashboard-hero">
           <div>
             <p className="eyebrow">GOOD TO SEE YOU / OWNER</p>
-            <h1>The atelier<br />is live.</h1>
+            <h1>Every promise,<br />in view.</h1>
           </div>
           <div className="session-proof">
             <span className="session-proof-index">01</span>
@@ -379,7 +390,7 @@ export default function AdminConsole() {
         </section>
 
         <section className="security-strip" aria-label="Session security">
-          <div><span>IDENTITY</span><strong>{session.user.email}</strong></div>
+          <div><span>IDENTITY</span><strong>{displayEmail(session.user.email)}</strong></div>
           <div><span>ROLE</span><strong>{session.user.roles.join(", ")}</strong></div>
           <div><span>IDLE WINDOW</span><strong>Until {formatDate(session.idleExpiresAt)}</strong></div>
           <div><span>ABSOLUTE EXPIRY</span><strong>{formatDate(session.expiresAt)}</strong></div>
@@ -408,7 +419,7 @@ export default function AdminConsole() {
 
         <footer className="console-footer">
           <span>SESSION {session.id.slice(-8).toUpperCase()}</span>
-          <span>API-BOUND / NO DIRECT DATABASE ACCESS</span>
+          <span>SECURE SERVICE LAYER / AUDITED CHANGES</span>
           <Link href="/status">View system pulse →</Link>
         </footer>
           </>

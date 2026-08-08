@@ -8,12 +8,14 @@ import { CatalogueUnavailable } from "@/components/catalogue-unavailable";
 import { FilterBar } from "@/components/filter-bar";
 import { ProductGrid } from "@/components/product-card";
 import type { CatalogQuery } from "@/lib/catalog-filter";
+import { getCatalogState } from "@/lib/catalog-filter";
 import { getCollections, getProducts } from "@/lib/commerce-api";
 
 export const metadata: Metadata = {
   title: "Shop",
   description:
     "Explore LUMIÈRE dresses, denim, tailoring, suit sets, kurtas, lehengas, and contemporary drapes.",
+  alternates: { canonical: "/shop" },
 };
 
 export default async function ShopPage({
@@ -22,6 +24,16 @@ export default async function ShopPage({
   searchParams: Promise<CatalogQuery>;
 }) {
   const query = await searchParams;
+  const state = getCatalogState(query);
+  const focusedCatalogue = Boolean(
+    state.q ||
+    state.category ||
+    state.occasion ||
+    state.size ||
+    state.color ||
+    state.max ||
+    state.sort !== "featured",
+  );
   let catalogue;
   let complete;
   let collections;
@@ -47,12 +59,14 @@ export default async function ShopPage({
   ).toSorted((a, b) => a.name.localeCompare(b.name));
 
   return (
-    <div className="inner-page catalogue-route catalogue-route--shop">
-      <header
-        className="shop-campaign catalogue-editorial-hero catalogue-editorial-hero--shop"
-        data-header-theme="dark"
-        data-site-parallax
-      >
+    <div className={`inner-page catalogue-route catalogue-route--shop ${focusedCatalogue ? "catalogue-route--focused" : ""}`}>
+      {!focusedCatalogue ? (
+        <>
+          <header
+            className="shop-campaign catalogue-editorial-hero catalogue-editorial-hero--shop"
+            data-header-theme="dark"
+            data-site-parallax
+          >
         <div
           className="shop-campaign-copy catalogue-editorial-hero__copy"
           data-site-hero-copy
@@ -67,11 +81,11 @@ export default async function ShopPage({
             Dresses after dark. Denim cut like tailoring. Indian handwork made for now.
           </p>
           <div className="catalogue-editorial-hero__actions">
-            <Link className="light-button" href="/collections/dresses">
-              Enter the Night Edit <ArrowRight aria-hidden="true" size={15} />
+            <Link className="light-button" href="#shop-index">
+              Shop all {complete.total} looks <ArrowRight aria-hidden="true" size={15} />
             </Link>
-            <Link className="catalogue-editorial-hero__secondary" href="/collections/gen-z-edit">
-              Discover Gen Z
+            <Link className="catalogue-editorial-hero__secondary" href="/collections/dresses">
+              Enter the Night Edit
             </Link>
           </div>
           <dl className="catalogue-editorial-hero__facts">
@@ -104,17 +118,28 @@ export default async function ShopPage({
           <div className="catalogue-editorial-hero__halo" aria-hidden="true" />
           <span>Campaign 02 / After-light</span>
         </div>
-      </header>
-      {featuredProduct && (
-        <CatalogueCinematicReveal
-          product={featuredProduct}
-          collectionName="The complete wardrobe"
-          collectionNumber={1}
-          related={featureCompanions}
-        />
+          </header>
+          {featuredProduct && (
+            <CatalogueCinematicReveal
+              product={featuredProduct}
+              collectionName="The complete wardrobe"
+              collectionNumber={1}
+              related={featureCompanions}
+            />
+          )}
+          <CatalogueCategoryIndex collections={collections} />
+        </>
+      ) : (
+        <header className="catalogue-focus-hero">
+          <div>
+            <p className="eyebrow">LUMIÈRE wardrobe / Live edit</p>
+            <h1>Your selection, without the detour.</h1>
+            <p>Filters applied. Campaign layers are stepped aside so the pieces arrive first.</p>
+          </div>
+          <Link href="/shop">Return to the full campaign</Link>
+        </header>
       )}
-      <CatalogueCategoryIndex collections={collections} />
-      <section className="catalogue-route__collection" aria-labelledby="complete-edit-title">
+      <section id="shop-index" className="catalogue-route__collection" aria-labelledby="complete-edit-title">
         <div className="catalogue-route__introduction">
           <p className="eyebrow">The LUMIÈRE index</p>
           <h2 id="complete-edit-title">The complete edit</h2>

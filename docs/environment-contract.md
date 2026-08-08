@@ -57,6 +57,12 @@ metadata deterministic without reading request headers, which lets browsers use
 their native back/forward cache. Keep it on `http://localhost:3000` locally and
 set the final HTTPS domain during the later controlled cutover.
 
+`STOREFRONT_LAUNCH_READY` is `false` for every local and mock-provider build.
+Only set it to `true` after the public HTTPS origin, real inventory, fulfilment,
+checkout, legal policies, and customer support commitments are launch-ready. It
+controls merchant `Offer` structured data; ordinary `Product` identity metadata
+remains available without falsely advertising simulated prices or availability.
+
 `NEXT_PUBLIC_API_URL` is the admin browser's absolute `/v1` API base. Next.js embeds
 it during `next build`, so verification pins it at build time; changing only the
 runtime process environment cannot redirect an already-built admin bundle.

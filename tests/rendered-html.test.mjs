@@ -32,10 +32,42 @@ test("server-renders the LUMIÈRE homepage", async () => {
   assert.match(html, /Spatial edit 01/);
   assert.match(html, /Astra Opal Sculpted Mini/);
   assert.match(html, /data-header-theme="dark"/);
+  assert.match(html, /application\/ld\+json/);
+  assert.match(html, /https:\/\/schema\.org/);
   assert.match(html, /Skip cinematic showcase/);
   assert.match(html, /Full-length view of the Astra Opal Sculpted Mini/);
   assert.match(html, /Ethnic, without nostalgia/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/);
+});
+
+test("world-class discovery, product confidence, and crawl controls stay source-controlled", async () => {
+  const [search, detail, productRoute, sitemap, checkoutRoute, cartRoute, successRoute] = await Promise.all([
+    readFile(new URL("../components/predictive-search.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../components/product-detail-view.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/product/[slug]/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/sitemap.xml/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/checkout/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/cart/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/order/success/page.tsx", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(search, /role="combobox"/);
+  assert.match(search, /aria-autocomplete="list"/);
+  assert.match(search, /trackCommerceEvent\("search"/);
+  assert.match(detail, /Atelier fit note/);
+  assert.match(detail, /Check delivery/);
+  assert.match(detail, /product-lightbox/);
+  assert.match(productRoute, /"@type": "Product"/);
+  assert.match(productRoute, /isStorefrontLaunchReady\(\)/);
+  assert.match(productRoute, /priceCurrency: "INR"/);
+  assert.match(sitemap, /getPublishedProductSlugs\(controller\.signal\)/);
+  assert.match(sitemap, /getCollections\(controller\.signal\)/);
+  assert.match(sitemap, /Promise\.allSettled/);
+  assert.match(sitemap, /static-fallback/);
+  assert.doesNotMatch(sitemap, /path: "\/search"/);
+  assert.match(checkoutRoute, /robots: \{ index: false, follow: false \}/);
+  assert.match(cartRoute, /robots: \{ index: false, follow: true \}/);
+  assert.match(successRoute, /robots: \{ index: false, follow: false \}/);
 });
 
 test("server-renders commerce and editorial routes", async () => {

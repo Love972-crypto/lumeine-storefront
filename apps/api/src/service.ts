@@ -75,6 +75,14 @@ const deterministicAuditId = (operation: string): string => {
 
 const normalize = (value: string): string => value.trim().toLowerCase();
 
+const normalizeSearchText = (value: string): string =>
+  value
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, " ")
+    .trim();
+
 const validateCreatedShipment = (value: unknown): CreatedShipment => {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new DomainError(
@@ -318,13 +326,30 @@ export class CommerceService {
     await this.expireReservations();
     let items = await Promise.all((await this.repository.listProducts()).map((item) => this.presentProduct(item)));
     if (query.q) {
-      const needle = normalize(query.q);
-      items = items.filter((product) =>
-        [product.name, product.description, product.categoryLabel, ...product.tags]
-          .join(" ")
-          .toLowerCase()
-          .includes(needle),
-      );
+      const tokens = normalizeSearchText(query.q).split(/\s+/u).filter(Boolean);
+      items = items.filter((product) => {
+        const searchable = normalizeSearchText([
+          product.name,
+          product.description,
+          product.category,
+          product.categoryLabel,
+          product.fabric,
+          product.fit,
+          product.care,
+          ...product.tags,
+          ...product.occasions,
+          ...product.occasions.flatMap((value) => {
+            const normalized = value.toLowerCase();
+            return [
+              ...(normalized.includes("night") || normalized.includes("party") ? ["evening"] : []),
+              ...(normalized.includes("wedding") ? ["wedding"] : []),
+            ];
+          }),
+          ...product.collectionSlugs,
+          ...product.colors.map((colour) => colour.name),
+        ].join(" "));
+        return tokens.every((token) => searchable.includes(token));
+      });
     }
     if (query.category) items = items.filter((item) => item.category === query.category);
     if (query.collection) {

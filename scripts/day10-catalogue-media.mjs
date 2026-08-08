@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import ts from "typescript";
 
@@ -99,7 +100,7 @@ function labelSvg(width, height, lines, index) {
   `);
 }
 
-async function tileFor(product, index) {
+async function cardTileFor(product, index) {
   const width = 320;
   const imageHeight = 400;
   const labelHeight = 82;
@@ -128,26 +129,138 @@ async function tileFor(product, index) {
   ]).webp({ quality: 88 }).toBuffer();
 }
 
-async function contactSheet(products, name, columns = 4) {
-  const tileWidth = 320;
-  const tileHeight = 482;
+function galleryStateLabel(width, state, source) {
+  return Buffer.from(`
+    <svg width="${width}" height="28" xmlns="http://www.w3.org/2000/svg">
+      <rect width="100%" height="100%" fill="#21171D"/>
+      <text x="9" y="18" fill="#F7F2E9" font-family="Arial" font-size="9" letter-spacing="1.3">${xml(state)}</text>
+      <text x="${width - 9}" y="18" text-anchor="end" fill="#B9975B" font-family="Arial" font-size="8" letter-spacing="1">${xml(source)}</text>
+    </svg>
+  `);
+}
+
+function unavailableAlternate(width, height) {
+  return Buffer.from(`
+    <svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <pattern id="line" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2="18" stroke="#4B3542" stroke-width="1"/>
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill="#171015"/>
+      <rect width="100%" height="100%" fill="url(#line)" opacity="0.6"/>
+      <text x="50%" y="48%" text-anchor="middle" fill="#D0A0A8" font-family="Arial" font-size="10" letter-spacing="1.5">NO ALTERNATE</text>
+      <text x="50%" y="54%" text-anchor="middle" fill="#8D747E" font-family="Arial" font-size="8">Not mapped in catalogue</text>
+    </svg>
+  `);
+}
+
+async function galleryPanel(webPath, state, source, { detail = false, unavailable = false } = {}) {
+  const width = 206;
+  const imageHeight = 310;
+  const labelHeight = 28;
+  let image;
+  if (unavailable) {
+    image = unavailableAlternate(width, imageHeight);
+  } else {
+    const imagePath = decodeURIComponent(new URL(webPath, "http://lumeine.local").pathname);
+    const input = path.join(publicRoot, `.${imagePath}`);
+    if (detail) {
+      // Mirror the PDP's 1.35x garment-detail treatment: cover the panel,
+      // enlarge it, then crop around the upper-middle garment construction.
+      const scaledWidth = Math.ceil(width * 1.35);
+      const scaledHeight = Math.ceil(imageHeight * 1.35);
+      const top = Math.round((scaledHeight - imageHeight) * 0.34);
+      image = await sharp(input)
+        .resize(scaledWidth, scaledHeight, { fit: "cover", position: "centre" })
+        .extract({
+          left: Math.floor((scaledWidth - width) / 2),
+          top,
+          width,
+          height: imageHeight,
+        })
+        .toBuffer();
+    } else {
+      image = await sharp(input)
+        .resize(width, imageHeight, {
+          fit: "contain",
+          position: "centre",
+          background: { r: 16, g: 11, b: 15, alpha: 1 },
+        })
+        .toBuffer();
+    }
+  }
+  return sharp({
+    create: { width, height: imageHeight + labelHeight, channels: 3, background: "#100B0F" },
+  }).composite([
+    { input: image, left: 0, top: 0 },
+    { input: galleryStateLabel(width, state, source), left: 0, top: imageHeight },
+  ]).webp({ quality: 88 }).toBuffer();
+}
+
+async function productDetailTileFor(product, index) {
+  const width = 658;
+  const panelWidth = 206;
+  const panelHeight = 338;
+  const panelGap = 8;
+  const padding = 12;
+  const labelHeight = 82;
+  const labelTop = padding + panelHeight;
+  const full = await galleryPanel(product.image, "FULL", "PRIMARY");
+  const detail = await galleryPanel(product.image, "DETAIL", "1.35X CROP", { detail: true });
+  const alternate = product.alternateImage
+    ? await galleryPanel(product.alternateImage, "ALTERNATE", "MAPPED")
+    : await galleryPanel(product.image, "ALTERNATE", "UNMAPPED", { unavailable: true });
+  const label = labelSvg(
+    width,
+    labelHeight,
+    [
+      product.name,
+      `${product.categoryLabel} / Full + Detail / ${product.alternateImage ? "Alternate mapped" : "No alternate mapped"}`,
+    ],
+    String(index + 1).padStart(2, "0"),
+  );
+  return sharp({
+    create: { width, height: 432, channels: 3, background: "#080608" },
+  }).composite([
+    { input: full, left: padding, top: padding },
+    { input: detail, left: padding + panelWidth + panelGap, top: padding },
+    { input: alternate, left: padding + (panelWidth + panelGap) * 2, top: padding },
+    { input: label, left: 0, top: labelTop },
+  ]).webp({ quality: 88 }).toBuffer();
+}
+
+async function contactSheet(items, name, {
+  columns = 4,
+  tileWidth = 320,
+  tileHeight = 482,
+  renderTile = cardTileFor,
+} = {}) {
   const gap = 8;
-  const rows = Math.ceil(products.length / columns);
+  const rows = Math.ceil(items.length / columns);
   const width = columns * tileWidth + (columns + 1) * gap;
   const height = rows * tileHeight + (rows + 1) * gap;
   const composites = [];
-  for (let index = 0; index < products.length; index += 1) {
+  for (let index = 0; index < items.length; index += 1) {
     composites.push({
-      input: await tileFor(products[index], index),
+      input: await renderTile(items[index], index),
       left: gap + (index % columns) * (tileWidth + gap),
       top: gap + Math.floor(index / columns) * (tileHeight + gap),
     });
   }
   const destination = path.join(outputRoot, name);
-  await sharp({
+  const bytes = await sharp({
     create: { width, height, channels: 3, background: "#080608" },
-  }).composite(composites).webp({ quality: 88 }).toFile(destination);
-  return path.relative(projectRoot, destination).replaceAll(path.sep, "/");
+  }).composite(composites).webp({ quality: 88 }).toBuffer();
+  await writeFile(destination, bytes);
+  return {
+    path: path.relative(projectRoot, destination).replaceAll(path.sep, "/"),
+    width,
+    height,
+    columns,
+    tileCount: items.length,
+    sha256: sha256(bytes),
+  };
 }
 
 async function main() {
@@ -202,11 +315,31 @@ async function main() {
   }));
 
   const collectionHeroProducts = collections.map((collection) => productsForCollection(collection.slug)[0]);
-  const outputs = {
+  const contactSheets = {
     productCards: await contactSheet(products, "product-card-contact-sheet.webp"),
-    productDetails: await contactSheet(products, "product-detail-contact-sheet.webp"),
-    collectionHeroes: await contactSheet(collectionHeroProducts, "collection-hero-contact-sheet.webp", 3),
+    productDetails: await contactSheet(products, "product-detail-contact-sheet.webp", {
+      columns: 4,
+      tileWidth: 658,
+      tileHeight: 432,
+      renderTile: productDetailTileFor,
+    }),
+    collectionHeroes: await contactSheet(collectionHeroProducts, "collection-hero-contact-sheet.webp", {
+      columns: 3,
+    }),
   };
+  invariant(
+    contactSheets.productCards.sha256 !== contactSheets.productDetails.sha256,
+    "Product-detail contact sheet must be visually distinct from the product-card sheet",
+  );
+  const galleryStates = {
+    full: products.length,
+    detail: products.length,
+    alternate: products.filter((product) => product.alternateImage).length,
+    unavailableAlternate: products.filter((product) => !product.alternateImage).length,
+  };
+  const outputs = Object.fromEntries(
+    Object.entries(contactSheets).map(([key, sheet]) => [key, sheet.path]),
+  );
 
   const report = {
     generatedAt: new Date().toISOString(),
@@ -221,6 +354,8 @@ async function main() {
       sourceMediaPaths: sourceAssets.length,
     },
     outputs,
+    contactSheets,
+    galleryStates,
     mappings,
     sourceMedia: sourceAssets.map((asset) => ({
       webPath: asset.webPath,
@@ -233,10 +368,19 @@ async function main() {
   };
   const reportPath = path.join(outputRoot, "catalogue-media-report.json");
   await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-  process.stdout.write(`${JSON.stringify({ ok: true, ...report.counts, outputs }, null, 2)}\n`);
+  process.stdout.write(
+    `${JSON.stringify({ ok: true, ...report.counts, outputs, contactSheets, galleryStates }, null, 2)}\n`,
+  );
 }
 
-main().catch((error) => {
-  process.stderr.write(`${error instanceof Error ? error.stack : String(error)}\n`);
-  process.exitCode = 1;
-});
+const isDirectExecution =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectExecution) {
+  main().catch((error) => {
+    process.stderr.write(`${error instanceof Error ? error.stack : String(error)}\n`);
+    process.exitCode = 1;
+  });
+}
+
+export { cardTileFor, productDetailTileFor };

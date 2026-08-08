@@ -38,6 +38,8 @@ export const adminRoutes = ["/", "/status"] as const;
 
 export const storefrontUtilityRoutes: UtilityRouteEntry[] = [
   { path: "/favicon.ico", contentType: /^image\/svg\+xml/u },
+  { path: "/robots.txt", contentType: /^text\/plain/u },
+  { path: "/sitemap.xml", contentType: /^(?:application|text)\/xml/u },
 ];
 
 export const adminUtilityRoutes: UtilityRouteEntry[] = [
@@ -63,6 +65,6 @@ export const expectedRouteCounts = {
   products: 48,
   collections: 11,
   admin: 2,
-  storefrontUtilities: 1,
+  storefrontUtilities: 3,
   adminUtilities: 1,
 } as const;

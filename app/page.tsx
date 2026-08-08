@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { CinematicFashionStage } from "@/components/cinematic-fashion-stage";
@@ -5,6 +6,8 @@ import { HomeMotion } from "@/components/home-motion";
 import { ThreadRevealHero } from "@/components/thread-reveal-hero";
 import { products } from "@/lib/catalog";
 import { formatINR } from "@/lib/catalog-model";
+
+export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 export default function Home() {
   const runway = products.filter((product) =>
@@ -249,20 +252,20 @@ export default function Home() {
         <section
           className="trust-strip"
           data-header-theme="dark"
-          aria-label="LUMIÈRE promises"
+          aria-label="LUMIÈRE prototype notes"
         >
           <div className="trust-strip-track">
             <div className="trust-strip-group">
               <span>Original LUMIÈRE imagery</span>
               <span>XS–3XL across the collection</span>
-              <span>Free delivery over ₹2,999</span>
-              <span>Easy 7-day size exchange</span>
+              <span>Prototype shipping: free over ₹2,999</span>
+              <span>7-day size-exchange concept</span>
             </div>
             <div className="trust-strip-group" aria-hidden="true">
               <span>Original LUMIÈRE imagery</span>
               <span>XS–3XL across the collection</span>
-              <span>Free delivery over ₹2,999</span>
-              <span>Easy 7-day size exchange</span>
+              <span>Prototype shipping: free over ₹2,999</span>
+              <span>7-day size-exchange concept</span>
             </div>
           </div>
         </section>

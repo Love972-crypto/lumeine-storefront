@@ -162,7 +162,7 @@ export function SiteHeader() {
 
   return (
     <>
-      <a className="skip-link" href="#main-content">
+      <a className="skip-link" href="#main-content" tabIndex={0}>
         Skip to content
       </a>
       <header
@@ -206,7 +206,7 @@ export function SiteHeader() {
                 key={link.href}
                 href={link.href}
                 aria-current={
-                  isCurrentPath(pathname, link.href) ? "page" : undefined
+                  pathname !== "/shop" && isCurrentPath(pathname, link.href) ? "page" : undefined
                 }
               >
                 {link.label}

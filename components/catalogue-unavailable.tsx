@@ -3,7 +3,7 @@ import { RefreshCcw } from "lucide-react";
 
 export function CatalogueUnavailable({ message }: { message?: string }) {
   return (
-    <main className="inner-page utility-page commerce-page">
+    <div className="inner-page utility-page commerce-page">
       <section className="empty-state catalogue-empty-state" role="alert">
         <RefreshCcw aria-hidden="true" size={30} strokeWidth={1.2} />
         <p className="eyebrow">Atelier connection</p>
@@ -13,6 +13,6 @@ export function CatalogueUnavailable({ message }: { message?: string }) {
           Try the catalogue again
         </Link>
       </section>
-    </main>
+    </div>
   );
 }

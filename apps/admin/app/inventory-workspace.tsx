@@ -246,7 +246,7 @@ export default function InventoryWorkspace({ onBack, onSessionExpired }: Invento
           <section className="inventory-index" aria-label="Inventory variant index">
             <div className="product-index-head">
               <span>{loading ? "SYNCING" : `${filtered.length} RESULTS`}</span>
-              <span>LIVE API</span>
+              <span>LIVE STOCK</span>
             </div>
             <div className="inventory-index-scroll">
               {filtered.map((row) => (

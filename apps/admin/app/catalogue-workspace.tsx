@@ -307,7 +307,7 @@ export default function CatalogueWorkspace({
           </select>
         </label>
         <button type="button" onClick={() => void loadCatalogue(selectedId ?? undefined)} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh API"}
+          {loading ? "Refreshing…" : "Refresh catalogue"}
         </button>
       </div>
 
@@ -321,7 +321,7 @@ export default function CatalogueWorkspace({
           <section className="product-index" aria-label="Product index">
             <div className="product-index-head">
               <span>{loading ? "SYNCING" : `${filtered.length} RESULTS`}</span>
-              <span>API SOURCE</span>
+              <span>LIVE CATALOGUE</span>
             </div>
             <div className="product-index-scroll">
               {filtered.map((product) => {
@@ -410,7 +410,7 @@ export default function CatalogueWorkspace({
                   </div>
 
                   <section className="variant-inspector" aria-label="Variant and price inspection">
-                    <header><span>VARIANTS / READ-ONLY</span><em>Inventory editing opens Day 16</em></header>
+                    <header><span>VARIANTS / INSPECTION</span><em>Stock is managed in Inventory</em></header>
                     <div>
                       {selected.variants.slice(0, 12).map((variant) => (
                         <article key={variant.id}>
@@ -421,7 +421,7 @@ export default function CatalogueWorkspace({
                         </article>
                       ))}
                     </div>
-                    {selected.variants.length > 12 ? <p>+ {selected.variants.length - 12} more variants available through the API</p> : null}
+                    {selected.variants.length > 12 ? <p>+ {selected.variants.length - 12} more variants in this product</p> : null}
                   </section>
 
                   {error ? <p className="form-error" role="alert">{error}</p> : null}

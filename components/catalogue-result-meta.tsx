@@ -71,7 +71,7 @@ export function CatalogueResultMeta({
       <div className="catalogue-result-meta__count" aria-live="polite" aria-atomic="true">
         <strong>{String(count).padStart(2, "0")}</strong>
         <p>
-          {count === 1 ? "piece" : "pieces"} shown
+          {count === 1 ? "piece" : "pieces"} found
           <span> / {String(total).padStart(2, "0")} in the edit</span>
         </p>
       </div>

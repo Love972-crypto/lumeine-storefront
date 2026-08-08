@@ -48,6 +48,7 @@ export function SiteFooter() {
           <Link href="/help#size-guide">Size guide</Link>
           <Link href="/help#shipping">Shipping & returns</Link>
           <Link href="/help#care">Garment care</Link>
+          <Link href="/help#privacy">Data & prototype terms</Link>
         </div>
       </div>
       <div className="footer-wordmark" aria-hidden="true">

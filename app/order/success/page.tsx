@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { OrderSuccessView } from "@/components/order-success-view";
 
-export const metadata: Metadata = { title: "Order status" };
+export const metadata: Metadata = {
+  title: "Order status",
+  robots: { index: false, follow: false },
+};
 
 export default function OrderSuccessPage() {
   return (

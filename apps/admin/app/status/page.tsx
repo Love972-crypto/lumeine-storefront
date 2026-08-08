@@ -67,12 +67,19 @@ function checkedAt(value: Date | null): string {
   }).format(value);
 }
 
+function serviceLabel(value: string | null | undefined): string {
+  if (!value || value.toLowerCase() === "lumeine-api") return "LUMIÈRE API";
+  return value;
+}
+
 export default function SystemStatusPage() {
   const [snapshot, setSnapshot] = useState<StatusSnapshot>(initialSnapshot);
+  const [endpoint, setEndpoint] = useState("Not checked");
 
   const refresh = useCallback(async () => {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 2_500);
+    setEndpoint(adminApiBase());
 
     setSnapshot((current) => ({
       ...current,
@@ -161,7 +168,7 @@ export default function SystemStatusPage() {
       <section className="status-grid" aria-label="Live backend status">
         <article>
           <span>01 / SERVICE</span>
-          <strong>{snapshot.health?.service ?? "lumeine-api"}</strong>
+          <strong>{serviceLabel(snapshot.health?.service)}</strong>
           <p>{snapshot.message}</p>
         </article>
         <article>
@@ -183,8 +190,8 @@ export default function SystemStatusPage() {
 
       <footer>
         <Link href="/">← Admin overview</Link>
-        <span>Storefront · localhost:3000</span>
-        <span>API · localhost:4000</span>
+        <span>Storefront · separate client boundary</span>
+        <span>API · {endpoint.replace(/^https?:\/\//u, "")}</span>
       </footer>
     </main>
   );

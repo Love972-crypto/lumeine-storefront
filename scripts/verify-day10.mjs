@@ -188,10 +188,73 @@ const expectedVisualCaptures = Object.freeze([
 })));
 
 const expectedPerformanceContract = Object.freeze({
-  target: "http://127.0.0.1:3100/",
+  schemaVersion: 2,
   profile: "390x844, touch, 4x CPU, emulated slow 4G",
   thresholds: Object.freeze({ lcp: 2_500, cls: 0.1, inp: 200 }),
-  runs: 3,
+  runsPerRoute: 3,
+  methodology: Object.freeze({
+    context: "fresh isolated browser context for every route/run",
+    lcp: "LargestContentfulPaint buffered observer before first interaction",
+    cls: "cumulative layout shifts excluding recent-input shifts",
+    inp: "maximum PerformanceEventTiming duration from declared route interaction (lab proxy)",
+  }),
+  routes: Object.freeze([
+    Object.freeze({
+      id: "home",
+      path: "/",
+      target: "http://127.0.0.1:3100/",
+      interaction: "open/close mobile navigation, then enter the fashion-stage chapter",
+    }),
+    Object.freeze({
+      id: "shop-newest",
+      path: "/shop?sort=newest",
+      target: "http://127.0.0.1:3100/shop?sort=newest",
+      interaction: "reveal the next 16 catalogue pieces",
+    }),
+    Object.freeze({
+      id: "search",
+      path: "/search",
+      target: "http://127.0.0.1:3100/search",
+      interaction: "type a predictive search, keyboard-select a suggestion, then dismiss it",
+    }),
+    Object.freeze({
+      id: "product-noor",
+      path: "/product/noor-zari-straight-suit",
+      target: "http://127.0.0.1:3100/product/noor-zari-straight-suit",
+      interaction: "advance Full look to Garment detail and select a size",
+    }),
+  ]),
+});
+
+const expectedCatalogueContactSheets = Object.freeze({
+  productCards: Object.freeze({
+    path: "docs/evidence/day10/generated/product-card-contact-sheet.webp",
+    width: 1_320,
+    height: 5_888,
+    columns: 4,
+    tileCount: 48,
+  }),
+  productDetails: Object.freeze({
+    path: "docs/evidence/day10/generated/product-detail-contact-sheet.webp",
+    width: 2_672,
+    height: 5_288,
+    columns: 4,
+    tileCount: 48,
+  }),
+  collectionHeroes: Object.freeze({
+    path: "docs/evidence/day10/generated/collection-hero-contact-sheet.webp",
+    width: 992,
+    height: 1_968,
+    columns: 3,
+    tileCount: 11,
+  }),
+});
+
+const expectedGalleryStates = Object.freeze({
+  full: 48,
+  detail: 48,
+  alternate: 6,
+  unavailableAlternate: 42,
 });
 
 const commandText = (args) => `npm ${args.join(" ")}`;
@@ -2040,52 +2103,149 @@ async function assertVisualEvidence(manifest, gate) {
 
 function assertPerformanceEvidence(performance) {
   if (
-    performance.target !== expectedPerformanceContract.target ||
+    performance.schemaVersion !== expectedPerformanceContract.schemaVersion ||
     performance.profile !== expectedPerformanceContract.profile ||
     JSON.stringify(performance.thresholds) !==
       JSON.stringify(expectedPerformanceContract.thresholds) ||
-    !Array.isArray(performance.runs) ||
-    performance.runs.length !== expectedPerformanceContract.runs
+    performance.runsPerRoute !== expectedPerformanceContract.runsPerRoute ||
+    JSON.stringify(performance.methodology) !==
+      JSON.stringify(expectedPerformanceContract.methodology) ||
+    !Array.isArray(performance.routes) ||
+    performance.routes.length !== expectedPerformanceContract.routes.length
   ) {
     throw new Error(`Performance contract drifted: ${JSON.stringify(performance)}`);
-  }
-  const expectedIndexes = [1, 2, 3];
-  for (const [index, run] of performance.runs.entries()) {
-    const valid =
-      run?.run === expectedIndexes[index] &&
-      Number.isFinite(run.lcp) && run.lcp > 0 &&
-      Number.isFinite(run.cls) && run.cls >= 0 &&
-      Number.isFinite(run.inp) && run.inp >= 0 &&
-      Number.isFinite(run.interactions) && run.interactions > 0 &&
-      Number.isFinite(run.elapsedMs) && run.elapsedMs > 0 &&
-      run.observerError === null;
-    if (!valid) throw new Error(`Performance run ${index + 1} is incomplete: ${JSON.stringify(run)}`);
   }
   const median = (values) => {
     const ordered = [...values].sort((left, right) => left - right);
     return ordered[Math.floor(ordered.length / 2)];
   };
-  const medians = {
-    lcp: median(performance.runs.map((run) => run.lcp)),
-    cls: median(performance.runs.map((run) => run.cls)),
-    inp: median(performance.runs.map((run) => run.inp)),
-  };
-  const gates = {
-    lcp: medians.lcp <= expectedPerformanceContract.thresholds.lcp,
-    cls: medians.cls <= expectedPerformanceContract.thresholds.cls,
-    inp: medians.inp <= expectedPerformanceContract.thresholds.inp,
+  const verifiedRoutes = [];
+  for (const [routeIndex, expectedRoute] of expectedPerformanceContract.routes.entries()) {
+    const route = performance.routes[routeIndex];
+    if (
+      route?.id !== expectedRoute.id ||
+      route.path !== expectedRoute.path ||
+      route.target !== expectedRoute.target ||
+      route.interaction !== expectedRoute.interaction ||
+      !Array.isArray(route.runs) ||
+      route.runs.length !== expectedPerformanceContract.runsPerRoute
+    ) {
+      throw new Error(
+        `Performance route contract drifted for ${expectedRoute.id}: ${JSON.stringify(route)}`,
+      );
+    }
+    for (const [runIndex, run] of route.runs.entries()) {
+      const valid =
+        run?.run === runIndex + 1 &&
+        Number.isFinite(run.lcp) && run.lcp > 0 &&
+        Number.isFinite(run.cls) && run.cls >= 0 &&
+        Number.isFinite(run.inp) && run.inp >= 0 &&
+        Number.isFinite(run.interactions) && run.interactions > 0 &&
+        Number.isFinite(run.elapsedMs) && run.elapsedMs > 0 &&
+        run.observerError === null;
+      if (!valid) {
+        throw new Error(
+          `Performance route ${expectedRoute.id} run ${runIndex + 1} is incomplete: ${JSON.stringify(run)}`,
+        );
+      }
+    }
+    const medians = {
+      lcp: median(route.runs.map((run) => run.lcp)),
+      cls: median(route.runs.map((run) => run.cls)),
+      inp: median(route.runs.map((run) => run.inp)),
+    };
+    const gates = {
+      lcp: medians.lcp <= expectedPerformanceContract.thresholds.lcp,
+      cls: medians.cls <= expectedPerformanceContract.thresholds.cls,
+      inp: medians.inp <= expectedPerformanceContract.thresholds.inp,
+    };
+    if (
+      JSON.stringify(route.medians) !== JSON.stringify(medians) ||
+      JSON.stringify(route.gates) !== JSON.stringify(gates) ||
+      route.passed !== Object.values(gates).every(Boolean) ||
+      !route.passed
+    ) {
+      throw new Error(
+        `Performance route ${expectedRoute.id} failed independent recomputation: ${JSON.stringify({ medians, gates })}`,
+      );
+    }
+    verifiedRoutes.push({ id: route.id, medians, gates });
+  }
+  const expectedSummary = {
+    routes: expectedPerformanceContract.routes.length,
+    totalRuns:
+      expectedPerformanceContract.routes.length * expectedPerformanceContract.runsPerRoute,
+    passedRoutes: expectedPerformanceContract.routes.length,
   };
   if (
-    JSON.stringify(performance.medians) !== JSON.stringify(medians) ||
-    JSON.stringify(performance.gates) !== JSON.stringify(gates) ||
-    performance.passed !== Object.values(gates).every(Boolean) ||
-    !performance.passed
+    JSON.stringify(performance.summary) !== JSON.stringify(expectedSummary) ||
+    performance.passed !== true
   ) {
     throw new Error(
-      `Performance report failed independent recomputation: ${JSON.stringify({ medians, gates })}`,
+      `Performance matrix summary failed independent recomputation: ${JSON.stringify(expectedSummary)}`,
     );
   }
-  return { medians, gates, thresholds: expectedPerformanceContract.thresholds };
+  return {
+    routes: verifiedRoutes,
+    runsPerRoute: expectedPerformanceContract.runsPerRoute,
+    totalRuns: expectedSummary.totalRuns,
+    thresholds: expectedPerformanceContract.thresholds,
+  };
+}
+
+async function assertCatalogueMediaEvidence(evidence, gate) {
+  if (
+    JSON.stringify(evidence.galleryStates) !== JSON.stringify(expectedGalleryStates) ||
+    !evidence.contactSheets ||
+    !evidence.outputs
+  ) {
+    throw new Error(`Catalogue gallery-state contract drifted: ${JSON.stringify(evidence)}`);
+  }
+  const { default: sharp } = await import("sharp");
+  const gateStartedMs = new Date(gate.startedAt).getTime();
+  const verified = {};
+  for (const [key, expected] of Object.entries(expectedCatalogueContactSheets)) {
+    const actual = evidence.contactSheets[key];
+    if (
+      !actual ||
+      evidence.outputs[key] !== expected.path ||
+      actual.path !== expected.path ||
+      actual.width !== expected.width ||
+      actual.height !== expected.height ||
+      actual.columns !== expected.columns ||
+      actual.tileCount !== expected.tileCount ||
+      !/^[a-f0-9]{64}$/u.test(actual.sha256)
+    ) {
+      throw new Error(`Catalogue contact-sheet contract drifted for ${key}: ${JSON.stringify(actual)}`);
+    }
+    const absolute = path.join(root, expected.path);
+    const detail = await stat(absolute);
+    if (!detail.isFile() || detail.size === 0 || detail.mtimeMs < gateStartedMs) {
+      throw new Error(`${expected.path} is missing, empty, or stale`);
+    }
+    const bytes = await readFile(absolute);
+    const metadata = await sharp(bytes).metadata();
+    if (
+      metadata.format !== "webp" ||
+      metadata.width !== expected.width ||
+      metadata.height !== expected.height ||
+      sha256(bytes) !== actual.sha256
+    ) {
+      throw new Error(
+        `Catalogue contact-sheet bytes drifted for ${key}: ${JSON.stringify({
+          format: metadata.format,
+          width: metadata.width,
+          height: metadata.height,
+          sha256: sha256(bytes),
+        })}`,
+      );
+    }
+    verified[key] = actual;
+  }
+  if (verified.productCards.sha256 === verified.productDetails.sha256) {
+    throw new Error("Product-detail and product-card contact sheets must be byte-distinct");
+  }
+  return { contactSheets: verified, galleryStates: expectedGalleryStates };
 }
 
 async function assertNoUncontrolledEnvFiles() {
@@ -2752,9 +2912,11 @@ async function main() {
           "docs/evidence/day10/generated/catalogue-media-report.json",
           gate,
         );
+        const catalogueEvidence = await assertCatalogueMediaEvidence(evidence, gate);
         return {
           counts: evidence.counts,
           catalogueSourceSha256: evidence.catalogueSourceSha256,
+          ...catalogueEvidence,
           artifact,
         };
       },
@@ -2936,7 +3098,7 @@ async function main() {
     await writeReport(report);
     await runGate({
       id: "performance",
-      label: "production-build median-of-three mobile LCP/CLS/INP gate",
+      label: "production-build four-route median-of-three mobile LCP/CLS/INP gate",
       args: ["run", "evidence:performance"],
       env: { PLAYWRIGHT_STOREFRONT_URL: "http://127.0.0.1:3100" },
       after: async (_result, gate) => {
@@ -2947,9 +3109,9 @@ async function main() {
         const independentlyVerified = assertPerformanceEvidence(performance);
         return {
           profile: performance.profile,
-          runs: performance.runs.length,
-          medians: independentlyVerified.medians,
-          gates: independentlyVerified.gates,
+          routes: independentlyVerified.routes,
+          runsPerRoute: independentlyVerified.runsPerRoute,
+          totalRuns: independentlyVerified.totalRuns,
           thresholds: independentlyVerified.thresholds,
           artifact,
         };

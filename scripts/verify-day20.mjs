@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
 import process from "node:process";
+import { worldClassQualityGate } from "./day20-world-class-contract.mjs";
 
 const root = process.cwd();
 const npmCli = process.env.npm_execpath;
@@ -54,6 +55,7 @@ function sanitizedEnvironment(extra = {}) {
   env.NEXT_PUBLIC_API_URL = `${browserApiUrl}/v1`;
   env.COMMERCE_API_URL = `${browserApiUrl}/v1`;
   env.API_PUBLIC_ORIGIN = browserApiUrl;
+  env.STOREFRONT_LAUNCH_READY = "false";
   if (candidateCommit && candidateBuildId) {
     env.RELEASE_COMMIT = candidateCommit;
     env.LUMEINE_BUILD_ID = candidateBuildId;
@@ -149,27 +151,96 @@ function assertPlaywrightExecution(id, output, expectedCount) {
   }
 }
 
-async function runPlaywright(id, files, projects, extraArgs = [], expectedTitles = null) {
+function assertPlaywrightQualityExecution(id, output, contract) {
+  const clean = stripAnsi(output);
+  const declaredCount = Number(
+    clean.match(/Running\s+(\d+)\s+tests?\s+using/u)?.[1] ?? "-1",
+  );
+  const passedCounts = [...clean.matchAll(/(?:^|\s)(\d+)\s+passed\b/gmu)].map(
+    (match) => Number(match[1]),
+  );
+  const skippedCounts = [...clean.matchAll(/(?:^|\s)(\d+)\s+skipped\b/gmu)].map(
+    (match) => Number(match[1]),
+  );
+  const passedCount = passedCounts.at(-1) ?? 0;
+  const skippedCount = skippedCounts.at(-1) ?? 0;
+
+  if (
+    declaredCount !== contract.expectedTests ||
+    passedCount + skippedCount !== contract.expectedTests ||
+    skippedCount > contract.maxSkipped
+  ) {
+    throw new Error(
+      `${id} quality cardinality drifted: expected ${contract.expectedTests} declared ` +
+        `tests with at most ${contract.maxSkipped} skips; runner declared ${declaredCount}, ` +
+        `passed ${passedCount}, and skipped ${skippedCount}`,
+    );
+  }
+}
+
+function assertPlaywrightQualityManifest(id, output, contract) {
+  const clean = stripAnsi(output);
+  const total = Number(clean.match(/Total:\s+(\d+)\s+tests?\s+in/u)?.[1] ?? "-1");
+  const entries = clean
+    .split(/\r?\n/u)
+    .flatMap((line) => {
+      const match = line.match(/^\s*\[([^\]]+)\]\s+›\s+([^:]+\.spec\.ts):/u);
+      return match ? [{ project: match[1], file: match[2] }] : [];
+    });
+  const observedProjects = [...new Set(entries.map((entry) => entry.project))].sort();
+  const observedFiles = [...new Set(entries.map((entry) => entry.file))].sort();
+  const expectedProjects = [...contract.projects].sort();
+  const expectedFiles = contract.files.map((file) => path.basename(file)).sort();
+
+  if (
+    total !== contract.expectedTests ||
+    JSON.stringify(observedProjects) !== JSON.stringify(expectedProjects) ||
+    JSON.stringify(observedFiles) !== JSON.stringify(expectedFiles)
+  ) {
+    throw new Error(
+      `${id} quality manifest drifted: expected ${contract.expectedTests} tests, ` +
+        `${JSON.stringify(expectedProjects)} and ${JSON.stringify(expectedFiles)}; observed ` +
+        `${total}, ${JSON.stringify(observedProjects)} and ${JSON.stringify(observedFiles)}`,
+    );
+  }
+}
+
+async function runPlaywright(
+  id,
+  files,
+  projects,
+  extraArgs = [],
+  expectedTitles = null,
+  qualityContract = null,
+) {
   const args = [playwrightCli, "test", ...files, "--workers=1", "--retries=0", ...extraArgs];
   for (const project of projects) args.push(`--project=${project}`);
   let expectedCount = null;
-  if (expectedTitles) {
+  if (expectedTitles || qualityContract) {
     const listing = await runProcess(
       `${id}-manifest`,
       process.execPath,
       [...args, "--list"],
     );
-    expectedCount = assertPlaywrightManifest(
-      id,
-      listing.output,
-      projects,
-      expectedTitles,
-    );
+    if (expectedTitles) {
+      expectedCount = assertPlaywrightManifest(
+        id,
+        listing.output,
+        projects,
+        expectedTitles,
+      );
+    }
+    if (qualityContract) {
+      assertPlaywrightQualityManifest(id, listing.output, qualityContract);
+    }
   }
 
   const execution = await runProcess(id, process.execPath, args);
   if (expectedCount !== null) {
     assertPlaywrightExecution(id, execution.output, expectedCount);
+  }
+  if (qualityContract) {
+    assertPlaywrightQualityExecution(id, execution.output, qualityContract);
   }
   return execution.result;
 }
@@ -325,6 +396,14 @@ try {
     "browser-day19-firefox",
     ["tests/e2e/day19-integrated-hardening.spec.ts"],
     ["firefox-1440x900"],
+  );
+  await runPlaywright(
+    worldClassQualityGate.id,
+    worldClassQualityGate.files,
+    worldClassQualityGate.projects,
+    [],
+    null,
+    worldClassQualityGate,
   );
 
   const summary = await writeSummary("passed");

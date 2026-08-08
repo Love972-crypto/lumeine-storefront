@@ -4,6 +4,8 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import sharp from "sharp";
+import { cardTileFor, productDetailTileFor } from "../scripts/day10-catalogue-media.mjs";
 import test from "node:test";
 import {
   buildEvidenceManifest,
@@ -17,8 +19,125 @@ import {
   prepareCleanRoomImportCommit,
   remapEvidenceArtifacts,
 } from "../scripts/day10-evidence-contract.mjs";
+import {
+  performanceRoutes,
+  runsPerRoute,
+  summarizeRoute,
+  thresholds as performanceThresholds,
+} from "../scripts/day10-performance.mjs";
+import { worldClassQualityGate } from "../scripts/day20-world-class-contract.mjs";
 
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
+
+test("Day 20 freezes a zero-retry world-class browser quality gate", async () => {
+  assert.deepEqual(worldClassQualityGate, {
+    id: "browser-world-class-quality",
+    files: [
+      "tests/e2e/route-integrity.spec.ts",
+      "tests/e2e/accessibility.spec.ts",
+      "tests/e2e/world-class-commerce.spec.ts",
+    ],
+    projects: ["chrome-1440x900", "webkit-390x844-touch"],
+    expectedTests: 196,
+    maxSkipped: 2,
+  });
+
+  const verifierSource = await readFile(
+    path.resolve(import.meta.dirname, "../scripts/verify-day20.mjs"),
+    "utf8",
+  );
+  assert.match(verifierSource, /"--workers=1", "--retries=0"/u);
+  assert.match(
+    verifierSource,
+    /await runPlaywright\(\s*worldClassQualityGate\.id,\s*worldClassQualityGate\.files,\s*worldClassQualityGate\.projects,[\s\S]*?worldClassQualityGate,\s*\);/u,
+  );
+  assert.match(verifierSource, /assertPlaywrightQualityManifest/u);
+  assert.match(verifierSource, /assertPlaywrightQualityExecution/u);
+  assert.match(verifierSource, /env\.STOREFRONT_LAUNCH_READY = "false"/u);
+});
+
+test("performance evidence freezes four route-specific median-of-three interactions", () => {
+  assert.equal(runsPerRoute, 3);
+  assert.deepEqual(performanceThresholds, { lcp: 2_500, cls: 0.1, inp: 200 });
+  assert.deepEqual(
+    performanceRoutes.map(({ id, path, interaction }) => ({ id, path, interaction })),
+    [
+      {
+        id: "home",
+        path: "/",
+        interaction: "open/close mobile navigation, then enter the fashion-stage chapter",
+      },
+      {
+        id: "shop-newest",
+        path: "/shop?sort=newest",
+        interaction: "reveal the next 16 catalogue pieces",
+      },
+      {
+        id: "search",
+        path: "/search",
+        interaction: "type a predictive search, keyboard-select a suggestion, then dismiss it",
+      },
+      {
+        id: "product-noor",
+        path: "/product/noor-zari-straight-suit",
+        interaction: "advance Full look to Garment detail and select a size",
+      },
+    ],
+  );
+  const summary = summarizeRoute(performanceRoutes[0], [
+    { run: 1, lcp: 2_490, cls: 0.09, inp: 199 },
+    { run: 2, lcp: 2_100, cls: 0.04, inp: 120 },
+    { run: 3, lcp: 2_300, cls: 0.07, inp: 160 },
+  ]);
+  assert.deepEqual(summary.medians, { lcp: 2_300, cls: 0.07, inp: 160 });
+  assert.deepEqual(summary.gates, { lcp: true, cls: true, inp: true });
+  assert.equal(summary.passed, true);
+});
+
+test("PDP contact tile represents distinct Full, Detail and Alternate gallery states", async () => {
+  const product = {
+    name: "Noor Zari Straight Suit",
+    categoryLabel: "Suit Sets",
+    price: 8_990,
+    image: "/images/products/01-noor-straight-suit.webp",
+    alternateImage: "/images/products/alt-01-noor-straight-suit.webp",
+  };
+  const [card, detailTile] = await Promise.all([
+    cardTileFor(product, 0),
+    productDetailTileFor(product, 0),
+  ]);
+  const cardMetadata = await sharp(card).metadata();
+  const detailMetadata = await sharp(detailTile).metadata();
+  assert.deepEqual(
+    { width: cardMetadata.width, height: cardMetadata.height },
+    { width: 320, height: 482 },
+  );
+  assert.deepEqual(
+    { width: detailMetadata.width, height: detailMetadata.height },
+    { width: 658, height: 432 },
+  );
+  assert.notEqual(sha256(card), sha256(detailTile));
+
+  const statePixels = await Promise.all(
+    [12, 226, 440].map((left) =>
+      sharp(detailTile).extract({ left, top: 12, width: 206, height: 310 }).raw().toBuffer(),
+    ),
+  );
+  assert.notEqual(sha256(statePixels[0]), sha256(statePixels[1]), "Detail must crop Full");
+  assert.notEqual(sha256(statePixels[0]), sha256(statePixels[2]), "Alternate must differ from Full");
+  assert.notEqual(sha256(statePixels[1]), sha256(statePixels[2]), "Alternate must differ from Detail");
+
+  const unmappedTile = await productDetailTileFor({ ...product, alternateImage: undefined }, 1);
+  const unmappedPixels = await sharp(unmappedTile)
+    .extract({ left: 440, top: 12, width: 206, height: 310 })
+    .raw()
+    .toBuffer();
+  assert.notEqual(
+    sha256(statePixels[0]),
+    sha256(unmappedPixels),
+    "Missing alternates must render an explicit unmapped state instead of duplicating Full",
+  );
+});
 
 async function fixture(t) {
   const repositoryRoot = await mkdtemp(path.join(os.tmpdir(), "lumeine-evidence-contract-"));

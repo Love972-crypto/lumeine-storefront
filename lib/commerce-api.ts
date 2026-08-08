@@ -32,6 +32,7 @@ type ApiProductSummary = {
   badge: "new" | "bestseller" | "limited" | "exclusive" | "low_stock" | null;
   colours: ApiColour[];
   sizes: string[];
+  searchTerms: string[];
   primaryMedia: ApiMedia;
   hoverMedia: ApiMedia | null;
   inStock: boolean;
@@ -227,7 +228,7 @@ function mapSummary(value: ApiProductSummary): Product {
     })),
     sizes: value.sizes,
     occasions: [],
-    tags: [],
+    tags: value.searchTerms,
     fabric: "LUMIÈRE atelier construction",
     fit: value.tagline ?? "A considered LUMIÈRE silhouette",
     care: "See the product detail for care guidance",
@@ -268,12 +269,13 @@ function mapCollection(value: ApiCollection): Collection {
   };
 }
 
-async function request<T>(path: string): Promise<T> {
+async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${apiBase}${path}`, {
       cache: "no-store",
       headers: { accept: "application/json" },
+      signal,
     });
   } catch {
     throw new CommerceApiError("The LUMIÈRE catalogue is temporarily unavailable.", 503);
@@ -335,6 +337,32 @@ export async function getProducts(query: CatalogQuery = {}): Promise<CataloguePa
   return { items: result.items.map(mapSummary), total: result.pageInfo.totalItems };
 }
 
+export async function getPublishedProductSlugs(signal?: AbortSignal): Promise<string[]> {
+  const slugs = new Set<string>();
+  const pageSize = 100;
+  let page = 1;
+  let totalPages = 1;
+
+  do {
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+      sort: "featured",
+    });
+    const result = await request<ApiPage<ApiProductSummary>>(`/products?${params}`, signal);
+    result.items.forEach((product) => slugs.add(product.slug));
+
+    const declaredTotalPages = result.pageInfo.totalPages;
+    if (!Number.isSafeInteger(declaredTotalPages) || declaredTotalPages < 1 || declaredTotalPages > 1_000) {
+      throw new CommerceApiError("The catalogue returned invalid sitemap pagination.", 502);
+    }
+    totalPages = declaredTotalPages;
+    page += 1;
+  } while (page <= totalPages);
+
+  return [...slugs].sort((left, right) => left.localeCompare(right, "en"));
+}
+
 export async function searchProducts(query: CatalogQuery): Promise<CataloguePage> {
   const result = await request<ApiPage<ApiProductSummary>>(`/search?${queryString(query)}`);
   return { items: result.items.map(mapSummary), total: result.pageInfo.totalItems };
@@ -354,8 +382,8 @@ export async function getRelatedProducts(product: Product): Promise<Product[]> {
   return result.items.filter((item) => item.slug !== product.slug).slice(0, 4);
 }
 
-export async function getCollections(): Promise<Collection[]> {
-  const result = await request<ApiCollection[]>("/collections");
+export async function getCollections(signal?: AbortSignal): Promise<Collection[]> {
+  const result = await request<ApiCollection[]>("/collections", signal);
   return result.filter((collection) => collection.active).map(mapCollection);
 }
 

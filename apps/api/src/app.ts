@@ -287,6 +287,15 @@ const occasion = (value: string) => {
   return "everyday" as const;
 };
 
+const occasionSearchTerms = (values: string[]) => values.flatMap((value) => {
+  const normalized = value.toLowerCase();
+  return [
+    value,
+    ...(normalized.includes("night") || normalized.includes("party") ? ["evening"] : []),
+    ...(normalized.includes("wedding") ? ["wedding"] : []),
+  ];
+});
+
 const productSummary = (product: InternalProduct) => {
   const compares = product.variants
     .map((variant) => variant.compareAtPaise)
@@ -303,6 +312,14 @@ const productSummary = (product: InternalProduct) => {
     badge: product.badge ? product.badge.toLowerCase() : null,
     colours: product.colors.map((colour) => ({ name: colour.name, hex: colour.hex })),
     sizes: product.sizes,
+    searchTerms: [...new Set([
+      product.fabric,
+      product.fit,
+      ...occasionSearchTerms(product.occasions),
+      ...product.tags,
+      ...product.collectionSlugs,
+      ...product.colors.map((colour) => colour.name),
+    ].filter(Boolean))],
     primaryMedia: media(product)!,
     hoverMedia: media(product, true),
     inStock: product.inStock,

@@ -5,6 +5,7 @@ import { CatalogueUnavailable } from "@/components/catalogue-unavailable";
 import { ProductDetailView } from "@/components/product-detail-view";
 import { ProductGrid } from "@/components/product-card";
 import { getProduct, getRelatedProducts } from "@/lib/commerce-api";
+import { absoluteUrl, isStorefrontLaunchReady, jsonLd } from "@/lib/site";
 
 export async function generateMetadata({
   params,
@@ -16,6 +17,25 @@ export async function generateMetadata({
   return {
     title: product?.name ?? "Product",
     description: product?.description,
+    alternates: { canonical: `/product/${slug}` },
+    openGraph: product ? {
+      title: product.name,
+      description: product.description,
+      type: "website",
+      url: absoluteUrl(`/product/${product.slug}`),
+      images: [
+        { url: absoluteUrl(product.image), alt: `${product.name} in ${product.colors[0].name}` },
+        ...(product.alternateImage
+          ? [{ url: absoluteUrl(product.alternateImage), alt: `${product.name}, alternate view` }]
+          : []),
+      ],
+    } : undefined,
+    twitter: product ? {
+      card: "summary_large_image",
+      title: product.name,
+      description: product.description,
+      images: [absoluteUrl(product.image)],
+    } : undefined,
   };
 }
 
@@ -29,9 +49,51 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   }
   if (!product) notFound();
   const related = await getRelatedProducts(product);
+  const structuredData = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    "@id": `${absoluteUrl(`/product/${product.slug}`)}#product`,
+    name: product.name,
+    description: product.description,
+    url: absoluteUrl(`/product/${product.slug}`),
+    image: [product.image, product.alternateImage]
+      .filter((image): image is string => Boolean(image))
+      .map(absoluteUrl),
+    sku: product.id,
+    category: product.categoryLabel,
+    material: product.fabric,
+    color: product.colors.map((colour) => colour.name).join(", "),
+    size: product.sizes.join(", "),
+    brand: {
+      "@type": "Brand",
+      name: "LUMIÈRE",
+    },
+    audience: {
+      "@type": "PeopleAudience",
+      suggestedGender: "female",
+    },
+    ...(isStorefrontLaunchReady()
+      ? {
+          offers: {
+            "@type": "Offer",
+            url: absoluteUrl(`/product/${product.slug}`),
+            priceCurrency: "INR",
+            price: product.price.toFixed(2),
+            availability: product.inStock === false
+              ? "https://schema.org/OutOfStock"
+              : "https://schema.org/InStock",
+            itemCondition: "https://schema.org/NewCondition",
+          },
+        }
+      : {}),
+  };
 
   return (
     <div className="inner-page product-page route-page">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLd(structuredData) }}
+      />
       <div className="product-breadcrumb-row" data-route-reveal>
         <nav className="breadcrumbs" aria-label="Breadcrumb">
           <Link href="/">Home</Link>
@@ -46,13 +108,13 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
       <section className="product-service-story" aria-label="The LUMIÈRE promise">
         <div>
           <p className="eyebrow">The house standard</p>
-          <h2>Designed to hold the room. Finished to last beyond it.</h2>
+          <h2>Designed to hold the room. A house standard in development.</h2>
         </div>
         <div className="product-service-grid">
           <article>
             <span>01</span>
             <h3>Considered fit</h3>
-            <p>Sizes XS–3XL with a clear fit note and a seven-day size exchange.</p>
+            <p>Prototype sizing spans XS–3XL with a clear fit note and a represented seven-day exchange concept.</p>
           </article>
           <article>
             <span>02</span>
@@ -61,8 +123,8 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
           </article>
           <article>
             <span>03</span>
-            <h3>Studio dispatch</h3>
-            <p>Carefully packed and dispatched in two to four working days.</p>
+            <h3>Fulfilment concept</h3>
+            <p>The intended flow is careful studio packing and a two-to-four-working-day dispatch window.</p>
           </article>
         </div>
       </section>

@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { SiteMotion } from "@/components/site-motion";
+import { absoluteUrl, jsonLd, siteUrl } from "@/lib/site";
 import { StoreProvider } from "@/lib/store";
 import "./globals.css";
 
-const metadataBase = new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000");
+const metadataBase = siteUrl;
 
 export const metadata: Metadata = {
   metadataBase,
@@ -34,10 +35,42 @@ export const metadata: Metadata = {
   },
 };
 
+const houseStructuredData = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${siteUrl.origin}/#house`,
+      name: "LUMIÈRE",
+      url: siteUrl.toString(),
+      logo: absoluteUrl("/favicon.svg"),
+      slogan: "Woven in light.",
+      description:
+        "A womenswear house where Indian craft meets dresses, denim, and tailoring.",
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${siteUrl.origin}/#website`,
+      url: siteUrl.toString(),
+      name: "LUMIÈRE",
+      publisher: { "@id": `${siteUrl.origin}/#house` },
+      potentialAction: {
+        "@type": "SearchAction",
+        target: `${absoluteUrl("/search")}?q={search_term_string}`,
+        "query-input": "required name=search_term_string",
+      },
+    },
+  ],
+};
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
       <body>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: jsonLd(houseStructuredData) }}
+        />
         <StoreProvider>
           <SiteMotion />
           <SiteHeader />

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { formatINR } from "@/lib/catalog-model";
+import { trackCommerceEvent } from "@/lib/commerce-events";
 import {
   checkServiceability,
   type CheckoutAddress,
@@ -58,6 +59,15 @@ export function CheckoutForm() {
   const subtotal = cart.subtotalPaise / 100;
   const itemCount = cart.itemCount;
   const busy = phase !== "idle" || storePending;
+
+  useEffect(() => {
+    if (!hydrated || itemCount === 0) return;
+    trackCommerceEvent("begin_checkout", {
+      item_count: itemCount,
+      value: subtotal,
+      currency: "INR",
+    });
+  }, [hydrated, itemCount, subtotal]);
 
   const resetReview = () => {
     if (!quote) return;
@@ -150,6 +160,14 @@ export function CheckoutForm() {
         const payment = await createRazorpayCheckout(order.id);
         providerOrderId = payment.providerOrderId;
       }
+
+      trackCommerceEvent("local_order_complete", {
+        order_number: order.number,
+        item_count: order.items.reduce((count, item) => count + item.quantity, 0),
+        value: order.totalPaise / 100,
+        currency: "INR",
+        payment_method: order.paymentMethod,
+      });
 
       window.sessionStorage.setItem("lumeine:order:v1", JSON.stringify({
         number: order.number,

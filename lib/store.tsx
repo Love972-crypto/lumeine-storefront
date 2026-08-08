@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Product, ProductVariant } from "./catalog-model";
+import type { Product } from "./catalog-model";
 import {
   addCartItem,
   addWishlistItem,
@@ -24,6 +24,7 @@ import {
   removeWishlistItem,
   updateCartItem,
 } from "./commerce-client";
+import { selectAvailableVariant } from "./variant-selection";
 
 type LegacyCartLine = {
   productId: string;
@@ -113,22 +114,6 @@ function readLegacyWishlist(): string[] {
   }
 }
 
-function findVariant(
-  product: Product,
-  colorId?: string,
-  size?: string,
-): ProductVariant | undefined {
-  const variants = product.variants ?? [];
-  return (
-    variants.find(
-      (variant) =>
-        variant.inStock &&
-        (!colorId || variant.colorId === colorId) &&
-        (!size || variant.size === size),
-    ) ?? variants.find((variant) => variant.inStock)
-  );
-}
-
 function errorMessage(error: unknown): string {
   if (error instanceof CommerceClientError) return error.message;
   return error instanceof Error ? error.message : "The commerce service could not be reached.";
@@ -184,7 +169,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const slug = slugs.get(line.productId);
       if (!slug) continue;
       const product = await readProductDetail(slug);
-      const variant = findVariant(product, line.colorId, line.size);
+      const variant = selectAvailableVariant(product.variants ?? [], line.colorId, line.size);
       if (!variant) continue;
       const existing = currentCart.items.find((item) => item.variantId === variant.id);
       currentCart = existing
@@ -198,7 +183,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const slug = slugs.get(productId);
       if (!slug || currentWishlist.items.some((item) => item.productSlug === slug)) continue;
       const product = await readProductDetail(slug);
-      const variant = findVariant(product);
+      const variant = selectAvailableVariant(product.variants ?? []);
       if (variant) currentWishlist = await addWishlistItem(variant.id);
     }
 
@@ -268,7 +253,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     size?: string,
   ) => {
     const detailed = product.variants ? product : await readProductDetail(product.slug);
-    const variant = findVariant(detailed, colorId, size);
+    const variant = selectAvailableVariant(detailed.variants ?? [], colorId, size);
     if (!variant) {
       throw new CommerceClientError("That size and colour is unavailable.", 409, "VARIANT_UNAVAILABLE");
     }
@@ -312,8 +297,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     size: string,
   ) => {
     const product = await readProductDetail(productSlug);
-    const variant = findVariant(
-      product,
+    const variant = selectAvailableVariant(
+      product.variants ?? [],
       product.colors.find((colour) => colour.name === colourName)?.id,
       size,
     );

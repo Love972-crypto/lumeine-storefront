@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata: Metadata = { title: "Help & Care" };
+export const metadata: Metadata = {
+  title: "Help & Care",
+  description: "LUMIÈRE size, fit, delivery, garment care, privacy, and local prototype terms.",
+  alternates: { canonical: "/help" },
+};
 
 const sizes = [
   ["XS", "32", "25", "35"],
@@ -42,14 +46,19 @@ export default function HelpPage() {
             <span>04</span>
             Questions
           </a>
+          <a href="#privacy">
+            <span>05</span>
+            Data &amp; prototype
+          </a>
         </nav>
       </header>
 
       <aside className="prototype-disclosure" aria-label="Prototype notice">
         <span>Important</span>
         <p>
-          LUMIÈRE is currently a shoppable prototype. No payment is collected, no real
-          order is submitted, and checkout contact details are not saved.
+          LUMIÈRE is currently a local shoppable prototype. No real payment, parcel, or
+          external fulfilment is created. Test checkout details are stored only in the
+          local development database as part of the demo order.
         </p>
         <Link className="text-link" href="/shop">
           Explore the wardrobe
@@ -70,7 +79,7 @@ export default function HelpPage() {
             product page.
           </p>
         </div>
-        <div className="table-scroll">
+        <div className="table-scroll" tabIndex={0} aria-label="Size guide table; scroll horizontally">
           <table>
             <caption>Body measurement guide in inches</caption>
             <thead>
@@ -175,21 +184,51 @@ export default function HelpPage() {
         </div>
       </section>
 
+      <section id="privacy" className="help-section help-columns" aria-label="Data and prototype terms">
+        <div className="help-service-card">
+          <p className="eyebrow">05 / Local data</p>
+          <h2>Private by design.</h2>
+          <p>
+            Bag, wishlist, demo orders, and admin workflows stay inside this local
+            development stack. No analytics vendor, ad pixel, payment processor, or
+            delivery provider receives the data.
+          </p>
+          <ul>
+            <li>No card, UPI, or bank details are requested.</li>
+            <li>Local test records can be reset before production migration.</li>
+            <li>Production privacy, consent, and retention policies remain a launch gate.</li>
+          </ul>
+        </div>
+        <div className="help-service-card">
+          <p className="eyebrow">Prototype terms</p>
+          <h2>Clear boundaries.</h2>
+          <p>
+            Prices, availability, delivery windows, exchanges, and provider states are
+            realistic simulations for product testing, not a public commercial offer.
+          </p>
+          <ul>
+            <li>No demo order creates a legal purchase or charge.</li>
+            <li>No parcel, pickup, refund, or payout leaves the local system.</li>
+            <li>Launch requires approved legal copy and live provider credentials.</li>
+          </ul>
+        </div>
+      </section>
+
       <section
         id="questions"
         className="help-section faq-list help-faq"
         aria-labelledby="questions-title"
       >
         <header className="help-section__heading">
-          <p className="eyebrow">05 / Questions</p>
+          <p className="eyebrow">06 / Questions</p>
           <h2 id="questions-title">The details, answered.</h2>
         </header>
         <div className="faq-list__items">
           <details>
             <summary>Is this a live shop?</summary>
             <p>
-              No. LUMIÈRE is an interactive storefront prototype; no payment, order,
-              or fulfilment request is submitted.
+              No. LUMIÈRE is an interactive storefront prototype; no real payment,
+              commercial order, or external fulfilment request is submitted.
             </p>
           </details>
           <details>
@@ -202,22 +241,25 @@ export default function HelpPage() {
           <details>
             <summary>What is saved on my device?</summary>
             <p>
-              Only your Bag and wishlist are kept in local browser storage so the
-              prototype can remember your edit on this device.
+              A signed guest-session cookie connects the browser to Bag and wishlist
+              records in the local development backend. No third-party advertising
+              tracker is installed.
             </p>
           </details>
           <details>
             <summary>Is my checkout information stored?</summary>
             <p>
-              No. Contact and address fields are validated in the browser and are
-              never persisted. The form does not request card information.
+              For a submitted demo order, contact and address details are stored in the
+              local development database so the admin workflow can be tested. The form
+              never requests or stores card, UPI, or bank details.
             </p>
           </details>
           <details>
             <summary>Why does the checkout create a reference?</summary>
             <p>
-              The temporary demo reference lets the success screen feel complete. It
-              lives only in the current browser session and is not a real order number.
+              The local backend creates an idempotent test order reference so status,
+              inventory, notification, and admin journeys can be verified. It is not a
+              commercial order and never reaches a payment or delivery partner.
             </p>
           </details>
         </div>
