@@ -55,14 +55,48 @@ async function dominantThreadFrame(page: import("@playwright/test").Page) {
 test.describe("homepage cinematic choreography", () => {
   test("Thread 01→05 reaches the complete-garment reveal while scrolling", async ({
     page,
+    browser: playwrightBrowser,
   }, testInfo) => {
     const browser = observeBrowserIssues(page);
+    const flowRequests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/images/hero-flow-v2/")) {
+        flowRequests.push(request.url());
+      }
+    });
     await page.goto("/");
     await waitForStoreHydration(page);
     const film = page.locator(".thread-film");
+    const flowCanvas = film.locator("[data-flow-scrub] canvas");
     await expect(film).toBeVisible();
     await expect(film.locator("[data-film-frame]")).toHaveCount(5);
     await expect(film.locator("[data-film-index]")).toHaveCount(5);
+
+    const supportsFlowSequence = await page.evaluate(() => {
+      const connection = (
+        navigator as Navigator & { connection?: { saveData?: boolean } }
+      ).connection;
+      return (
+        matchMedia(
+          "(min-width: 1024px) and (min-height: 650px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)",
+        ).matches &&
+        !matchMedia("(prefers-reduced-transparency: reduce)").matches &&
+        !connection?.saveData
+      );
+    });
+
+    if (supportsFlowSequence) {
+      await expect(film).toHaveAttribute("data-flow-sequence-ready", "true", {
+        timeout: 10_000,
+      });
+      await expect(flowCanvas).toBeVisible();
+      await expect(film).not.toHaveAttribute("data-flow-sequence-error", /.+/u);
+    } else {
+      await page.waitForTimeout(900);
+      await expect(film).not.toHaveAttribute("data-flow-sequence-ready", "true");
+      await expect(flowCanvas).toBeHidden();
+      expect(flowRequests).toHaveLength(0);
+    }
 
     if (testInfo.project.use.contextOptions?.reducedMotion === "reduce") {
       await expect(film.locator("[data-film-frame='reveal']")).toBeVisible();
@@ -70,9 +104,15 @@ test.describe("homepage cinematic choreography", () => {
     } else {
       await expect(film).toHaveAttribute("data-motion-ready", "true");
       const visibleFrames: string[] = [];
+      const flowFrames: number[] = [];
       for (const progress of [0, 0.2, 0.4, 0.6, 0.84, 1]) {
         await scrollWithin(page, ".thread-film", progress);
         visibleFrames.push(await dominantThreadFrame(page));
+        if (supportsFlowSequence) {
+          flowFrames.push(
+            Number((await flowCanvas.getAttribute("data-flow-frame")) ?? "-1"),
+          );
+        }
       }
       await expect
         .poll(() => dominantThreadFrame(page), { timeout: 5_000 })
@@ -81,9 +121,53 @@ test.describe("homepage cinematic choreography", () => {
       expect(visibleFrames[0]).toBe("thread");
       expect(visibleFrames.at(-1)).toBe("reveal");
       expect(new Set(visibleFrames).size).toBeGreaterThanOrEqual(4);
+      if (supportsFlowSequence) {
+        expect(flowRequests.length).toBeGreaterThan(0);
+        expect(flowFrames[0]).toBe(0);
+        expect(flowFrames.at(-1)).toBeGreaterThanOrEqual(140);
+        expect(new Set(flowFrames).size).toBeGreaterThanOrEqual(4);
+        await expect(film).not.toHaveAttribute("data-flow-sequence-error", /.+/u);
+      }
     }
 
     await assertNoHorizontalOverflow(page);
+
+    if (testInfo.project.name === "chrome-1440x900") {
+      const reducedContext = await playwrightBrowser.newContext({
+        baseURL: new URL(page.url()).origin,
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: "reduce",
+        colorScheme: "light",
+        locale: "en-IN",
+        timezoneId: "Asia/Kolkata",
+      });
+      try {
+        const reducedPage = await reducedContext.newPage();
+        const reducedBrowser = observeBrowserIssues(reducedPage);
+        const reducedFlowRequests: string[] = [];
+        reducedPage.on("request", (request) => {
+          if (request.url().includes("/images/hero-flow-v2/")) {
+            reducedFlowRequests.push(request.url());
+          }
+        });
+        await reducedPage.goto("/");
+        await waitForStoreHydration(reducedPage);
+        await reducedPage.waitForTimeout(900);
+        const reducedFilm = reducedPage.locator(".thread-film");
+        await expect(reducedFilm).not.toHaveAttribute(
+          "data-flow-sequence-ready",
+          "true",
+        );
+        await expect(reducedFilm.locator("[data-flow-scrub] canvas")).toBeHidden();
+        await expect(
+          reducedFilm.locator("[data-film-frame='reveal']"),
+        ).toBeVisible();
+        expect(reducedFlowRequests).toHaveLength(0);
+        reducedBrowser.assertClean();
+      } finally {
+        await reducedContext.close();
+      }
+    }
 
     await page.goto("/story");
     await waitForStoreHydration(page);
@@ -203,6 +287,41 @@ test.describe("homepage cinematic choreography", () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await expect(stage).toHaveAttribute("data-motion-layout", "spatial");
     }
+
+    const styleCode = page.locator('[data-home-section="style-code"]');
+    const styleLight = styleCode.locator(".style-quiz-teaser__light");
+    await styleCode.evaluate((node) => {
+      document.documentElement.style.scrollBehavior = "auto";
+      const sectionTop =
+        node.getBoundingClientRect().top + window.scrollY;
+      window.scrollTo(
+        0,
+        Math.max(0, sectionTop - window.innerHeight * 0.7),
+      );
+    });
+    await page.waitForTimeout(500);
+    const lightBefore = await styleLight.evaluate(
+      (node) => getComputedStyle(node).transform,
+    );
+    await styleCode.evaluate((node) => {
+      const sectionTop =
+        node.getBoundingClientRect().top + window.scrollY;
+      window.scrollTo(
+        0,
+        sectionTop +
+          (node as HTMLElement).offsetHeight * 0.55,
+      );
+    });
+    await page.waitForTimeout(600);
+    const lightAfter = await styleLight.evaluate(
+      (node) => getComputedStyle(node).transform,
+    );
+    if (testInfo.project.use.contextOptions?.reducedMotion === "reduce") {
+      expect(lightAfter).toBe(lightBefore);
+    } else {
+      expect(lightAfter).not.toBe(lightBefore);
+    }
+    await assertNoHorizontalOverflow(page);
     browser.assertClean();
   });
 

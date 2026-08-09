@@ -168,6 +168,80 @@ export function HomeMotion({ children }: { children: ReactNode }) {
               );
           }
 
+          const styleCode = query<HTMLElement>(
+            '[data-home-section="style-code"]',
+          );
+
+          if (styleCode) {
+            const light = query<HTMLElement>(".style-quiz-teaser__light");
+            const indexLine = query<HTMLElement>(".style-quiz-teaser__index i");
+            const copy = queryAll<HTMLElement>(".style-quiz-teaser__copy > *");
+            const codes = queryAll<HTMLElement>(".style-quiz-teaser__codes span");
+            const timeline = gsap.timeline({
+              scrollTrigger: {
+                trigger: styleCode,
+                start: "top bottom",
+                end: "bottom top",
+                scrub: 0.7,
+                invalidateOnRefresh: true,
+              },
+            });
+
+            if (light) {
+              timeline.fromTo(
+                light,
+                {
+                  xPercent: -42 * travel,
+                  rotation: 24,
+                  autoAlpha: 0.35,
+                },
+                {
+                  xPercent: 48 * travel,
+                  rotation: 39,
+                  autoAlpha: 0.9,
+                  ease: "none",
+                },
+                0,
+              );
+            }
+
+            if (indexLine) {
+              timeline.fromTo(
+                indexLine,
+                { scaleY: 0.12, transformOrigin: "50% 0%" },
+                { scaleY: 1, ease: "none" },
+                0,
+              );
+            }
+
+            if (copy.length) {
+              timeline.fromTo(
+                copy,
+                { y: 28 * travel },
+                {
+                  y: -18 * travel,
+                  stagger: 0.025,
+                  ease: "none",
+                },
+                0,
+              );
+            }
+
+            if (desktop && codes.length) {
+              timeline.fromTo(
+                codes,
+                { x: 30, autoAlpha: 0.35 },
+                {
+                  x: -14,
+                  autoAlpha: 1,
+                  stagger: 0.04,
+                  ease: "none",
+                },
+                0,
+              );
+            }
+          }
+
           const making = query<HTMLElement>('[data-home-section="making"]');
 
           if (making) {
@@ -248,11 +322,13 @@ export function HomeMotion({ children }: { children: ReactNode }) {
                 cards,
                 {
                   autoAlpha: 0.72,
+                  scale: desktop ? 1 : 0.985,
                   yPercent: (index) => (index % 2 === 0 ? 6 : -4) * travel,
                   rotation: (index) => (index % 2 === 0 ? 0.42 : -0.34) * travel,
                 },
                 {
                   autoAlpha: 1,
+                  scale: desktop ? 1 : 1.01,
                   yPercent: (index) => (index % 2 === 0 ? -5 : 5) * travel,
                   rotation: (index) => (index % 2 === 0 ? -0.24 : 0.24) * travel,
                   stagger: 0.035,
@@ -358,11 +434,13 @@ export function HomeMotion({ children }: { children: ReactNode }) {
                 cards,
                 {
                   autoAlpha: 0.78,
+                  scale: desktop ? 1 : 0.985,
                   yPercent: (index) => (index % 2 === 0 ? 7 : -5) * travel,
                   rotation: (index) => (index % 2 === 0 ? 0.46 : -0.42) * travel,
                 },
                 {
                   autoAlpha: 1,
+                  scale: desktop ? 1 : 1.01,
                   yPercent: (index) => (index % 2 === 0 ? -6 : 6) * travel,
                   rotation: (index) => (index % 2 === 0 ? -0.28 : 0.28) * travel,
                   stagger: 0.025,

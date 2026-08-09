@@ -74,6 +74,8 @@ export default function Home() {
           <div className="making-image" data-making-frame data-header-theme="dark">
             <img
               src="/images/hero-flow-v1/frame-03-stitch.webp"
+              srcSet="/images/hero-flow-v1/frame-03-stitch-mobile.webp 864w, /images/hero-flow-v1/frame-03-stitch.webp 1920w"
+              sizes="(max-width: 820px) 100vw, 64vw"
               alt="Champagne-gold zari embroidery and a fine needle resting on luminous ivory silk"
               data-home-image
               data-making-media
@@ -246,6 +248,8 @@ export default function Home() {
           <img
             className="final-campaign-backdrop"
             src="/images/hero-flow-v1/frame-05-reveal.webp"
+            srcSet="/images/hero-flow-v1/frame-05-reveal-mobile.webp 864w, /images/hero-flow-v1/frame-05-reveal.webp 1920w"
+            sizes="100vw"
             alt=""
             aria-hidden="true"
             data-final-backdrop
@@ -255,6 +259,8 @@ export default function Home() {
           <img
             className="final-campaign-model"
             src="/images/hero-flow-v1/frame-05-reveal.webp"
+            srcSet="/images/hero-flow-v1/frame-05-reveal-mobile.webp 864w, /images/hero-flow-v1/frame-05-reveal.webp 1920w"
+            sizes="100vw"
             alt="LUMIÈRE woman in a complete ivory and midnight-plum atelier look"
             data-final-model
             loading="lazy"
