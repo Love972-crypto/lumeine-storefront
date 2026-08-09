@@ -12552,6 +12552,141 @@ h3 {
   }
 }
 
+/* Google Flow campaign cut — responsive art direction for the opening film. */
+.thread-film--flow {
+  height: 500vh;
+  height: 500svh;
+  background: #0d080c;
+}
+
+.thread-film--flow .thread-film-frame {
+  overflow: hidden;
+  background: #0d080c;
+  transform-origin: 58% 50%;
+}
+
+.thread-film--flow .thread-film-picture {
+  position: absolute;
+  display: block;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  pointer-events: none;
+}
+
+.thread-film--flow .thread-film-picture > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+.thread-film--flow .thread-film-frame--full-look .thread-film-frame-backdrop {
+  filter: blur(24px) brightness(0.42) saturate(0.82);
+  opacity: 0.72;
+  transform: scale(1.08);
+}
+
+.thread-film--flow .thread-film-frame--full-look .thread-film-frame-model {
+  padding: 0;
+  object-fit: cover;
+  object-position: center;
+  filter: drop-shadow(0 28px 64px rgba(5, 2, 4, 0.25));
+}
+
+.thread-film--flow .thread-film-frame::after {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  background:
+    radial-gradient(circle at 66% 46%, transparent 0 26%, rgba(8, 4, 7, 0.18) 74%),
+    linear-gradient(0deg, rgba(7, 3, 6, 0.34), transparent 42%);
+  content: "";
+  pointer-events: none;
+}
+
+.thread-film--flow .thread-film-shade {
+  background:
+    linear-gradient(90deg, rgba(9, 4, 8, 0.78) 0%, rgba(9, 4, 8, 0.32) 42%, transparent 74%),
+    linear-gradient(0deg, rgba(8, 3, 7, 0.58), transparent 52%);
+}
+
+.thread-film-light-sweep {
+  position: absolute;
+  z-index: 4;
+  top: -18%;
+  bottom: -18%;
+  left: 26%;
+  width: min(34vw, 520px);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 236, 182, 0.06) 20%,
+    rgba(255, 224, 143, 0.36) 48%,
+    rgba(185, 151, 91, 0.08) 76%,
+    transparent
+  );
+  filter: blur(18px);
+  mix-blend-mode: screen;
+  pointer-events: none;
+  transform: skewX(-13deg);
+  will-change: transform, opacity;
+}
+
+.thread-film--flow .thread-film-copy-motion {
+  text-shadow: 0 14px 44px rgba(7, 3, 6, 0.46);
+}
+
+@media (max-width: 820px) {
+  .thread-film--flow {
+    height: 410vh;
+    height: 410svh;
+  }
+
+  .thread-film--flow .thread-film-frame img,
+  .thread-film--flow .thread-film-frame[data-film-frame] img,
+  .thread-film--flow .thread-film-frame--full-look .thread-film-frame-model {
+    padding: 0;
+    object-fit: cover;
+    object-position: center !important;
+  }
+
+  .thread-film--flow .thread-film-frame--full-look .thread-film-frame-backdrop {
+    filter: blur(16px) brightness(0.42) saturate(0.82);
+    opacity: 0.54;
+  }
+
+  .thread-film--flow .thread-film-shade {
+    background:
+      linear-gradient(0deg, rgba(8, 3, 7, 0.9) 0%, rgba(8, 3, 7, 0.16) 62%, rgba(8, 3, 7, 0.08)),
+      linear-gradient(90deg, rgba(8, 3, 7, 0.15), transparent 64%);
+  }
+
+  .thread-film-light-sweep {
+    left: 8%;
+    width: 48vw;
+    filter: blur(12px);
+  }
+}
+
+@media (max-height: 600px) and (orientation: landscape) {
+  .thread-film--flow {
+    height: 310vh;
+    height: 310svh;
+  }
+
+  .thread-film-light-sweep {
+    width: 30vw;
+  }
+}
+
+@media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce) {
+  .thread-film-light-sweep,
+  .thread-film--flow .thread-film-grain {
+    display: none;
+  }
+}
+
 /* ============================================================
    EXPERIENCE LAYER / GOLDEN THREAD, STYLE CODE & TACTILE SHOP
    ============================================================ */

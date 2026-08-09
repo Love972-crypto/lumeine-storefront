@@ -20,13 +20,19 @@ function profileFor(filePath) {
   const normalized = filePath.replaceAll("\\", "/");
 
   if (
-    (normalized.includes("/hero/") || normalized.includes("/hero-v2/")) &&
+    (normalized.includes("/hero/") ||
+      normalized.includes("/hero-v2/") ||
+      normalized.includes("/hero-flow-v1/")) &&
     normalized.includes("-mobile")
   ) {
     return { width: 900, quality: 79 };
   }
 
-  if (normalized.includes("/hero/") || normalized.includes("/hero-v2/")) {
+  if (
+    normalized.includes("/hero/") ||
+    normalized.includes("/hero-v2/") ||
+    normalized.includes("/hero-flow-v1/")
+  ) {
     return { width: 1600, quality: 81 };
   }
 

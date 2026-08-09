@@ -13,11 +13,31 @@ if (typeof window !== "undefined") {
 }
 
 const frames = [
-  { key: "thread", src: "/images/hero-v2/frame-01-thread.webp" },
-  { key: "needle", src: "/images/hero-v2/frame-02-needle.webp" },
-  { key: "stitch", src: "/images/hero-v2/frame-03-stitch.webp" },
-  { key: "drape", src: "/images/hero-v2/frame-04-drape.webp" },
-  { key: "reveal", src: "/images/hero-v2/frame-05-reveal.webp" },
+  {
+    key: "thread",
+    desktop: "/images/hero-flow-v1/frame-01-thread.webp",
+    mobile: "/images/hero-flow-v1/frame-01-thread-mobile.webp",
+  },
+  {
+    key: "needle",
+    desktop: "/images/hero-flow-v1/frame-02-needle.webp",
+    mobile: "/images/hero-flow-v1/frame-02-needle-mobile.webp",
+  },
+  {
+    key: "stitch",
+    desktop: "/images/hero-flow-v1/frame-03-stitch.webp",
+    mobile: "/images/hero-flow-v1/frame-03-stitch-mobile.webp",
+  },
+  {
+    key: "drape",
+    desktop: "/images/hero-flow-v1/frame-04-drape.webp",
+    mobile: "/images/hero-flow-v1/frame-04-drape-mobile.webp",
+  },
+  {
+    key: "reveal",
+    desktop: "/images/hero-flow-v1/frame-05-reveal.webp",
+    mobile: "/images/hero-flow-v1/frame-05-reveal-mobile.webp",
+  },
 ] as const;
 
 export function ThreadRevealHero() {
@@ -82,6 +102,9 @@ export function ThreadRevealHero() {
 
       media.add("(prefers-reduced-motion: no-preference)", () => {
         const coarse = window.matchMedia("(pointer: coarse)").matches;
+        const compact = window.matchMedia("(max-width: 820px)").matches;
+        const incomingScale = compact ? 1.055 : 1.12;
+        const incomingInset = compact ? "inset(2% 2% 2% 2%)" : "inset(6% 8% 6% 8%)";
         const scrollDistance = () =>
           `+=${Math.max(
             1,
@@ -105,7 +128,8 @@ export function ThreadRevealHero() {
 
         gsap.set("[data-film-frame]:not([data-film-frame='thread'])", {
           autoAlpha: 0,
-          scale: 1.12,
+          scale: incomingScale,
+          clipPath: incomingInset,
         });
         gsap.set("[data-film-copy]:not([data-film-copy='opening'])", {
           autoAlpha: 0,
@@ -113,6 +137,7 @@ export function ThreadRevealHero() {
         });
         gsap.set("[data-thread-segment]", { scaleX: 0 });
         gsap.set("[data-film-index]:not([data-film-index='01'])", { autoAlpha: 0 });
+        gsap.set("[data-film-sweep]", { xPercent: -135, autoAlpha: compact ? 0.22 : 0.34 });
 
         timeline
           .fromTo(
@@ -131,6 +156,11 @@ export function ThreadRevealHero() {
             ".thread-film-grain",
             { rotation: 4.5, scale: 1 },
             { rotation: 9, scale: 1.035, duration: 1 },
+            0,
+          )
+          .to(
+            "[data-film-sweep]",
+            { xPercent: 135, autoAlpha: compact ? 0.14 : 0.24, duration: 1 },
             0,
           );
 
@@ -159,8 +189,19 @@ export function ThreadRevealHero() {
             )
             .fromTo(
               `[data-film-frame='${moment.to}']`,
-              { autoAlpha: 0, scale: 1.12 },
-              { autoAlpha: 1, scale: 1, duration: 0.19 },
+              {
+                autoAlpha: 0,
+                scale: incomingScale,
+                clipPath: incomingInset,
+                xPercent: compact ? 0 : index % 2 === 0 ? 1.2 : -1.2,
+              },
+              {
+                autoAlpha: 1,
+                scale: 1,
+                clipPath: "inset(0% 0% 0% 0%)",
+                xPercent: 0,
+                duration: 0.19,
+              },
               moment.at,
             )
             .to(
@@ -211,7 +252,7 @@ export function ThreadRevealHero() {
   return (
     <section
       ref={root}
-      className="thread-film"
+      className="thread-film thread-film--flow"
       data-header-theme="dark"
       aria-labelledby="film-title"
     >
@@ -229,41 +270,42 @@ export function ThreadRevealHero() {
                 key={frame.key}
               >
                 {preservesModel && (
+                  <picture className="thread-film-picture thread-film-picture--backdrop">
+                    <source media="(max-width: 820px)" srcSet={frame.mobile} />
+                    <img
+                      className="thread-film-frame-backdrop"
+                      src={frame.desktop}
+                      alt=""
+                      aria-hidden="true"
+                      loading="lazy"
+                      fetchPriority="low"
+                      decoding="async"
+                    />
+                  </picture>
+                )}
+                <picture className="thread-film-picture thread-film-picture--primary">
+                  <source media="(max-width: 820px)" srcSet={frame.mobile} />
                   <img
-                    className="thread-film-frame-backdrop"
-                    src={frame.src}
-                    alt=""
-                    aria-hidden="true"
-                    loading="lazy"
-                    fetchPriority="low"
+                    className={preservesModel ? "thread-film-frame-model" : undefined}
+                    src={frame.desktop}
+                    alt={
+                      index === frames.length - 1
+                        ? "A LUMIÈRE woman wearing the finished ivory and midnight-plum atelier look"
+                        : ""
+                    }
+                    aria-hidden={index === frames.length - 1 ? undefined : true}
+                    loading={index === 0 ? "eager" : "lazy"}
+                    fetchPriority={index === 0 ? "high" : undefined}
                     decoding="async"
                   />
-                )}
-                <img
-                  className={preservesModel ? "thread-film-frame-model" : undefined}
-                  src={frame.src}
-                  srcSet={
-                    index === 0
-                      ? "/images/hero-v2/frame-01-thread-mobile.webp 1200w, /images/hero-v2/frame-01-thread.webp 1586w"
-                      : undefined
-                  }
-                  sizes={index === 0 ? "100vw" : undefined}
-                  alt={
-                    index === frames.length - 1
-                      ? "A LUMIÈRE woman wearing the finished ivory and midnight-plum atelier look"
-                      : ""
-                  }
-                  aria-hidden={index === frames.length - 1 ? undefined : true}
-                  loading={index === 0 ? "eager" : "lazy"}
-                  fetchPriority={index === 0 ? "high" : undefined}
-                  decoding="async"
-                />
+                </picture>
               </div>
             );
           })}
         </div>
 
         <div className="thread-film-shade" aria-hidden="true" />
+        <div className="thread-film-light-sweep" data-film-sweep aria-hidden="true" />
         <div className="thread-film-grain" aria-hidden="true" />
 
         <div className="living-thread" aria-hidden="true">

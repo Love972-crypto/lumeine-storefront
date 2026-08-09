@@ -73,8 +73,8 @@ export default function Home() {
         <section className="making-section" data-home-section="making">
           <div className="making-image" data-making-frame data-header-theme="dark">
             <img
-              src="/images/hero-v2/frame-03-stitch.webp"
-              alt="A LUMIÈRE atelier woman stitching champagne thread into ivory fabric"
+              src="/images/hero-flow-v1/frame-03-stitch.webp"
+              alt="Champagne-gold zari embroidery and a fine needle resting on luminous ivory silk"
               data-home-image
               data-making-media
               loading="lazy"
@@ -245,7 +245,7 @@ export default function Home() {
         >
           <img
             className="final-campaign-backdrop"
-            src="/images/hero-v2/frame-05-reveal.webp"
+            src="/images/hero-flow-v1/frame-05-reveal.webp"
             alt=""
             aria-hidden="true"
             data-final-backdrop
@@ -254,7 +254,7 @@ export default function Home() {
           />
           <img
             className="final-campaign-model"
-            src="/images/hero-v2/frame-05-reveal.webp"
+            src="/images/hero-flow-v1/frame-05-reveal.webp"
             alt="LUMIÈRE woman in a complete ivory and midnight-plum atelier look"
             data-final-model
             loading="lazy"
