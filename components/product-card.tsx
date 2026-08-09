@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, Check, Heart, Plus } from "lucide-react";
-import { useRef, useState } from "react";
+import { ArrowUpRight, Check, Heart, Plus, Scan } from "lucide-react";
+import { type CSSProperties, useRef, useState } from "react";
 import { formatINR, type Product } from "@/lib/catalog-model";
 import { readProductDetail } from "@/lib/commerce-client";
 import { trackCommerceEvent } from "@/lib/commerce-events";
@@ -23,9 +23,10 @@ export function ProductCard({
   );
   const [availabilityBusy, setAvailabilityBusy] = useState(false);
   const [availabilityError, setAvailabilityError] = useState("");
-  const [selectedColorId, setSelectedColorId] = useState("");
+  const [selectedColorId, setSelectedColorId] = useState(product.colors[0]?.id ?? "");
   const [selectedSize, setSelectedSize] = useState("");
   const [added, setAdded] = useState(false);
+  const [detailView, setDetailView] = useState(false);
   const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
   const saved = wishlist.items.some((item) => item.productSlug === product.slug);
   const hasAlternateImage = Boolean(product.alternateImage);
@@ -36,9 +37,10 @@ export function ProductCard({
   const hasVariantData = quickAddVariants.length > 0;
   const firstAvailableVariant = quickAddVariants.find((variant) => variant.inStock);
   const effectiveColorId = selectedColorId || firstAvailableVariant?.colorId || "";
-  const selectedColor = quickAddProduct?.colors.find(
+  const selectedColor = (quickAddProduct?.colors ?? product.colors).find(
     (color) => color.id === effectiveColorId,
   );
+  const selectedSwatch = selectedColor ?? product.colors[0];
   const selectedVariant = quickAddVariants.find(
     (variant) =>
       variant.colorId === effectiveColorId
@@ -131,6 +133,7 @@ export function ProductCard({
   return (
     <article
       className="product-card product-card--editorial"
+      style={{ "--card-selected-colour": selectedSwatch?.value ?? "#b9975b" } as CSSProperties}
       data-testid={`product-card-${product.id}`}
       role="listitem"
       aria-labelledby={titleId}
@@ -140,7 +143,23 @@ export function ProductCard({
       <div
         className={`product-media product-card__media ${
           hasAlternateImage ? "has-alternate" : ""
-        } ${isTallCampaign ? "is-tall-campaign" : ""}`}
+        } ${isTallCampaign ? "is-tall-campaign" : ""} ${
+          detailView ? "is-detail-view" : ""
+        }`}
+        onPointerMove={(event) => {
+          if (event.pointerType !== "mouse") return;
+          const bounds = event.currentTarget.getBoundingClientRect();
+          const x = ((event.clientX - bounds.left) / Math.max(bounds.width, 1) - 0.5) * 2;
+          const y = ((event.clientY - bounds.top) / Math.max(bounds.height, 1) - 0.5) * 2;
+          event.currentTarget.style.setProperty("--card-look-x", `${(-x * 5).toFixed(2)}px`);
+          event.currentTarget.style.setProperty("--card-look-y", `${(-y * 4).toFixed(2)}px`);
+          event.currentTarget.dataset.pointerActive = "true";
+        }}
+        onPointerLeave={(event) => {
+          event.currentTarget.style.setProperty("--card-look-x", "0px");
+          event.currentTarget.style.setProperty("--card-look-y", "0px");
+          delete event.currentTarget.dataset.pointerActive;
+        }}
       >
         <Link
           className="product-card__media-link"
@@ -178,6 +197,18 @@ export function ProductCard({
           <span>LUMIÈRE</span>
         </div>
         {product.badge && <span className="product-badge">{product.badge}</span>}
+        {product.alternateImage && (
+          <button
+            className="product-card__view-switch"
+            type="button"
+            aria-label={`${detailView ? "Show full look" : "Show detail view"} for ${product.name}`}
+            aria-pressed={detailView}
+            onClick={() => setDetailView((current) => !current)}
+          >
+            <Scan aria-hidden="true" size={15} strokeWidth={1.5} />
+            <span>{detailView ? "Full look" : "Detail"}</span>
+          </button>
+        )}
         <button
           className={`wishlist-button ${saved ? "is-saved" : ""}`}
           type="button"
@@ -350,9 +381,12 @@ export function ProductCard({
                   style={{ backgroundColor: color.value }}
                   type="button"
                   aria-label={`Choose ${color.name} for ${product.name}`}
-                  aria-pressed={quickAddOpen && effectiveColorId === color.id}
+                  aria-pressed={effectiveColorId === color.id}
                   disabled={!hydrated || pending || product.inStock === false}
-                  onClick={() => void openQuickAdd(color.id)}
+                  onClick={() => {
+                    setSelectedColorId(color.id);
+                    void openQuickAdd(color.id);
+                  }}
                 />
               ))}
             </div>

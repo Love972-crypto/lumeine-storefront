@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 
 const revealSelector = [
   "[data-site-reveal]",
@@ -54,7 +55,17 @@ type ConnectionNavigator = Navigator & {
 };
 
 export function SiteMotion() {
+  const router = useRouter();
   const [offlineMessage, setOfflineMessage] = useState("");
+  const [transitionPhase, setTransitionPhase] = useState<
+    "idle" | "covering" | "revealing"
+  >("idle");
+  const [transitionLabel, setTransitionLabel] = useState("Opening the next chapter");
+  const transitionPhaseRef = useRef(transitionPhase);
+
+  useEffect(() => {
+    transitionPhaseRef.current = transitionPhase;
+  }, [transitionPhase]);
 
   useEffect(() => {
     const preventUncachedNavigation = (event: MouseEvent) => {
@@ -87,6 +98,61 @@ export function SiteMotion() {
       window.removeEventListener("online", clearOfflineMessage);
     };
   }, []);
+
+  useEffect(() => {
+    let navigationTimer: number | null = null;
+    let revealTimer: number | null = null;
+    let resetTimer: number | null = null;
+
+    const navigateWithThread = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || !navigator.onLine) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!(event.target instanceof Element)) return;
+
+      const link = event.target.closest<HTMLAnchorElement>("a[href]");
+      if (
+        !link
+        || link.download
+        || link.hasAttribute("data-no-site-transition")
+        || (link.target && link.target !== "_self")
+      ) {
+        return;
+      }
+
+      const destination = new URL(link.href, window.location.href);
+      if (destination.origin !== window.location.origin) return;
+
+      const sameDocument =
+        destination.pathname === window.location.pathname
+        && destination.search === window.location.search;
+      if (sameDocument) return;
+
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const saveData = (navigator as ConnectionNavigator).connection?.saveData;
+      if (reducedMotion || saveData || transitionPhaseRef.current !== "idle") return;
+
+      event.preventDefault();
+      const label = link.dataset.transitionLabel || link.textContent?.trim();
+      setTransitionLabel(label || "Opening the next chapter");
+      setTransitionPhase("covering");
+
+      navigationTimer = window.setTimeout(() => {
+        router.push(`${destination.pathname}${destination.search}${destination.hash}`);
+        revealTimer = window.setTimeout(() => {
+          setTransitionPhase("revealing");
+          resetTimer = window.setTimeout(() => setTransitionPhase("idle"), 560);
+        }, 180);
+      }, 300);
+    };
+
+    document.addEventListener("click", navigateWithThread, true);
+    return () => {
+      document.removeEventListener("click", navigateWithThread, true);
+      if (navigationTimer !== null) window.clearTimeout(navigationTimer);
+      if (revealTimer !== null) window.clearTimeout(revealTimer);
+      if (resetTimer !== null) window.clearTimeout(resetTimer);
+    };
+  }, [router]);
 
   useEffect(() => {
     const motionPreference = window.matchMedia(
@@ -299,13 +365,27 @@ export function SiteMotion() {
   }, []);
 
   return (
-    <p
-      className="offline-navigation-notice"
-      role="status"
-      aria-live="polite"
-      hidden={!offlineMessage}
-    >
-      {offlineMessage}
-    </p>
+    <>
+      <p
+        className="offline-navigation-notice"
+        role="status"
+        aria-live="polite"
+        hidden={!offlineMessage}
+      >
+        {offlineMessage}
+      </p>
+      <div
+        className={`golden-thread-transition is-${transitionPhase}`}
+        aria-hidden="true"
+        data-transition-phase={transitionPhase}
+      >
+        <div className="golden-thread-transition__veil" />
+        <i className="golden-thread-transition__thread" />
+        <p>
+          <span>LUMIÈRE</span>
+          {transitionLabel}
+        </p>
+      </div>
+    </>
   );
 }

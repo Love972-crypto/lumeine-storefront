@@ -1,5 +1,8 @@
+"use client";
+
 import Link from "next/link";
-import { Search, SlidersHorizontal } from "lucide-react";
+import { Search, SlidersHorizontal, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ProductColor } from "@/lib/catalog-model";
 import type { CatalogQuery } from "@/lib/catalog-filter";
 import { getCatalogState } from "@/lib/catalog-filter";
@@ -17,6 +20,12 @@ export function FilterBar({
   showSearch?: boolean;
   colourOptions: ProductColor[];
 }) {
+  const titleId = useId();
+  const sheetId = useId();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const sheetRef = useRef<HTMLFormElement>(null);
   const state = getCatalogState(query);
   const stateKey = [
     state.q,
@@ -36,16 +45,95 @@ export function FilterBar({
     state.max,
   ].filter(Boolean).length;
 
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 820px)");
+    const sync = () => {
+      setIsMobile(media.matches);
+      if (!media.matches) setMobileOpen(false);
+    };
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileOpen || !isMobile) return;
+    const sheet = sheetRef.current;
+    const opener = triggerRef.current;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const focusableSelector =
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+    const focusable = () =>
+      Array.from(sheet?.querySelectorAll<HTMLElement>(focusableSelector) ?? []).filter(
+        (element) => element.getClientRects().length > 0,
+      );
+    window.requestAnimationFrame(() => focusable()[0]?.focus());
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMobileOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = focusable();
+      if (items.length === 0) return;
+      const current = items.indexOf(document.activeElement as HTMLElement);
+      const next = event.shiftKey
+        ? current <= 0 ? items.length - 1 : current - 1
+        : current < 0 || current === items.length - 1 ? 0 : current + 1;
+      event.preventDefault();
+      items[next]?.focus();
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
+      opener?.focus();
+    };
+  }, [isMobile, mobileOpen]);
+
   return (
-    <form
-      key={stateKey}
-      className="filter-bar catalogue-refine"
-      action={action}
-      method="get"
-      aria-label="Filter collection"
-    >
+    <>
+      <button
+        ref={triggerRef}
+        className="catalogue-refine-trigger"
+        type="button"
+        aria-expanded={mobileOpen}
+        aria-controls={sheetId}
+        onClick={() => setMobileOpen(true)}
+      >
+        <span>
+          <SlidersHorizontal aria-hidden="true" size={16} strokeWidth={1.5} />
+          Refine the edit
+        </span>
+        <b>{activeFilterCount > 0 ? `${activeFilterCount} active` : "Open"}</b>
+      </button>
+      {mobileOpen && isMobile && (
+        <button
+          className="catalogue-refine-backdrop"
+          type="button"
+          aria-label="Close filters"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+      <form
+        ref={sheetRef}
+        id={sheetId}
+        key={stateKey}
+        className={`filter-bar catalogue-refine ${mobileOpen ? "is-mobile-open" : ""}`}
+        action={action}
+        method="get"
+        aria-label={isMobile ? undefined : "Filter collection"}
+        aria-labelledby={isMobile ? titleId : undefined}
+        aria-modal={isMobile && mobileOpen ? true : undefined}
+        role={isMobile && mobileOpen ? "dialog" : undefined}
+        hidden={isMobile && !mobileOpen}
+      >
       <div className="filter-heading catalogue-refine__heading">
-        <span className="catalogue-refine__title">
+        <span className="catalogue-refine__title" id={titleId}>
           <SlidersHorizontal aria-hidden="true" size={16} strokeWidth={1.5} />
           Refine the edit
         </span>
@@ -54,6 +142,14 @@ export function FilterBar({
             ? `${activeFilterCount} ${activeFilterCount === 1 ? "filter" : "filters"} active`
             : "Find your silhouette"}
         </span>
+        <button
+          className="catalogue-refine__close"
+          type="button"
+          aria-label="Close filters"
+          onClick={() => setMobileOpen(false)}
+        >
+          <X aria-hidden="true" size={19} strokeWidth={1.4} />
+        </button>
       </div>
 
       {showSearch && (
@@ -149,10 +245,11 @@ export function FilterBar({
         <button className="filter-submit" type="submit">
           Apply selection
         </button>
-        <Link className="filter-clear" href={action}>
+        <Link className="filter-clear" href={action} onClick={() => setMobileOpen(false)}>
           Clear all
         </Link>
       </div>
-    </form>
+      </form>
+    </>
   );
 }

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { SiteMotion } from "@/components/site-motion";
+import { StyleQuiz } from "@/components/style-quiz";
 import { absoluteUrl, jsonLd, siteUrl } from "@/lib/site";
 import { StoreProvider } from "@/lib/store";
 import "./globals.css";
@@ -74,6 +75,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <StoreProvider>
           <SiteMotion />
           <SiteHeader />
+          <StyleQuiz />
           <main id="main-content" tabIndex={-1}>
             {children}
           </main>

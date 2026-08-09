@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Sparkles } from "lucide-react";
 import { CinematicFashionStage } from "@/components/cinematic-fashion-stage";
 import { HomeMotion } from "@/components/home-motion";
 import { ThreadRevealHero } from "@/components/thread-reveal-hero";
@@ -39,6 +39,34 @@ export default function Home() {
               We do not separate tradition from now. We cut both with the same eye:
               exacting, feminine, and impossible to ignore.
             </p>
+          </div>
+        </section>
+
+        <section className="style-quiz-teaser" data-home-section="style-code" data-header-theme="dark">
+          <div className="style-quiz-teaser__light" aria-hidden="true" />
+          <div className="style-quiz-teaser__index" aria-hidden="true">
+            <span>04</span>
+            <i />
+            <span>YOU</span>
+          </div>
+          <div className="style-quiz-teaser__copy" data-home-reveal>
+            <p className="eyebrow">Find your LUMIÈRE</p>
+            <h2>Your wardrobe has a light signature.</h2>
+            <p>
+              Four instinctive choices. One personal style code—and an edit shaped around
+              how you want to enter the room.
+            </p>
+            <button type="button" data-style-quiz-open>
+              <Sparkles aria-hidden="true" size={15} strokeWidth={1.5} />
+              Reveal my style code
+              <ArrowRight aria-hidden="true" size={15} />
+            </button>
+          </div>
+          <div className="style-quiz-teaser__codes" aria-hidden="true" data-home-reveal>
+            <span>Quiet</span>
+            <span>Radiant</span>
+            <span>After dark</span>
+            <span>Unbound</span>
           </div>
         </section>
 
