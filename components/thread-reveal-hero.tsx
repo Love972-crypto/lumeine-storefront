@@ -103,8 +103,8 @@ export function ThreadRevealHero() {
       media.add("(prefers-reduced-motion: no-preference)", () => {
         const coarse = window.matchMedia("(pointer: coarse)").matches;
         const compact = window.matchMedia("(max-width: 820px)").matches;
-        const incomingScale = compact ? 1.055 : 1.12;
-        const incomingInset = compact ? "inset(2% 2% 2% 2%)" : "inset(6% 8% 6% 8%)";
+        const incomingScale = compact ? 1.16 : 1.24;
+        const incomingInset = compact ? "inset(100% 0% 0% 0%)" : "inset(0% 100% 0% 0%)";
         const scrollDistance = () =>
           `+=${Math.max(
             1,
@@ -139,11 +139,26 @@ export function ThreadRevealHero() {
         gsap.set("[data-film-index]:not([data-film-index='01'])", { autoAlpha: 0 });
         gsap.set("[data-film-sweep]", { xPercent: -135, autoAlpha: compact ? 0.22 : 0.34 });
 
+        const frameMoves = [
+          { key: "thread", start: 0, duration: 0.19, scale: compact ? 1.24 : 1.38, x: -6, y: 2 },
+          { key: "needle", start: 0.08, duration: 0.2, scale: compact ? 1.2 : 1.28, x: 5, y: -2 },
+          { key: "stitch", start: 0.3, duration: 0.2, scale: compact ? 1.19 : 1.26, x: -5, y: 3 },
+          { key: "drape", start: 0.52, duration: 0.2, scale: compact ? 1.14 : 1.2, x: 4, y: -2 },
+          { key: "reveal", start: 0.74, duration: 0.26, scale: compact ? 1.12 : 1.18, x: -3, y: 2 },
+        ] as const;
+
+        frameMoves.forEach((move) => {
+          gsap.set(
+            `[data-film-frame='${move.key}'] .thread-film-picture--primary`,
+            { scale: move.scale, xPercent: move.x, yPercent: move.y },
+          );
+        });
+
         timeline
           .fromTo(
             ".thread-film-frames",
-            { scale: 1.025, xPercent: -0.45 },
-            { scale: 1, xPercent: 0.45, duration: 1 },
+            { scale: 1.07, xPercent: -2.2 },
+            { scale: 0.99, xPercent: 2.2, duration: 1 },
             0,
           )
           .fromTo(
@@ -164,11 +179,24 @@ export function ThreadRevealHero() {
             0,
           );
 
+        frameMoves.forEach((move) => {
+          timeline.to(
+            `[data-film-frame='${move.key}'] .thread-film-picture--primary`,
+            {
+              scale: 1.01,
+              xPercent: move.x * -0.32,
+              yPercent: move.y * -0.2,
+              duration: move.duration,
+            },
+            move.start,
+          );
+        });
+
         const moments = [
-          { at: 0.15, from: "thread", to: "needle", copy: "draw", index: "02" },
-          { at: 0.34, from: "needle", to: "stitch", copy: "bind", index: "03" },
-          { at: 0.53, from: "stitch", to: "drape", copy: "drape", index: "04" },
-          { at: 0.72, from: "drape", to: "reveal", copy: "become", index: "05" },
+          { at: 0.08, from: "thread", to: "needle", copy: "draw", index: "02" },
+          { at: 0.3, from: "needle", to: "stitch", copy: "bind", index: "03" },
+          { at: 0.52, from: "stitch", to: "drape", copy: "drape", index: "04" },
+          { at: 0.74, from: "drape", to: "reveal", copy: "become", index: "05" },
         ] as const;
 
         timeline.to(
@@ -184,7 +212,7 @@ export function ThreadRevealHero() {
           timeline
             .to(
               `[data-film-frame='${moment.from}']`,
-              { autoAlpha: 0, scale: 0.96, duration: 0.14 },
+              { autoAlpha: 0, scale: 0.86, duration: 0.13 },
               moment.at,
             )
             .fromTo(
@@ -200,7 +228,7 @@ export function ThreadRevealHero() {
                 scale: 1,
                 clipPath: "inset(0% 0% 0% 0%)",
                 xPercent: 0,
-                duration: 0.19,
+                duration: 0.17,
               },
               moment.at,
             )
@@ -234,11 +262,48 @@ export function ThreadRevealHero() {
 
         timeline.to(
           "[data-film-frame='reveal']",
-          { scale: 1.005, duration: 0.22 },
+          { scale: 1.025, duration: 0.22 },
           0.78,
         );
 
+        let intro: gsap.core.Timeline | null = null;
+        if (window.scrollY < 12) {
+          intro = gsap.timeline({ defaults: { ease: "power3.out" } });
+          intro
+            .fromTo(
+              ".thread-film-copy-opening .eyebrow",
+              { autoAlpha: 0, y: 18 },
+              { autoAlpha: 1, y: 0, duration: 0.55 },
+              0.12,
+            )
+            .fromTo(
+              "#film-title",
+              { autoAlpha: 0, y: 72, clipPath: "inset(0 0 100% 0)" },
+              { autoAlpha: 1, y: 0, clipPath: "inset(0 0 0% 0)", duration: 1.05 },
+              0.2,
+            )
+            .fromTo(
+              ".thread-scroll-cue",
+              { autoAlpha: 0, y: 16 },
+              { autoAlpha: 1, y: 0, duration: 0.55 },
+              0.88,
+            )
+            .fromTo(
+              "[data-film-frame='thread'] .thread-film-picture--primary",
+              { scale: compact ? 1.34 : 1.52, xPercent: -8, yPercent: 3 },
+              { scale: compact ? 1.24 : 1.38, xPercent: -6, yPercent: 2, duration: 1.9, ease: "power2.out" },
+              0,
+            )
+            .fromTo(
+              ".living-thread",
+              { autoAlpha: 0 },
+              { autoAlpha: 1, duration: 0.9 },
+              0.32,
+            );
+        }
+
         return () => {
+          intro?.kill();
           timeline.kill();
           root.current?.removeAttribute("data-motion-ready");
         };
@@ -306,6 +371,11 @@ export function ThreadRevealHero() {
 
         <div className="thread-film-shade" aria-hidden="true" />
         <div className="thread-film-light-sweep" data-film-sweep aria-hidden="true" />
+        <div className="thread-film-ambient" aria-hidden="true">
+          {Array.from({ length: 7 }, (_, index) => (
+            <i key={index} />
+          ))}
+        </div>
         <div className="thread-film-grain" aria-hidden="true" />
 
         <div className="living-thread" aria-hidden="true">
