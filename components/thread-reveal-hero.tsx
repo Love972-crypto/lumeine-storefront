@@ -45,15 +45,11 @@ const FLOW_CHAPTERS = [
   "flow-02-stitch-to-drape",
   "flow-03-drape-to-reveal",
 ] as const;
-const FLOW_SOURCE_FRAMES_PER_CHAPTER = 96;
-const FLOW_FRAMES_PER_CHAPTER = 48;
+const FLOW_FRAMES_PER_CHAPTER = 96;
 const FLOW_FRAME_COUNT = FLOW_CHAPTERS.length * FLOW_FRAMES_PER_CHAPTER;
 const FLOW_FRAME_PATH = (index: number) => {
   const chapter = FLOW_CHAPTERS[Math.floor(index / FLOW_FRAMES_PER_CHAPTER)];
-  const chapterProgress =
-    (index % FLOW_FRAMES_PER_CHAPTER) / (FLOW_FRAMES_PER_CHAPTER - 1);
-  const frame =
-    Math.round(chapterProgress * (FLOW_SOURCE_FRAMES_PER_CHAPTER - 1)) + 1;
+  const frame = (index % FLOW_FRAMES_PER_CHAPTER) + 1;
   return `/images/hero-flow-v2/${chapter}/frame-${String(frame).padStart(3, "0")}.webp`;
 };
 
@@ -119,41 +115,65 @@ export function ThreadRevealHero() {
   useEffect(() => {
     const canvas = flowCanvas.current;
     const section = root.current;
-    const desktopMotion = window.matchMedia(
-      "(min-width: 1024px) and (min-height: 650px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)",
+    const sequenceMotion = window.matchMedia(
+      "(min-height: 540px) and (prefers-reduced-motion: no-preference)",
     );
     const reducedTransparency = window.matchMedia(
       "(prefers-reduced-transparency: reduce)",
     );
     const connection = (
-      navigator as Navigator & { connection?: { saveData?: boolean } }
+      navigator as Navigator & {
+        connection?: { effectiveType?: string; saveData?: boolean };
+      }
     ).connection;
+    const slowConnection = ["slow-2g", "2g"].includes(
+      connection?.effectiveType ?? "",
+    );
 
     if (
       !canvas ||
       !section ||
-      !desktopMotion.matches ||
+      !sequenceMotion.matches ||
       reducedTransparency.matches ||
-      connection?.saveData
+      connection?.saveData ||
+      slowConnection
     ) {
       return;
     }
 
+    const compact = window.matchMedia("(max-width: 820px)").matches;
+    const portrait = window.matchMedia("(orientation: portrait)").matches;
+    const decodedFrameLimit = compact ? 10 : 20;
+    const preloadRadius = compact ? 3 : 5;
+    const concurrentLoadLimit = compact ? 2 : 4;
     const loadedFrames: Array<HTMLImageElement | undefined> = new Array(
       FLOW_FRAME_COUNT,
     );
+    const frameUse = new Array<number>(FLOW_FRAME_COUNT).fill(0);
+    const loadingFrames = new Set<number>();
+    const queuedFrames = new Set<number>();
     const failedFrames = new Set<number>();
+    let frameQueue: number[] = [];
+    let activeLoads = 0;
     let disposed = false;
-    let preloadTimer: number | null = null;
-    let nextFrameToPreload = 1;
+    let drawFrameRequest: number | null = null;
+    let resizeFrameRequest: number | null = null;
+    let pendingFrame = 0;
+    let useCounter = 0;
 
     const isLoaded = (
       image: HTMLImageElement | undefined,
     ): image is HTMLImageElement =>
       Boolean(image?.complete && image.naturalWidth > 0);
 
-    const drawCover = (image: HTMLImageElement, index: number) => {
-      const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.25);
+    const prepareContext = () => {
+      // The 720p Flow source contains the real detail. A bounded backing store
+      // keeps that detail crisp without manufacturing empty pixels or exhausting
+      // iPhone memory at DPR 3.
+      const pixelRatio = Math.min(
+        window.devicePixelRatio || 1,
+        compact ? 1.15 : 1.25,
+      );
       const width = Math.max(1, Math.round(canvas.clientWidth * pixelRatio));
       const height = Math.max(1, Math.round(canvas.clientHeight * pixelRatio));
 
@@ -163,106 +183,253 @@ export function ThreadRevealHero() {
       }
 
       const context = canvas.getContext("2d", { alpha: false });
-      if (!context) return;
+      if (!context) return null;
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "high";
+      canvas.dataset.flowPixelRatio = pixelRatio.toFixed(2);
+      return { context, height, width };
+    };
+
+    const drawCover = (
+      context: CanvasRenderingContext2D,
+      image: HTMLImageElement,
+      index: number,
+      width: number,
+      height: number,
+      alpha = 1,
+    ) => {
+      const chapter = Math.floor(index / FLOW_FRAMES_PER_CHAPTER);
+      // The wide Flow masters remain untouched. On a portrait viewport we
+      // art-direct the crop toward the embroidery/model instead of chopping
+      // the subject with a generic 50/50 cover crop.
+      const focalX = portrait && compact ? [0.5, 0.69, 0.64][chapter] ?? 0.5 : 0.5;
 
       const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
       const drawWidth = image.naturalWidth * scale;
       const drawHeight = image.naturalHeight * scale;
-      const x = (width - drawWidth) / 2;
+      const x = (width - drawWidth) * focalX;
       const y = (height - drawHeight) / 2;
 
-      context.clearRect(0, 0, width, height);
+      context.globalAlpha = alpha;
       context.drawImage(image, x, y, drawWidth, drawHeight);
-      canvas.dataset.flowFrame = String(index);
+      context.globalAlpha = 1;
     };
 
-    const loadFrame = (index: number) => {
+    const evictDecodedFrames = (protectedFrames: Set<number>) => {
+      const decoded = loadedFrames
+        .map((image, index) => ({ image, index, used: frameUse[index] }))
+        .filter(
+          (entry): entry is { image: HTMLImageElement; index: number; used: number } =>
+            isLoaded(entry.image),
+        );
+
+      if (decoded.length <= decodedFrameLimit) return;
+      decoded
+        .filter(({ index }) => !protectedFrames.has(index))
+        .sort((left, right) => left.used - right.used)
+        .slice(0, decoded.length - decodedFrameLimit)
+        .forEach(({ image, index }) => {
+          image.onload = null;
+          image.onerror = null;
+          image.removeAttribute("src");
+          loadedFrames[index] = undefined;
+          frameUse[index] = 0;
+        });
+    };
+
+    const pumpFrameQueue = () => {
+      if (disposed) return;
+      while (activeLoads < concurrentLoadLimit && frameQueue.length > 0) {
+        const index = frameQueue.shift();
+        if (index === undefined) return;
+        queuedFrames.delete(index);
+        if (
+          loadedFrames[index] ||
+          loadingFrames.has(index) ||
+          failedFrames.has(index)
+        ) {
+          continue;
+        }
+
+        const image = new window.Image();
+        image.decoding = "async";
+        image.fetchPriority = index < 3 ? "high" : "auto";
+        loadingFrames.add(index);
+        activeLoads += 1;
+        image.onload = () => {
+          if (disposed) return;
+          const finalize = () => {
+            activeLoads = Math.max(0, activeLoads - 1);
+            if (disposed) return;
+            loadingFrames.delete(index);
+            loadedFrames[index] = image;
+            frameUse[index] = ++useCounter;
+            if (index === 0) {
+              section.setAttribute("data-flow-sequence-ready", "true");
+            }
+            const currentFloor = Math.floor(flowCurrentFrame.current);
+            const currentCeil = Math.ceil(flowCurrentFrame.current);
+            evictDecodedFrames(new Set([currentFloor, currentCeil]));
+            if (Math.abs(index - flowCurrentFrame.current) <= 1) {
+              flowFrameDrawer.current(flowCurrentFrame.current);
+            }
+            pumpFrameQueue();
+          };
+
+          // `load` already gives drawImage a usable source. Explicitly decoding
+          // every neighbour created avoidable main-thread pressure in WebKit.
+          finalize();
+        };
+        image.onerror = () => {
+          activeLoads = Math.max(0, activeLoads - 1);
+          loadingFrames.delete(index);
+          failedFrames.add(index);
+          if (!disposed) {
+            section.setAttribute("data-flow-sequence-error", String(index));
+          }
+          pumpFrameQueue();
+        };
+        image.src = FLOW_FRAME_PATH(index);
+      }
+    };
+
+    const loadFrame = (index: number, priority = false) => {
       if (
         index < 0 ||
         index >= FLOW_FRAME_COUNT ||
         loadedFrames[index] ||
+        loadingFrames.has(index) ||
+        queuedFrames.has(index) ||
         failedFrames.has(index)
       ) {
         return;
       }
 
-      const image = new window.Image();
-      image.decoding = "async";
-      image.onload = () => {
-        if (disposed) return;
-        if (index === 0) section.setAttribute("data-flow-sequence-ready", "true");
-        if (index === flowCurrentFrame.current) drawCover(image, index);
-      };
-      image.onerror = () => {
-        loadedFrames[index] = undefined;
-        failedFrames.add(index);
-        if (!disposed) {
-          section.setAttribute("data-flow-sequence-error", String(index));
-        }
-      };
-      image.src = FLOW_FRAME_PATH(index);
-      loadedFrames[index] = image;
+      queuedFrames.add(index);
+      if (priority) frameQueue.unshift(index);
+      else frameQueue.push(index);
+      pumpFrameQueue();
     };
 
-    const drawFrame = (requestedIndex: number) => {
-      const index = Math.max(
-        0,
-        Math.min(FLOW_FRAME_COUNT - 1, Math.round(requestedIndex)),
+    const primeFrameWindow = (requestedIndex: number) => {
+      const center = Math.round(requestedIndex);
+      // Drop stale queued work after a momentum jump. In-flight requests finish,
+      // while the current target and its neighbours become the next decode work.
+      frameQueue = frameQueue.filter(
+        (index) => index === 0 || Math.abs(index - center) <= preloadRadius * 2,
       );
-      flowCurrentFrame.current = index;
-      loadFrame(index);
+      queuedFrames.clear();
+      frameQueue.forEach((index) => queuedFrames.add(index));
+      loadFrame(center, true);
+      for (let distance = 1; distance <= preloadRadius; distance += 1) {
+        loadFrame(center + distance);
+        loadFrame(center - distance);
+      }
+    };
 
-      let image = loadedFrames[index];
-      let drawableIndex = index;
-      if (!isLoaded(image)) {
-        for (let distance = 1; distance < FLOW_FRAME_COUNT; distance += 1) {
-          const before = loadedFrames[index - distance];
-          const after = loadedFrames[index + distance];
+    const renderFrame = (requestedIndex: number) => {
+      const requested = Math.max(
+        0,
+        Math.min(FLOW_FRAME_COUNT - 1, requestedIndex),
+      );
+      const lowerIndex = Math.floor(requested);
+      const upperIndex = Math.ceil(requested);
+      const lower = loadedFrames[lowerIndex];
+      const upper = loadedFrames[upperIndex];
+      const prepared = prepareContext();
+      if (!prepared) return;
+      const { context, height, width } = prepared;
+
+      let firstImage = lower;
+      let firstIndex = lowerIndex;
+      if (!isLoaded(firstImage)) {
+        for (let distance = 1; distance <= preloadRadius * 2; distance += 1) {
+          const before = loadedFrames[lowerIndex - distance];
+          const after = loadedFrames[lowerIndex + distance];
           if (isLoaded(before)) {
-            image = before;
-            drawableIndex = index - distance;
+            firstImage = before;
+            firstIndex = lowerIndex - distance;
             break;
           }
           if (isLoaded(after)) {
-            image = after;
-            drawableIndex = index + distance;
+            firstImage = after;
+            firstIndex = lowerIndex + distance;
             break;
           }
         }
       }
 
-      if (isLoaded(image)) drawCover(image, drawableIndex);
+      if (!isLoaded(firstImage)) return;
+      frameUse[firstIndex] = ++useCounter;
+      context.clearRect(0, 0, width, height);
+      drawCover(context, firstImage, firstIndex, width, height);
+
+      const blend = requested - lowerIndex;
+      if (
+        upperIndex !== lowerIndex &&
+        blend > 0 &&
+        isLoaded(upper)
+      ) {
+        frameUse[upperIndex] = ++useCounter;
+        drawCover(context, upper, upperIndex, width, height, blend);
+      }
+
+      canvas.dataset.flowFrame = requested.toFixed(2);
+      canvas.dataset.flowDrawnFrame = String(firstIndex);
+      canvas.dataset.flowSmoothing = context.imageSmoothingQuality;
+    };
+
+    const drawFrame = (requestedIndex: number) => {
+      const requested = Math.max(
+        0,
+        Math.min(FLOW_FRAME_COUNT - 1, requestedIndex),
+      );
+      flowCurrentFrame.current = requested;
+      pendingFrame = requested;
+      // Expose the scroll playhead independently from the last decoded image.
+      // This keeps QA/telemetry truthful even while a target frame is decoding.
+      canvas.dataset.flowFrame = requested.toFixed(2);
+      primeFrameWindow(requested);
+
+      if (drawFrameRequest !== null) return;
+      drawFrameRequest = window.requestAnimationFrame(() => {
+        drawFrameRequest = null;
+        renderFrame(pendingFrame);
+      });
     };
 
     flowFrameDrawer.current = drawFrame;
-    loadFrame(0);
+    section.setAttribute("data-flow-device", compact ? "compact" : "wide");
+    section.setAttribute("data-flow-cache-limit", String(decodedFrameLimit));
+    canvas.dataset.flowComposition = portrait && compact ? "portrait" : "wide";
+    primeFrameWindow(0);
 
-    const preloadBatch = () => {
-      if (disposed) return;
-      for (let batchIndex = 0; batchIndex < 6; batchIndex += 1) {
-        if (nextFrameToPreload >= FLOW_FRAME_COUNT) return;
-        loadFrame(nextFrameToPreload);
-        nextFrameToPreload += 1;
+    const resizeObserver = new ResizeObserver(() => {
+      if (resizeFrameRequest !== null) {
+        window.cancelAnimationFrame(resizeFrameRequest);
       }
-      preloadTimer = window.setTimeout(preloadBatch, 90);
-    };
-    const startPreload = () => {
-      preloadTimer = window.setTimeout(preloadBatch, 650);
-    };
-    const handleResize = () => drawFrame(flowCurrentFrame.current);
-
-    if (document.readyState === "complete") startPreload();
-    else window.addEventListener("load", startPreload, { once: true });
-    window.addEventListener("resize", handleResize, { passive: true });
+      resizeFrameRequest = window.requestAnimationFrame(() => {
+        resizeFrameRequest = null;
+        drawFrame(flowCurrentFrame.current);
+      });
+    });
+    resizeObserver.observe(canvas);
 
     return () => {
       disposed = true;
       flowFrameDrawer.current = () => undefined;
       section.removeAttribute("data-flow-sequence-ready");
       section.removeAttribute("data-flow-sequence-error");
-      if (preloadTimer !== null) window.clearTimeout(preloadTimer);
-      window.removeEventListener("load", startPreload);
-      window.removeEventListener("resize", handleResize);
+      section.removeAttribute("data-flow-device");
+      section.removeAttribute("data-flow-cache-limit");
+      resizeObserver.disconnect();
+      if (drawFrameRequest !== null) window.cancelAnimationFrame(drawFrameRequest);
+      if (resizeFrameRequest !== null) {
+        window.cancelAnimationFrame(resizeFrameRequest);
+      }
+      loadedFrames.forEach((image) => {
+        image?.removeAttribute("src");
+      });
     };
   }, []);
 
@@ -288,10 +455,18 @@ export function ThreadRevealHero() {
             trigger: root.current,
             start: "top top",
             end: scrollDistance,
-            // A short catch-up on touch absorbs uneven momentum-scroll events
-            // without making the garment reveal feel detached from the finger.
-            scrub: coarse ? 0.24 : 0.45,
+            // Distance creates the deliberate pace; this small catch-up only
+            // smooths uneven wheel/touch events without hijacking native scroll.
+            scrub: coarse ? 0.34 : 0.68,
+            fastScrollEnd: false,
             invalidateOnRefresh: true,
+            onUpdate: (self) => {
+              if (self.progress >= 0.985) {
+                root.current?.setAttribute("data-flow-complete", "true");
+              } else {
+                root.current?.removeAttribute("data-flow-complete");
+              }
+            },
           },
           defaults: { ease: "none" },
         });
@@ -310,20 +485,18 @@ export function ThreadRevealHero() {
         gsap.set("[data-film-sweep]", { xPercent: -135, autoAlpha: compact ? 0.22 : 0.34 });
 
         const flowPlayhead = { frame: 0 };
-        if (!compact) {
-          gsap.set("[data-flow-scrub]", {
-            scale: 1.1,
-            xPercent: -2.5,
-            transformOrigin: "50% 50%",
-          });
-        }
+        gsap.set("[data-flow-scrub]", {
+          scale: compact ? 1.006 : 1.018,
+          xPercent: 0,
+          transformOrigin: "50% 50%",
+        });
 
         const frameMoves = [
-          { key: "thread", start: 0, duration: 0.19, scale: compact ? 1.24 : 1.38, x: -6, y: 2 },
-          { key: "needle", start: 0.08, duration: 0.2, scale: compact ? 1.2 : 1.28, x: 5, y: -2 },
-          { key: "stitch", start: 0.3, duration: 0.2, scale: compact ? 1.19 : 1.26, x: -5, y: 3 },
-          { key: "drape", start: 0.52, duration: 0.2, scale: compact ? 1.14 : 1.2, x: 4, y: -2 },
-          { key: "reveal", start: 0.74, duration: 0.26, scale: compact ? 1.12 : 1.18, x: -3, y: 2 },
+          { key: "thread", start: 0, duration: 0.3, scale: compact ? 1.18 : 1.28, x: -4, y: 1 },
+          { key: "needle", start: 0.08, duration: 0.26, scale: compact ? 1.15 : 1.22, x: 4, y: -2 },
+          { key: "stitch", start: 0.34, duration: 0.26, scale: compact ? 1.14 : 1.2, x: -4, y: 2 },
+          { key: "drape", start: 0.6, duration: 0.26, scale: compact ? 1.1 : 1.15, x: 3, y: -1 },
+          { key: "reveal", start: 0.86, duration: 0.14, scale: compact ? 1.06 : 1.1, x: -2, y: 1 },
         ] as const;
 
         frameMoves.forEach((move) => {
@@ -358,53 +531,51 @@ export function ThreadRevealHero() {
             0,
           );
 
-        if (!compact) {
-          timeline
-            .to(
-              flowPlayhead,
-              {
-                frame: FLOW_FRAMES_PER_CHAPTER - 1,
-                duration: 0.3,
-                ease: "none",
-                onUpdate: () => flowFrameDrawer.current(flowPlayhead.frame),
-              },
-              0,
-            )
-            .to(
-              flowPlayhead,
-              {
-                frame: FLOW_FRAMES_PER_CHAPTER * 2 - 1,
-                duration: 0.22,
-                ease: "none",
-                onUpdate: () => flowFrameDrawer.current(flowPlayhead.frame),
-              },
-              0.3,
-            )
-            .to(
-              flowPlayhead,
-              {
-                frame: FLOW_FRAME_COUNT - 1,
-                duration: 0.22,
-                ease: "none",
-                onUpdate: () => flowFrameDrawer.current(flowPlayhead.frame),
-              },
-              0.52,
-            )
-            .to(
-              "[data-flow-scrub]",
-              {
-                scale: 1,
-                xPercent: 0,
-                duration: 0.74,
-              },
-              0,
-            )
-            .to(
-              "[data-flow-scrub]",
-              { autoAlpha: 0, duration: 0.17 },
-              0.74,
-            );
-        }
+        timeline
+          .to(
+            flowPlayhead,
+            {
+              frame: FLOW_FRAMES_PER_CHAPTER - 1,
+              duration: 0.22,
+              ease: "none",
+              onUpdate: () => flowFrameDrawer.current(flowPlayhead.frame),
+            },
+            0.08,
+          )
+          .to(
+            flowPlayhead,
+            {
+              frame: FLOW_FRAMES_PER_CHAPTER * 2 - 1,
+              duration: 0.22,
+              ease: "none",
+              onUpdate: () => flowFrameDrawer.current(flowPlayhead.frame),
+            },
+            0.36,
+          )
+          .to(
+            flowPlayhead,
+            {
+              frame: FLOW_FRAME_COUNT - 1,
+              duration: 0.22,
+              ease: "none",
+              onUpdate: () => flowFrameDrawer.current(flowPlayhead.frame),
+            },
+            0.64,
+          )
+          .to(
+            "[data-flow-scrub]",
+            {
+              scale: 1,
+              xPercent: 0,
+              duration: 0.86,
+            },
+            0,
+          )
+          .to(
+            "[data-flow-scrub]",
+            { autoAlpha: 0, duration: 0.07 },
+            0.86,
+          );
 
         frameMoves.forEach((move) => {
           timeline.to(
@@ -421,9 +592,9 @@ export function ThreadRevealHero() {
 
         const moments = [
           { at: 0.08, from: "thread", to: "needle", copy: "draw", index: "02" },
-          { at: 0.3, from: "needle", to: "stitch", copy: "bind", index: "03" },
-          { at: 0.52, from: "stitch", to: "drape", copy: "drape", index: "04" },
-          { at: 0.74, from: "drape", to: "reveal", copy: "become", index: "05" },
+          { at: 0.34, from: "needle", to: "stitch", copy: "bind", index: "03" },
+          { at: 0.6, from: "stitch", to: "drape", copy: "drape", index: "04" },
+          { at: 0.86, from: "drape", to: "reveal", copy: "become", index: "05" },
         ] as const;
 
         timeline.to(
@@ -439,7 +610,7 @@ export function ThreadRevealHero() {
           timeline
             .to(
               `[data-film-frame='${moment.from}']`,
-              { autoAlpha: 0, scale: 0.86, duration: 0.13 },
+              { autoAlpha: 0, scale: 0.9, duration: 0.055 },
               moment.at,
             )
             .fromTo(
@@ -455,20 +626,20 @@ export function ThreadRevealHero() {
                 scale: 1,
                 clipPath: "inset(0% 0% 0% 0%)",
                 xPercent: 0,
-                duration: 0.17,
+                duration: 0.075,
               },
               moment.at,
             )
             .to(
               `[data-film-copy='${previousCopy}']`,
-              { autoAlpha: 0, y: -28, duration: 0.09 },
+              { autoAlpha: 0, y: -28, duration: 0.035 },
               moment.at,
             )
             .fromTo(
               `[data-film-copy='${moment.copy}']`,
               { autoAlpha: 0, y: 34 },
-              { autoAlpha: 1, y: 0, duration: 0.14 },
-              moment.at + 0.04,
+              { autoAlpha: 1, y: 0, duration: 0.06 },
+              moment.at + 0.02,
             )
             .to(
               `[data-film-index='${previousIndex}']`,
@@ -482,15 +653,15 @@ export function ThreadRevealHero() {
             )
             .to(
               `[data-thread-segment='${index + 1}']`,
-              { scaleX: 1, duration: 0.17 },
+              { scaleX: 1, duration: 0.08 },
               moment.at - 0.04,
             );
         });
 
         timeline.to(
           "[data-film-frame='reveal']",
-          { scale: 1.025, duration: 0.22 },
-          0.78,
+          { scale: 1.015, duration: 0.14 },
+          0.86,
         );
 
         let intro: gsap.core.Timeline | null = null;
@@ -533,6 +704,7 @@ export function ThreadRevealHero() {
           intro?.kill();
           timeline.kill();
           root.current?.removeAttribute("data-motion-ready");
+          root.current?.removeAttribute("data-flow-complete");
         };
       });
 
@@ -594,9 +766,10 @@ export function ThreadRevealHero() {
               </div>
             );
           })}
-          <div className="thread-flow-scrub" data-flow-scrub aria-hidden="true">
-            <canvas ref={flowCanvas} width={1280} height={720} />
-          </div>
+        </div>
+
+        <div className="thread-flow-scrub" data-flow-scrub aria-hidden="true">
+          <canvas ref={flowCanvas} width={1280} height={720} />
         </div>
 
         <div className="thread-film-shade" aria-hidden="true" />

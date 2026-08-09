@@ -5,6 +5,8 @@ import {
   waitForStoreHydration,
 } from "./qa-helpers";
 
+const FLOW_TEST_CHAPTER_END = 96;
+
 async function scrollWithin(page: import("@playwright/test").Page, selector: string, progress: number) {
   const target = await page.locator(selector).evaluate((node, ratio) => {
     const element = node as HTMLElement;
@@ -74,16 +76,36 @@ test.describe("homepage cinematic choreography", () => {
 
     const supportsFlowSequence = await page.evaluate(() => {
       const connection = (
-        navigator as Navigator & { connection?: { saveData?: boolean } }
+        navigator as Navigator & {
+          connection?: { effectiveType?: string; saveData?: boolean };
+        }
       ).connection;
       return (
         matchMedia(
-          "(min-width: 1024px) and (min-height: 650px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)",
+          "(min-height: 540px) and (prefers-reduced-motion: no-preference)",
         ).matches &&
         !matchMedia("(prefers-reduced-transparency: reduce)").matches &&
-        !connection?.saveData
+        !connection?.saveData &&
+        !["slow-2g", "2g"].includes(connection?.effectiveType ?? "")
       );
     });
+
+    if (testInfo.project.use.contextOptions?.reducedMotion !== "reduce") {
+      const travel = await film.evaluate((node) => {
+        const section = node as HTMLElement;
+        const sticky = section.querySelector<HTMLElement>(".thread-film-sticky");
+        return {
+          compact: innerWidth <= 820,
+          landscapeShort: innerHeight <= 600 && innerWidth > innerHeight,
+          screens:
+            (section.offsetHeight - (sticky?.offsetHeight ?? innerHeight)) /
+            innerHeight,
+        };
+      });
+      expect(travel.screens).toBeGreaterThanOrEqual(
+        travel.landscapeShort ? 4.5 : travel.compact ? 7.5 : 6.5,
+      );
+    }
 
     if (supportsFlowSequence) {
       await expect(film).toHaveAttribute("data-flow-sequence-ready", "true", {
@@ -91,6 +113,11 @@ test.describe("homepage cinematic choreography", () => {
       });
       await expect(flowCanvas).toBeVisible();
       await expect(film).not.toHaveAttribute("data-flow-sequence-error", /.+/u);
+      await expect(flowCanvas).toHaveAttribute("data-flow-smoothing", "high");
+      await expect(film).toHaveAttribute(
+        "data-flow-cache-limit",
+        (await page.evaluate(() => innerWidth <= 820)) ? "10" : "20",
+      );
     } else {
       await page.waitForTimeout(900);
       await expect(film).not.toHaveAttribute("data-flow-sequence-ready", "true");
@@ -103,6 +130,27 @@ test.describe("homepage cinematic choreography", () => {
       await expect(film.locator("[data-film-copy='become']")).toBeVisible();
     } else {
       await expect(film).toHaveAttribute("data-motion-ready", "true");
+      await scrollWithin(page, ".thread-film", 0);
+      const oneSwipeProgress = await film.evaluate((node) => {
+        const section = node as HTMLElement;
+        const sticky = section.querySelector<HTMLElement>(".thread-film-sticky");
+        const distance = Math.max(
+          1,
+          section.offsetHeight - (sticky?.offsetHeight ?? innerHeight),
+        );
+        const top = section.getBoundingClientRect().top + scrollY;
+        window.scrollBy(0, innerHeight * 1.15);
+        return Math.max(0, Math.min(1, (scrollY - top) / distance));
+      });
+      await page.waitForTimeout(700);
+      expect(oneSwipeProgress).toBeLessThanOrEqual(0.25);
+      expect(["thread", "needle"]).toContain(await dominantThreadFrame(page));
+      if (supportsFlowSequence) {
+        expect(Number(await flowCanvas.getAttribute("data-flow-frame"))).toBeLessThan(
+          FLOW_TEST_CHAPTER_END,
+        );
+      }
+
       const visibleFrames: string[] = [];
       const flowFrames: number[] = [];
       for (const progress of [0, 0.2, 0.4, 0.6, 0.84, 1]) {
@@ -117,6 +165,7 @@ test.describe("homepage cinematic choreography", () => {
       await expect
         .poll(() => dominantThreadFrame(page), { timeout: 5_000 })
         .toBe("reveal");
+      await expect(film).toHaveAttribute("data-flow-complete", "true");
       visibleFrames[visibleFrames.length - 1] = await dominantThreadFrame(page);
       expect(visibleFrames[0]).toBe("thread");
       expect(visibleFrames.at(-1)).toBe("reveal");
@@ -124,7 +173,7 @@ test.describe("homepage cinematic choreography", () => {
       if (supportsFlowSequence) {
         expect(flowRequests.length).toBeGreaterThan(0);
         expect(flowFrames[0]).toBe(0);
-        expect(flowFrames.at(-1)).toBeGreaterThanOrEqual(140);
+        expect(Math.max(...flowFrames)).toBeGreaterThanOrEqual(192);
         expect(new Set(flowFrames).size).toBeGreaterThanOrEqual(4);
         await expect(film).not.toHaveAttribute("data-flow-sequence-error", /.+/u);
       }
