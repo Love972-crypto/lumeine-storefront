@@ -53,8 +53,8 @@ export default function Home() {
             <p className="eyebrow">Find your LUMIÈRE</p>
             <h2>Your wardrobe has a light signature.</h2>
             <p>
-              Four instinctive choices. One personal style code—and an edit shaped around
-              how you want to enter the room.
+              Answer four easy questions. We will find the LUMIÈRE edit that best matches
+              your style, occasion and favourite colours.
             </p>
             <button type="button" data-style-quiz-open>
               <Sparkles aria-hidden="true" size={15} strokeWidth={1.5} />
