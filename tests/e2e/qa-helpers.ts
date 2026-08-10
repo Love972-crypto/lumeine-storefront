@@ -89,6 +89,16 @@ export async function waitForStoreHydration(page: Page): Promise<void> {
   await expect(page.locator("html")).toHaveAttribute("data-store-hydrated", "true");
 }
 
+export async function waitForBrandPrelude(page: Page): Promise<void> {
+  await expect(page.locator("[data-brand-prelude]")).toBeHidden({
+    timeout: 4_000,
+  });
+  await expect(page.locator("html")).not.toHaveAttribute(
+    "data-brand-prelude-state",
+    /^(?:active|full|leaving|short)$/u,
+  );
+}
+
 export async function assertNoHorizontalOverflow(page: Page, tolerance = 1): Promise<void> {
   const overflow = await page.evaluate(() => ({
     clientWidth: document.documentElement.clientWidth,

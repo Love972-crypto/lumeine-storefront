@@ -6,6 +6,14 @@ import { useEffect, useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
+import {
+  HERO_FLOW_CRITICAL_ERROR_EVENT,
+  HERO_FLOW_CRITICAL_READY_EVENT,
+  HERO_FLOW_FRAME_COUNT,
+  HERO_FLOW_FRAMES_PER_CHAPTER,
+  heroFlowFramePath,
+  heroFlowFrameSource,
+} from "@/lib/hero-flow";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -39,19 +47,6 @@ const frames = [
     mobile: "/images/hero-flow-v1/frame-05-reveal-mobile.webp",
   },
 ] as const;
-
-const FLOW_CHAPTERS = [
-  "flow-01-thread-to-stitch",
-  "flow-02-stitch-to-drape",
-  "flow-03-drape-to-reveal",
-] as const;
-const FLOW_FRAMES_PER_CHAPTER = 96;
-const FLOW_FRAME_COUNT = FLOW_CHAPTERS.length * FLOW_FRAMES_PER_CHAPTER;
-const FLOW_FRAME_PATH = (index: number) => {
-  const chapter = FLOW_CHAPTERS[Math.floor(index / FLOW_FRAMES_PER_CHAPTER)];
-  const frame = (index % FLOW_FRAMES_PER_CHAPTER) + 1;
-  return `/images/hero-flow-v2/${chapter}/frame-${String(frame).padStart(3, "0")}.webp`;
-};
 
 export function ThreadRevealHero() {
   const root = useRef<HTMLElement>(null);
@@ -145,11 +140,12 @@ export function ThreadRevealHero() {
     const portrait = window.matchMedia("(orientation: portrait)").matches;
     const decodedFrameLimit = compact ? 10 : 20;
     const preloadRadius = compact ? 3 : 5;
+    const criticalFrameCount = compact ? 4 : 6;
     const concurrentLoadLimit = compact ? 2 : 4;
     const loadedFrames: Array<HTMLImageElement | undefined> = new Array(
-      FLOW_FRAME_COUNT,
+      HERO_FLOW_FRAME_COUNT,
     );
-    const frameUse = new Array<number>(FLOW_FRAME_COUNT).fill(0);
+    const frameUse = new Array<number>(HERO_FLOW_FRAME_COUNT).fill(0);
     const loadingFrames = new Set<number>();
     const queuedFrames = new Set<number>();
     const failedFrames = new Set<number>();
@@ -160,11 +156,88 @@ export function ThreadRevealHero() {
     let resizeFrameRequest: number | null = null;
     let pendingFrame = 0;
     let useCounter = 0;
+    let criticalReady = false;
+    let boundaryWarmupTimer: number | null = null;
+    let boundaryWarmupScheduled = false;
+    const boundaryPrefetchLinks: HTMLLinkElement[] = [];
+    const boundaryWarmupFrames = [
+      88,
+      92,
+      95,
+      96,
+      100,
+      104,
+      184,
+      188,
+      191,
+      192,
+      196,
+      200,
+      280,
+      287,
+    ];
 
     const isLoaded = (
       image: HTMLImageElement | undefined,
     ): image is HTMLImageElement =>
       Boolean(image?.complete && image.naturalWidth > 0);
+
+    const scheduleBoundaryWarmup = () => {
+      if (boundaryWarmupScheduled || disposed) return;
+      boundaryWarmupScheduled = true;
+      boundaryWarmupTimer = window.setTimeout(() => {
+        if (disposed) return;
+        [...new Set(boundaryWarmupFrames.map(heroFlowFramePath))].forEach(
+          (href) => {
+            const link = document.createElement("link");
+            link.rel = "prefetch";
+            link.as = "image";
+            link.href = href;
+            document.head.append(link);
+            boundaryPrefetchLinks.push(link);
+          },
+        );
+        section.setAttribute(
+          "data-flow-prefetch-count",
+          String(boundaryPrefetchLinks.length),
+        );
+      }, 180);
+    };
+
+    const onPreludeComplete = () => scheduleBoundaryWarmup();
+
+    const signalCriticalReady = () => {
+      if (
+        criticalReady ||
+        !Array.from({ length: criticalFrameCount }, (_, index) => index).every(
+          (index) => isLoaded(loadedFrames[index]),
+        )
+      ) {
+        return;
+      }
+
+      criticalReady = true;
+      section.setAttribute("data-flow-critical-ready", "true");
+      section.dispatchEvent(
+        new CustomEvent(HERO_FLOW_CRITICAL_READY_EVENT, {
+          bubbles: true,
+          detail: { count: criticalFrameCount },
+        }),
+      );
+      if (
+        ["active", "full", "short", "leaving"].includes(
+          document.documentElement.dataset.brandPreludeState ?? "",
+        )
+      ) {
+        window.addEventListener(
+          "lumiere:brand-prelude-complete",
+          onPreludeComplete,
+          { once: true },
+        );
+      } else {
+        scheduleBoundaryWarmup();
+      }
+    };
 
     const prepareContext = () => {
       // The 720p Flow source contains the real detail. A bounded backing store
@@ -198,11 +271,22 @@ export function ThreadRevealHero() {
       height: number,
       alpha = 1,
     ) => {
-      const chapter = Math.floor(index / FLOW_FRAMES_PER_CHAPTER);
+      const chapter = Math.floor(index / HERO_FLOW_FRAMES_PER_CHAPTER);
       // The wide Flow masters remain untouched. On a portrait viewport we
       // art-direct the crop toward the embroidery/model instead of chopping
       // the subject with a generic 50/50 cover crop.
-      const focalX = portrait && compact ? [0.5, 0.69, 0.64][chapter] ?? 0.5 : 0.5;
+      let focalX = 0.5;
+      if (portrait && compact) {
+        if (index >= 84 && index <= 108) {
+          focalX = 0.5 + ((index - 84) / 24) * 0.19;
+        } else if (index > 108 && index < 180) {
+          focalX = 0.69;
+        } else if (index >= 180 && index <= 204) {
+          focalX = 0.69 - ((index - 180) / 24) * 0.05;
+        } else {
+          focalX = [0.5, 0.69, 0.64][chapter] ?? 0.5;
+        }
+      }
 
       const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
       const drawWidth = image.naturalWidth * scale;
@@ -267,6 +351,7 @@ export function ThreadRevealHero() {
             if (index === 0) {
               section.setAttribute("data-flow-sequence-ready", "true");
             }
+            signalCriticalReady();
             const currentFloor = Math.floor(flowCurrentFrame.current);
             const currentCeil = Math.ceil(flowCurrentFrame.current);
             evictDecodedFrames(new Set([currentFloor, currentCeil]));
@@ -286,17 +371,25 @@ export function ThreadRevealHero() {
           failedFrames.add(index);
           if (!disposed) {
             section.setAttribute("data-flow-sequence-error", String(index));
+            if (index < criticalFrameCount) {
+              section.dispatchEvent(
+                new CustomEvent(HERO_FLOW_CRITICAL_ERROR_EVENT, {
+                  bubbles: true,
+                  detail: { index },
+                }),
+              );
+            }
           }
           pumpFrameQueue();
         };
-        image.src = FLOW_FRAME_PATH(index);
+        image.src = heroFlowFramePath(index);
       }
     };
 
     const loadFrame = (index: number, priority = false) => {
       if (
         index < 0 ||
-        index >= FLOW_FRAME_COUNT ||
+        index >= HERO_FLOW_FRAME_COUNT ||
         loadedFrames[index] ||
         loadingFrames.has(index) ||
         queuedFrames.has(index) ||
@@ -330,7 +423,7 @@ export function ThreadRevealHero() {
     const renderFrame = (requestedIndex: number) => {
       const requested = Math.max(
         0,
-        Math.min(FLOW_FRAME_COUNT - 1, requestedIndex),
+        Math.min(HERO_FLOW_FRAME_COUNT - 1, requestedIndex),
       );
       const lowerIndex = Math.floor(requested);
       const upperIndex = Math.ceil(requested);
@@ -376,13 +469,16 @@ export function ThreadRevealHero() {
 
       canvas.dataset.flowFrame = requested.toFixed(2);
       canvas.dataset.flowDrawnFrame = String(firstIndex);
+      const source = heroFlowFrameSource(firstIndex);
+      canvas.dataset.flowSourceChapter = String(source.chapterIndex + 1);
+      canvas.dataset.flowSourceFrame = String(source.sourceFrame);
       canvas.dataset.flowSmoothing = context.imageSmoothingQuality;
     };
 
     const drawFrame = (requestedIndex: number) => {
       const requested = Math.max(
         0,
-        Math.min(FLOW_FRAME_COUNT - 1, requestedIndex),
+        Math.min(HERO_FLOW_FRAME_COUNT - 1, requestedIndex),
       );
       flowCurrentFrame.current = requested;
       pendingFrame = requested;
@@ -401,6 +497,7 @@ export function ThreadRevealHero() {
     flowFrameDrawer.current = drawFrame;
     section.setAttribute("data-flow-device", compact ? "compact" : "wide");
     section.setAttribute("data-flow-cache-limit", String(decodedFrameLimit));
+    section.setAttribute("data-flow-critical-count", String(criticalFrameCount));
     canvas.dataset.flowComposition = portrait && compact ? "portrait" : "wide";
     primeFrameWindow(0);
 
@@ -420,9 +517,20 @@ export function ThreadRevealHero() {
       flowFrameDrawer.current = () => undefined;
       section.removeAttribute("data-flow-sequence-ready");
       section.removeAttribute("data-flow-sequence-error");
+      section.removeAttribute("data-flow-critical-ready");
+      section.removeAttribute("data-flow-critical-count");
+      section.removeAttribute("data-flow-prefetch-count");
       section.removeAttribute("data-flow-device");
       section.removeAttribute("data-flow-cache-limit");
       resizeObserver.disconnect();
+      window.removeEventListener(
+        "lumiere:brand-prelude-complete",
+        onPreludeComplete,
+      );
+      if (boundaryWarmupTimer !== null) {
+        window.clearTimeout(boundaryWarmupTimer);
+      }
+      boundaryPrefetchLinks.forEach((link) => link.remove());
       if (drawFrameRequest !== null) window.cancelAnimationFrame(drawFrameRequest);
       if (resizeFrameRequest !== null) {
         window.cancelAnimationFrame(resizeFrameRequest);
@@ -495,7 +603,7 @@ export function ThreadRevealHero() {
           { key: "thread", start: 0, duration: 0.3, scale: compact ? 1.18 : 1.28, x: -4, y: 1 },
           { key: "needle", start: 0.08, duration: 0.26, scale: compact ? 1.15 : 1.22, x: 4, y: -2 },
           { key: "stitch", start: 0.34, duration: 0.26, scale: compact ? 1.14 : 1.2, x: -4, y: 2 },
-          { key: "drape", start: 0.6, duration: 0.26, scale: compact ? 1.1 : 1.15, x: 3, y: -1 },
+          { key: "drape", start: 0.64, duration: 0.22, scale: compact ? 1.1 : 1.15, x: 3, y: -1 },
           { key: "reveal", start: 0.86, duration: 0.14, scale: compact ? 1.06 : 1.1, x: -2, y: 1 },
         ] as const;
 
@@ -535,7 +643,7 @@ export function ThreadRevealHero() {
           .to(
             flowPlayhead,
             {
-              frame: FLOW_FRAMES_PER_CHAPTER - 1,
+              frame: HERO_FLOW_FRAMES_PER_CHAPTER - 1,
               duration: 0.22,
               ease: "none",
               onUpdate: () => flowFrameDrawer.current(flowPlayhead.frame),
@@ -545,7 +653,7 @@ export function ThreadRevealHero() {
           .to(
             flowPlayhead,
             {
-              frame: FLOW_FRAMES_PER_CHAPTER * 2 - 1,
+              frame: HERO_FLOW_FRAMES_PER_CHAPTER * 2 - 1,
               duration: 0.22,
               ease: "none",
               onUpdate: () => flowFrameDrawer.current(flowPlayhead.frame),
@@ -555,7 +663,7 @@ export function ThreadRevealHero() {
           .to(
             flowPlayhead,
             {
-              frame: FLOW_FRAME_COUNT - 1,
+              frame: HERO_FLOW_FRAME_COUNT - 1,
               duration: 0.22,
               ease: "none",
               onUpdate: () => flowFrameDrawer.current(flowPlayhead.frame),
@@ -593,7 +701,7 @@ export function ThreadRevealHero() {
         const moments = [
           { at: 0.08, from: "thread", to: "needle", copy: "draw", index: "02" },
           { at: 0.34, from: "needle", to: "stitch", copy: "bind", index: "03" },
-          { at: 0.6, from: "stitch", to: "drape", copy: "drape", index: "04" },
+          { at: 0.64, from: "stitch", to: "drape", copy: "drape", index: "04" },
           { at: 0.86, from: "drape", to: "reveal", copy: "become", index: "05" },
         ] as const;
 
@@ -665,8 +773,15 @@ export function ThreadRevealHero() {
         );
 
         let intro: gsap.core.Timeline | null = null;
+        const waitForBrandPrelude = ["full", "short", "active", "leaving"].includes(
+          document.documentElement.dataset.brandPreludeState ?? "",
+        );
+        const startHeroIntro = () => intro?.play();
         if (window.scrollY < 12) {
-          intro = gsap.timeline({ defaults: { ease: "power3.out" } });
+          intro = gsap.timeline({
+            defaults: { ease: "power3.out" },
+            paused: waitForBrandPrelude,
+          });
           intro
             .fromTo(
               ".thread-film-copy-opening .eyebrow",
@@ -699,8 +814,19 @@ export function ThreadRevealHero() {
               0.32,
             );
         }
+        if (waitForBrandPrelude) {
+          window.addEventListener(
+            "lumiere:brand-prelude-complete",
+            startHeroIntro,
+            { once: true },
+          );
+        }
 
         return () => {
+          window.removeEventListener(
+            "lumiere:brand-prelude-complete",
+            startHeroIntro,
+          );
           intro?.kill();
           timeline.kill();
           root.current?.removeAttribute("data-motion-ready");

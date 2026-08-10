@@ -3,9 +3,12 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { SiteMotion } from "@/components/site-motion";
 import { StyleQuiz } from "@/components/style-quiz";
+import { BrandPrelude } from "@/components/brand-prelude";
+import { brandPreludeBootstrapScript } from "@/lib/brand-prelude";
 import { absoluteUrl, jsonLd, siteUrl } from "@/lib/site";
 import { StoreProvider } from "@/lib/store";
 import "./globals.css";
+import "./brand-prelude.css";
 
 const metadataBase = siteUrl;
 
@@ -66,12 +69,16 @@ const houseStructuredData = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body>
+        <script
+          dangerouslySetInnerHTML={{ __html: brandPreludeBootstrapScript() }}
+        />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: jsonLd(houseStructuredData) }}
         />
+        <BrandPrelude />
         <StoreProvider>
           <SiteMotion />
           <SiteHeader />

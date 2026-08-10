@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   assertNoHorizontalOverflow,
   observeBrowserIssues,
+  waitForBrandPrelude,
   waitForStoreHydration,
 } from "./qa-helpers";
 
@@ -68,6 +69,7 @@ test.describe("homepage cinematic choreography", () => {
     });
     await page.goto("/");
     await waitForStoreHydration(page);
+    await waitForBrandPrelude(page);
     const film = page.locator(".thread-film");
     const flowCanvas = film.locator("[data-flow-scrub] canvas");
     await expect(film).toBeVisible();
@@ -201,6 +203,7 @@ test.describe("homepage cinematic choreography", () => {
         });
         await reducedPage.goto("/");
         await waitForStoreHydration(reducedPage);
+        await waitForBrandPrelude(reducedPage);
         await reducedPage.waitForTimeout(900);
         const reducedFilm = reducedPage.locator(".thread-film");
         await expect(reducedFilm).not.toHaveAttribute(
@@ -253,6 +256,7 @@ test.describe("homepage cinematic choreography", () => {
     const browser = observeBrowserIssues(page);
     await page.goto("/");
     await waitForStoreHydration(page);
+    await waitForBrandPrelude(page);
     const stage = page.locator("[data-fashion-stage]");
     await stage.evaluate((node) => {
       document.documentElement.style.scrollBehavior = "auto";
@@ -378,6 +382,7 @@ test.describe("homepage cinematic choreography", () => {
     const browser = observeBrowserIssues(page);
     await page.goto("/");
     await waitForStoreHydration(page);
+    await waitForBrandPrelude(page);
     const skip = page.getByRole("link", { name: "Skip cinematic showcase" });
     await skip.focus();
     await page.keyboard.press("Enter");
