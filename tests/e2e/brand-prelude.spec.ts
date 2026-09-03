@@ -5,6 +5,8 @@ import {
 } from "./qa-helpers";
 
 const PRELUDE_SESSION_KEY = "lumiere:intro:v1:hero-flow-v2";
+const HERO_AUTOPLAY_SESSION_KEY = "lumiere:hero-autoplay:v1";
+const HERO_AUTOPLAY_URL_PART = "/videos/hero-autoplay-v1/";
 const HERO_FLOW_URL_PART = "/images/hero-flow-v2/";
 
 type PreludeTelemetry = {
@@ -73,10 +75,18 @@ async function scrollWithin(page: Page, selector: string, progress: number) {
 test.describe("LUMIÈRE opening prelude", () => {
   test("cold home readies the critical hero before it exits, unlocks, and skips a same-session reload", async ({
     page,
-  }) => {
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name.includes("reduced-motion"),
+      "The reduced-motion project correctly uses the dedicated static-policy contract",
+    );
     const browser = observeBrowserIssues(page);
+    const autoplayRequests: string[] = [];
     const flowRequests: string[] = [];
     page.on("request", (request) => {
+      if (request.url().includes(HERO_AUTOPLAY_URL_PART)) {
+        autoplayRequests.push(request.url());
+      }
       if (request.url().includes(HERO_FLOW_URL_PART)) {
         flowRequests.push(request.url());
       }
@@ -107,25 +117,25 @@ test.describe("LUMIÈRE opening prelude", () => {
     await expect(film).toHaveAttribute("data-flow-critical-ready", "true", {
       timeout: 10_000,
     });
+    const autoplayMedia = film.locator("[data-hero-autoplay-media]");
+    await expect(autoplayMedia).toHaveCount(1);
+    const mediaState = await autoplayMedia.evaluate((node) => {
+      const media = node as HTMLVideoElement;
+      return { currentSrc: media.currentSrc, readyState: media.readyState };
+    });
+    expect(mediaState.currentSrc).toContain(HERO_AUTOPLAY_URL_PART);
+    expect(mediaState.readyState).toBeGreaterThanOrEqual(3);
+    // A warm WebKit cache may satisfy the selected source without emitting a
+    // new page request. Readiness/currentSrc are the delivery contract; this
+    // cap still proves we never fetch both formats.
+    expect(
+      new Set(autoplayRequests.map((url) => new URL(url).pathname)).size,
+    ).toBeLessThanOrEqual(1);
+    expect(flowRequests, "Prelude must not preload the 288-frame scrub sequence").toEqual([]);
 
-    const criticalCount = Number(
-      (await film.getAttribute("data-flow-critical-count")) ?? "0",
-    );
-    expect(criticalCount).toBeGreaterThan(0);
-    const requestedCriticalFrames = new Set(
-      flowRequests
-        .map((url) =>
-          /flow-01-thread-to-stitch\/frame-(\d{3})\.webp/u.exec(url),
-        )
-        .filter((match): match is RegExpExecArray => Boolean(match))
-        .map((match) => Number(match[1]))
-        .filter((frame) => frame >= 1 && frame <= criticalCount),
-    );
-    expect(requestedCriticalFrames.size).toBe(criticalCount);
-
-    await expect(prelude).toHaveCount(0, { timeout: 4_000 });
+    await expect(prelude).toHaveCount(0, { timeout: 3_000 });
     await expect(root).toHaveAttribute("data-brand-prelude-state", "seen");
-    const unlocked = await page.evaluate(() => ({
+    const unlocked = await page.evaluate((autoplayKey) => ({
       inert: [...document.querySelectorAll<HTMLElement>(
         ".site-header, #main-content, .site-footer",
       )].some((element) => element.inert),
@@ -133,23 +143,39 @@ test.describe("LUMIÈRE opening prelude", () => {
       session: window.sessionStorage.getItem(
         "lumiere:intro:v1:hero-flow-v2",
       ),
-    }));
+      autoplaySession: window.sessionStorage.getItem(
+        autoplayKey,
+      ),
+    }), HERO_AUTOPLAY_SESSION_KEY);
     expect(unlocked.inert).toBe(false);
     expect(unlocked.overflow).not.toBe("hidden");
     expect(unlocked.session).toBe("1");
+    expect(unlocked.autoplaySession).not.toBeNull();
 
     const telemetry = await preludeTelemetry(page);
     expect(telemetry.critical).toBeDefined();
     expect(telemetry.complete).toBeDefined();
+    expect(
+      telemetry.complete ?? Number.POSITIVE_INFINITY,
+      "The dedicated prelude contract must complete within its 3s budget",
+    ).toBeLessThanOrEqual(3_000);
     expect(telemetry.critical ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(
       telemetry.complete ?? Number.NEGATIVE_INFINITY,
     );
     expect(["ready", "degraded"]).toContain(telemetry.reason);
 
+    autoplayRequests.length = 0;
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitForStoreHydration(page);
     await expect(root).toHaveAttribute("data-brand-prelude-state", "skip");
     await expect(page.locator("[data-brand-prelude]")).toBeHidden();
+    await expect(film).toHaveAttribute("data-hero-playback", "complete");
+    await expect(film.locator("[data-hero-control='replay']")).toBeVisible();
+    expect(
+      autoplayRequests,
+      "Once-per-tab return must render the final look without loading video again",
+    ).toEqual([]);
+    expect(flowRequests, "Same-tab final look must not load scrub frames").toEqual([]);
     browser.assertClean();
   });
 
@@ -175,8 +201,12 @@ test.describe("LUMIÈRE opening prelude", () => {
     page,
   }) => {
     const browser = observeBrowserIssues(page);
+    const autoplayRequests: string[] = [];
     const flowRequests: string[] = [];
     page.on("request", (request) => {
+      if (request.url().includes(HERO_AUTOPLAY_URL_PART)) {
+        autoplayRequests.push(request.url());
+      }
       if (request.url().includes(HERO_FLOW_URL_PART)) {
         flowRequests.push(request.url());
       }
@@ -196,7 +226,10 @@ test.describe("LUMIÈRE opening prelude", () => {
     await expect(root).toHaveAttribute("data-brand-prelude-state", "seen");
     await expect(film).not.toHaveAttribute("data-flow-sequence-ready", "true");
     await expect(film.locator("[data-flow-scrub] canvas")).toBeHidden();
+    await expect(film).toHaveAttribute("data-hero-playback", "static");
+    await expect(film).toHaveAttribute("data-hero-cue", "become");
     expect(await page.evaluate(() => performance.now())).toBeLessThan(2_500);
+    expect(autoplayRequests).toEqual([]);
     expect(flowRequests).toEqual([]);
 
     const telemetry = await preludeTelemetry(page);
@@ -207,8 +240,12 @@ test.describe("LUMIÈRE opening prelude", () => {
 
   test("short landscape stays static and fail-fast", async ({ page }) => {
     const browser = observeBrowserIssues(page);
+    const autoplayRequests: string[] = [];
     const flowRequests: string[] = [];
     page.on("request", (request) => {
+      if (request.url().includes(HERO_AUTOPLAY_URL_PART)) {
+        autoplayRequests.push(request.url());
+      }
       if (request.url().includes(HERO_FLOW_URL_PART)) {
         flowRequests.push(request.url());
       }
@@ -225,10 +262,14 @@ test.describe("LUMIÈRE opening prelude", () => {
       timeout: 1_800,
     });
     await expect(root).toHaveAttribute("data-brand-prelude-state", "seen");
-    await expect(page.locator(".thread-film--flow")).not.toHaveAttribute(
+    const film = page.locator(".thread-film--flow");
+    await expect(film).not.toHaveAttribute(
       "data-flow-sequence-ready",
       "true",
     );
+    await expect(film).toHaveAttribute("data-hero-playback", "static");
+    await expect(film).toHaveAttribute("data-hero-cue", "become");
+    expect(autoplayRequests).toEqual([]);
     expect(flowRequests).toEqual([]);
     expect(
       await page.evaluate(() => getComputedStyle(document.documentElement).overflow),
@@ -262,6 +303,32 @@ test.describe("LUMIÈRE opening prelude", () => {
     const film = page.locator(".thread-film--flow");
     const canvas = film.locator("[data-flow-scrub] canvas");
     await expect(film).toHaveAttribute("data-motion-ready", "true");
+    await expect(film).toHaveAttribute(
+      "data-hero-playback",
+      /^(?:autoplay|blocked)$/u,
+      { timeout: 10_000 },
+    );
+    if ((await film.getAttribute("data-hero-playback")) === "blocked") {
+      await film.locator("[data-hero-control='play']").click();
+      await expect(film).toHaveAttribute("data-hero-playback", "autoplay");
+    }
+
+    const video = film.locator("[data-hero-autoplay-media]");
+    await expect
+      .poll(
+        () => video.evaluate((node) => (node as HTMLVideoElement).currentTime),
+        { timeout: 15_000 },
+      )
+      .toBeGreaterThanOrEqual(11.1);
+    await expect
+      .poll(async () => Number(await film.getAttribute("data-autoplay-progress")))
+      .toBeGreaterThanOrEqual(0.74);
+    expect(flow03Frames).toEqual([]);
+
+    await page.keyboard.press("ArrowDown");
+    await expect(film).toHaveAttribute("data-hero-playback", "scroll", {
+      timeout: 10_000,
+    });
     await expect(film).toHaveAttribute("data-flow-sequence-ready", "true", {
       timeout: 10_000,
     });

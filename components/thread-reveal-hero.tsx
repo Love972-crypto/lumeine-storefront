@@ -1,8 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDown, ArrowRight } from "lucide-react";
-import { useEffect, useRef } from "react";
+import {
+  ArrowDown,
+  ArrowRight,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipForward,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
@@ -14,6 +21,17 @@ import {
   heroFlowFramePath,
   heroFlowFrameSource,
 } from "@/lib/hero-flow";
+import {
+  HERO_AUTOPLAY_DURATION_SECONDS,
+  HERO_AUTOPLAY_SESSION_KEY,
+  HERO_AUTOPLAY_TOP_THRESHOLD_PX,
+  heroAutoplayCueAtProgress,
+  heroAutoplayLogicalFrameAtProgress,
+  heroAutoplayStaticReason,
+  heroAutoplayTimeToProgress,
+  type HeroAutoplayCue,
+  type HeroAutoplayPlaybackState,
+} from "@/lib/hero-autoplay";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -48,12 +66,52 @@ const frames = [
   },
 ] as const;
 
+const HERO_AUTOPLAY_MEDIA_ROOT = "/videos/hero-autoplay-v1";
+const HERO_AUTOPLAY_READY_TIMEOUT_MS = 3_000;
+const HERO_HANDOFF_TIMEOUT_MS = 4_000;
+const HERO_SCROLL_READY_EVENT = "lumiere:hero-scroll-frame-ready";
+
+type HeroAutoplayActions = {
+  pause: () => void;
+  play: () => void;
+  replay: () => void;
+  skip: () => void;
+};
+
+type FrameCallbackVideo = HTMLVideoElement & {
+  cancelVideoFrameCallback?: (handle: number) => void;
+  requestVideoFrameCallback?: (
+    callback: (now: DOMHighResTimeStamp) => void,
+  ) => number;
+};
+
+const noopAutoplayActions: HeroAutoplayActions = {
+  pause: () => undefined,
+  play: () => undefined,
+  replay: () => undefined,
+  skip: () => undefined,
+};
+
 export function ThreadRevealHero() {
   const root = useRef<HTMLElement>(null);
   const sticky = useRef<HTMLDivElement>(null);
   const flowCanvas = useRef<HTMLCanvasElement>(null);
+  const autoplayVideo = useRef<HTMLVideoElement>(null);
+  const primaryHeroControl = useRef<HTMLButtonElement>(null);
   const flowFrameDrawer = useRef<(index: number) => void>(() => undefined);
   const flowCurrentFrame = useRef(0);
+  const flowHandoffReady = useRef<() => void>(() => undefined);
+  const flowHandoffError = useRef<() => void>(() => undefined);
+  const masterTimeline = useRef<gsap.core.Timeline | null>(null);
+  const masterScrollTrigger = useRef<ScrollTrigger | null>(null);
+  const autoplayActions = useRef<HeroAutoplayActions>(noopAutoplayActions);
+  const autoplayProgress = useRef(0);
+  const playbackRef = useRef<HeroAutoplayPlaybackState>("preparing");
+  const cueRef = useRef<HeroAutoplayCue>("opening");
+  const [playback, setPlayback] =
+    useState<HeroAutoplayPlaybackState>("preparing");
+  const [cue, setCue] = useState<HeroAutoplayCue>("opening");
+  const [legacySequenceEnabled, setLegacySequenceEnabled] = useState(false);
 
   useEffect(() => {
     let firstFrame: number | null = null;
@@ -126,6 +184,7 @@ export function ThreadRevealHero() {
     );
 
     if (
+      !legacySequenceEnabled ||
       !canvas ||
       !section ||
       !sequenceMotion.matches ||
@@ -140,7 +199,6 @@ export function ThreadRevealHero() {
     const portrait = window.matchMedia("(orientation: portrait)").matches;
     const decodedFrameLimit = compact ? 10 : 20;
     const preloadRadius = compact ? 3 : 5;
-    const criticalFrameCount = compact ? 4 : 6;
     const concurrentLoadLimit = compact ? 2 : 4;
     const loadedFrames: Array<HTMLImageElement | undefined> = new Array(
       HERO_FLOW_FRAME_COUNT,
@@ -156,87 +214,32 @@ export function ThreadRevealHero() {
     let resizeFrameRequest: number | null = null;
     let pendingFrame = 0;
     let useCounter = 0;
-    let criticalReady = false;
-    let boundaryWarmupTimer: number | null = null;
-    let boundaryWarmupScheduled = false;
-    const boundaryPrefetchLinks: HTMLLinkElement[] = [];
-    const boundaryWarmupFrames = [
-      88,
-      92,
-      95,
-      96,
-      100,
-      104,
-      184,
-      188,
-      191,
-      192,
-      196,
-      200,
-      280,
-      287,
-    ];
+    let handoffReady = false;
 
     const isLoaded = (
       image: HTMLImageElement | undefined,
     ): image is HTMLImageElement =>
       Boolean(image?.complete && image.naturalWidth > 0);
 
-    const scheduleBoundaryWarmup = () => {
-      if (boundaryWarmupScheduled || disposed) return;
-      boundaryWarmupScheduled = true;
-      boundaryWarmupTimer = window.setTimeout(() => {
-        if (disposed) return;
-        [...new Set(boundaryWarmupFrames.map(heroFlowFramePath))].forEach(
-          (href) => {
-            const link = document.createElement("link");
-            link.rel = "prefetch";
-            link.as = "image";
-            link.href = href;
-            document.head.append(link);
-            boundaryPrefetchLinks.push(link);
-          },
-        );
-        section.setAttribute(
-          "data-flow-prefetch-count",
-          String(boundaryPrefetchLinks.length),
-        );
-      }, 180);
-    };
-
-    const onPreludeComplete = () => scheduleBoundaryWarmup();
-
-    const signalCriticalReady = () => {
-      if (
-        criticalReady ||
-        !Array.from({ length: criticalFrameCount }, (_, index) => index).every(
-          (index) => isLoaded(loadedFrames[index]),
-        )
-      ) {
+    const signalHandoffReady = () => {
+      if (handoffReady || disposed) return;
+      const target = flowCurrentFrame.current;
+      const floor = Math.floor(target);
+      const ceil = Math.ceil(target);
+      if (!isLoaded(loadedFrames[floor]) && !isLoaded(loadedFrames[ceil])) {
         return;
       }
 
-      criticalReady = true;
-      section.setAttribute("data-flow-critical-ready", "true");
-      section.dispatchEvent(
-        new CustomEvent(HERO_FLOW_CRITICAL_READY_EVENT, {
-          bubbles: true,
-          detail: { count: criticalFrameCount },
-        }),
-      );
-      if (
-        ["active", "full", "short", "leaving"].includes(
-          document.documentElement.dataset.brandPreludeState ?? "",
-        )
-      ) {
-        window.addEventListener(
-          "lumiere:brand-prelude-complete",
-          onPreludeComplete,
-          { once: true },
+      handoffReady = true;
+      section.setAttribute("data-flow-sequence-ready", "true");
+      flowFrameDrawer.current(target);
+      window.requestAnimationFrame(() => {
+        if (disposed) return;
+        section.dispatchEvent(
+          new CustomEvent(HERO_SCROLL_READY_EVENT, { bubbles: true }),
         );
-      } else {
-        scheduleBoundaryWarmup();
-      }
+        flowHandoffReady.current();
+      });
     };
 
     const prepareContext = () => {
@@ -348,15 +351,12 @@ export function ThreadRevealHero() {
             loadingFrames.delete(index);
             loadedFrames[index] = image;
             frameUse[index] = ++useCounter;
-            if (index === 0) {
-              section.setAttribute("data-flow-sequence-ready", "true");
-            }
-            signalCriticalReady();
             const currentFloor = Math.floor(flowCurrentFrame.current);
             const currentCeil = Math.ceil(flowCurrentFrame.current);
             evictDecodedFrames(new Set([currentFloor, currentCeil]));
             if (Math.abs(index - flowCurrentFrame.current) <= 1) {
               flowFrameDrawer.current(flowCurrentFrame.current);
+              signalHandoffReady();
             }
             pumpFrameQueue();
           };
@@ -371,13 +371,9 @@ export function ThreadRevealHero() {
           failedFrames.add(index);
           if (!disposed) {
             section.setAttribute("data-flow-sequence-error", String(index));
-            if (index < criticalFrameCount) {
-              section.dispatchEvent(
-                new CustomEvent(HERO_FLOW_CRITICAL_ERROR_EVENT, {
-                  bubbles: true,
-                  detail: { index },
-                }),
-              );
+            const target = flowCurrentFrame.current;
+            if (index === Math.floor(target) || index === Math.ceil(target)) {
+              flowHandoffError.current();
             }
           }
           pumpFrameQueue();
@@ -497,9 +493,8 @@ export function ThreadRevealHero() {
     flowFrameDrawer.current = drawFrame;
     section.setAttribute("data-flow-device", compact ? "compact" : "wide");
     section.setAttribute("data-flow-cache-limit", String(decodedFrameLimit));
-    section.setAttribute("data-flow-critical-count", String(criticalFrameCount));
     canvas.dataset.flowComposition = portrait && compact ? "portrait" : "wide";
-    primeFrameWindow(0);
+    primeFrameWindow(flowCurrentFrame.current);
 
     const resizeObserver = new ResizeObserver(() => {
       if (resizeFrameRequest !== null) {
@@ -517,20 +512,9 @@ export function ThreadRevealHero() {
       flowFrameDrawer.current = () => undefined;
       section.removeAttribute("data-flow-sequence-ready");
       section.removeAttribute("data-flow-sequence-error");
-      section.removeAttribute("data-flow-critical-ready");
-      section.removeAttribute("data-flow-critical-count");
-      section.removeAttribute("data-flow-prefetch-count");
       section.removeAttribute("data-flow-device");
       section.removeAttribute("data-flow-cache-limit");
       resizeObserver.disconnect();
-      window.removeEventListener(
-        "lumiere:brand-prelude-complete",
-        onPreludeComplete,
-      );
-      if (boundaryWarmupTimer !== null) {
-        window.clearTimeout(boundaryWarmupTimer);
-      }
-      boundaryPrefetchLinks.forEach((link) => link.remove());
       if (drawFrameRequest !== null) window.cancelAnimationFrame(drawFrameRequest);
       if (resizeFrameRequest !== null) {
         window.cancelAnimationFrame(resizeFrameRequest);
@@ -539,7 +523,7 @@ export function ThreadRevealHero() {
         image?.removeAttribute("src");
       });
     };
-  }, []);
+  }, [legacySequenceEnabled]);
 
   useGSAP(
     () => {
@@ -548,8 +532,8 @@ export function ThreadRevealHero() {
       media.add("(prefers-reduced-motion: no-preference)", () => {
         const coarse = window.matchMedia("(pointer: coarse)").matches;
         const compact = window.matchMedia("(max-width: 820px)").matches;
-        const incomingScale = compact ? 1.16 : 1.24;
-        const incomingInset = compact ? "inset(100% 0% 0% 0%)" : "inset(0% 100% 0% 0%)";
+        const incomingScale = compact ? 1.12 : 1.18;
+        const incomingInset = "inset(100% 0% 0% 0%)";
         const scrollDistance = () =>
           `+=${Math.max(
             1,
@@ -558,27 +542,6 @@ export function ThreadRevealHero() {
           )}`;
 
         root.current?.setAttribute("data-motion-ready", "true");
-        const timeline = gsap.timeline({
-          scrollTrigger: {
-            trigger: root.current,
-            start: "top top",
-            end: scrollDistance,
-            // Distance creates the deliberate pace; this small catch-up only
-            // smooths uneven wheel/touch events without hijacking native scroll.
-            scrub: coarse ? 0.34 : 0.68,
-            fastScrollEnd: false,
-            invalidateOnRefresh: true,
-            onUpdate: (self) => {
-              if (self.progress >= 0.985) {
-                root.current?.setAttribute("data-flow-complete", "true");
-              } else {
-                root.current?.removeAttribute("data-flow-complete");
-              }
-            },
-          },
-          defaults: { ease: "none" },
-        });
-
         gsap.set("[data-film-frame]:not([data-film-frame='thread'])", {
           autoAlpha: 0,
           scale: incomingScale,
@@ -586,39 +549,41 @@ export function ThreadRevealHero() {
         });
         gsap.set("[data-film-copy]:not([data-film-copy='opening'])", {
           autoAlpha: 0,
-          y: 34,
+          clipPath: incomingInset,
+          y: 30,
+        });
+        gsap.set("[data-film-copy='opening']", {
+          autoAlpha: 1,
+          clipPath: "inset(0% 0% 0% 0%)",
+          y: 0,
         });
         gsap.set("[data-thread-segment]", { scaleX: 0 });
-        gsap.set("[data-film-index]:not([data-film-index='01'])", { autoAlpha: 0 });
-        gsap.set("[data-film-sweep]", { xPercent: -135, autoAlpha: compact ? 0.22 : 0.34 });
-
-        const flowPlayhead = { frame: 0 };
+        gsap.set("[data-film-index]:not([data-film-index='01'])", {
+          autoAlpha: 0,
+        });
+        gsap.set("[data-film-index='01']", { autoAlpha: 1 });
+        gsap.set("[data-film-sweep]", {
+          xPercent: -135,
+          autoAlpha: compact ? 0.22 : 0.34,
+        });
         gsap.set("[data-flow-scrub]", {
-          scale: compact ? 1.006 : 1.018,
-          xPercent: 0,
+          autoAlpha: 1,
+          scale: compact ? 1.004 : 1.012,
           transformOrigin: "50% 50%",
         });
+        gsap.set("[data-hero-autoplay-media]", { autoAlpha: 1 });
 
-        const frameMoves = [
-          { key: "thread", start: 0, duration: 0.3, scale: compact ? 1.18 : 1.28, x: -4, y: 1 },
-          { key: "needle", start: 0.08, duration: 0.26, scale: compact ? 1.15 : 1.22, x: 4, y: -2 },
-          { key: "stitch", start: 0.34, duration: 0.26, scale: compact ? 1.14 : 1.2, x: -4, y: 2 },
-          { key: "drape", start: 0.64, duration: 0.22, scale: compact ? 1.1 : 1.15, x: 3, y: -1 },
-          { key: "reveal", start: 0.86, duration: 0.14, scale: compact ? 1.06 : 1.1, x: -2, y: 1 },
-        ] as const;
-
-        frameMoves.forEach((move) => {
-          gsap.set(
-            `[data-film-frame='${move.key}'] .thread-film-picture--primary`,
-            { scale: move.scale, xPercent: move.x, yPercent: move.y },
-          );
+        const timeline = gsap.timeline({
+          defaults: { ease: "none" },
+          paused: true,
         });
+        const flowPlayhead = { frame: 0 };
 
         timeline
           .fromTo(
             ".thread-film-frames",
-            { scale: 1.07, xPercent: -2.2 },
-            { scale: 0.99, xPercent: 2.2, duration: 1 },
+            { scale: 1.045, xPercent: -1.4 },
+            { scale: 1, xPercent: 1.4, duration: 1 },
             0,
           )
           .fromTo(
@@ -637,61 +602,57 @@ export function ThreadRevealHero() {
             "[data-film-sweep]",
             { xPercent: 135, autoAlpha: compact ? 0.14 : 0.24, duration: 1 },
             0,
-          );
-
-        timeline
+          )
           .to(
             flowPlayhead,
             {
               frame: HERO_FLOW_FRAMES_PER_CHAPTER - 1,
-              duration: 0.22,
-              ease: "none",
+              duration: 0.3,
               onUpdate: () => flowFrameDrawer.current(flowPlayhead.frame),
             },
-            0.08,
+            0,
           )
           .to(
             flowPlayhead,
             {
               frame: HERO_FLOW_FRAMES_PER_CHAPTER * 2 - 1,
-              duration: 0.22,
-              ease: "none",
+              duration: 0.3,
               onUpdate: () => flowFrameDrawer.current(flowPlayhead.frame),
             },
-            0.36,
+            0.3,
           )
           .to(
             flowPlayhead,
             {
               frame: HERO_FLOW_FRAME_COUNT - 1,
-              duration: 0.22,
-              ease: "none",
+              duration: 0.3,
               onUpdate: () => flowFrameDrawer.current(flowPlayhead.frame),
             },
-            0.64,
+            0.6,
           )
-          .to(
-            "[data-flow-scrub]",
-            {
-              scale: 1,
-              xPercent: 0,
-              duration: 0.86,
-            },
-            0,
-          )
-          .to(
-            "[data-flow-scrub]",
-            { autoAlpha: 0, duration: 0.07 },
-            0.86,
-          );
+          .to("[data-flow-scrub]", { scale: 1, duration: 0.9 }, 0)
+          .to("[data-flow-scrub]", { autoAlpha: 0, duration: 0.04 }, 0.89)
+          .to("[data-hero-autoplay-media]", { autoAlpha: 0, duration: 0.03 }, 0.89);
+
+        const frameMoves = [
+          { key: "thread", start: 0, duration: 0.3, scale: compact ? 1.13 : 1.2, x: -3, y: 1 },
+          { key: "needle", start: 0.08, duration: 0.22, scale: compact ? 1.11 : 1.17, x: 3, y: -2 },
+          { key: "stitch", start: 0.3, duration: 0.3, scale: compact ? 1.1 : 1.15, x: -3, y: 2 },
+          { key: "drape", start: 0.6, duration: 0.3, scale: compact ? 1.07 : 1.11, x: 2, y: -1 },
+          { key: "reveal", start: 0.9, duration: 0.1, scale: compact ? 1.04 : 1.07, x: -1, y: 1 },
+        ] as const;
 
         frameMoves.forEach((move) => {
+          gsap.set(
+            `[data-film-frame='${move.key}'] .thread-film-picture--primary`,
+            { scale: move.scale, xPercent: move.x, yPercent: move.y },
+          );
           timeline.to(
             `[data-film-frame='${move.key}'] .thread-film-picture--primary`,
             {
               scale: 1.01,
-              xPercent: move.x * -0.32,
-              yPercent: move.y * -0.2,
+              xPercent: move.x * -0.24,
+              yPercent: move.y * -0.18,
               duration: move.duration,
             },
             move.start,
@@ -700,17 +661,12 @@ export function ThreadRevealHero() {
 
         const moments = [
           { at: 0.08, from: "thread", to: "needle", copy: "draw", index: "02" },
-          { at: 0.34, from: "needle", to: "stitch", copy: "bind", index: "03" },
-          { at: 0.64, from: "stitch", to: "drape", copy: "drape", index: "04" },
-          { at: 0.86, from: "drape", to: "reveal", copy: "become", index: "05" },
+          { at: 0.3, from: "needle", to: "stitch", copy: "bind", index: "03" },
+          { at: 0.6, from: "stitch", to: "drape", copy: "drape", index: "04" },
+          { at: 0.9, from: "drape", to: "reveal", copy: "become", index: "05" },
         ] as const;
 
-        timeline.to(
-          "[data-film-frame='thread']",
-          { scale: 0.98, duration: 0.18 },
-          0,
-        );
-
+        timeline.to("[data-film-frame='thread']", { scale: 0.985, duration: 0.18 }, 0);
         moments.forEach((moment, index) => {
           const previousCopy = index === 0 ? "opening" : moments[index - 1].copy;
           const previousIndex = index === 0 ? "01" : moments[index - 1].index;
@@ -718,7 +674,7 @@ export function ThreadRevealHero() {
           timeline
             .to(
               `[data-film-frame='${moment.from}']`,
-              { autoAlpha: 0, scale: 0.9, duration: 0.055 },
+              { autoAlpha: 0, scale: 0.94, duration: 0.035 },
               moment.at,
             )
             .fromTo(
@@ -727,108 +683,96 @@ export function ThreadRevealHero() {
                 autoAlpha: 0,
                 scale: incomingScale,
                 clipPath: incomingInset,
-                xPercent: compact ? 0 : index % 2 === 0 ? 1.2 : -1.2,
               },
               {
                 autoAlpha: 1,
                 scale: 1,
                 clipPath: "inset(0% 0% 0% 0%)",
-                xPercent: 0,
-                duration: 0.075,
+                duration: 0.05,
               },
               moment.at,
             )
             .to(
               `[data-film-copy='${previousCopy}']`,
-              { autoAlpha: 0, y: -28, duration: 0.035 },
+              {
+                autoAlpha: 0,
+                clipPath: "inset(0% 0% 100% 0%)",
+                y: -24,
+                duration: 0.02,
+              },
               moment.at,
             )
             .fromTo(
               `[data-film-copy='${moment.copy}']`,
-              { autoAlpha: 0, y: 34 },
-              { autoAlpha: 1, y: 0, duration: 0.06 },
-              moment.at + 0.02,
+              {
+                autoAlpha: 0,
+                clipPath: "inset(100% 0% 0% 0%)",
+                y: 30,
+              },
+              {
+                autoAlpha: 1,
+                clipPath: "inset(0% 0% 0% 0%)",
+                y: 0,
+                duration: 0.032,
+              },
+              moment.at + 0.008,
             )
             .to(
               `[data-film-index='${previousIndex}']`,
-              { autoAlpha: 0, duration: 0.05 },
+              { autoAlpha: 0, duration: 0.02 },
               moment.at,
             )
             .to(
               `[data-film-index='${moment.index}']`,
-              { autoAlpha: 1, duration: 0.05 },
-              moment.at + 0.03,
+              { autoAlpha: 1, duration: 0.024 },
+              moment.at + 0.008,
             )
             .to(
               `[data-thread-segment='${index + 1}']`,
-              { scaleX: 1, duration: 0.08 },
-              moment.at - 0.04,
+              { scaleX: 1, duration: 0.055 },
+              Math.max(0, moment.at - 0.028),
             );
         });
+        timeline.to("[data-film-frame='reveal']", { scale: 1.01, duration: 0.1 }, 0.9);
 
-        timeline.to(
-          "[data-film-frame='reveal']",
-          { scale: 1.015, duration: 0.14 },
-          0.86,
-        );
-
-        let intro: gsap.core.Timeline | null = null;
-        const waitForBrandPrelude = ["full", "short", "active", "leaving"].includes(
-          document.documentElement.dataset.brandPreludeState ?? "",
-        );
-        const startHeroIntro = () => intro?.play();
-        if (window.scrollY < 12) {
-          intro = gsap.timeline({
-            defaults: { ease: "power3.out" },
-            paused: waitForBrandPrelude,
-          });
-          intro
-            .fromTo(
-              ".thread-film-copy-opening .eyebrow",
-              { autoAlpha: 0, y: 18 },
-              { autoAlpha: 1, y: 0, duration: 0.55 },
-              0.12,
-            )
-            .fromTo(
-              "#film-title",
-              { autoAlpha: 0, y: 72, clipPath: "inset(0 0 100% 0)" },
-              { autoAlpha: 1, y: 0, clipPath: "inset(0 0 0% 0)", duration: 1.05 },
-              0.2,
-            )
-            .fromTo(
-              ".thread-scroll-cue",
-              { autoAlpha: 0, y: 16 },
-              { autoAlpha: 1, y: 0, duration: 0.55 },
-              0.88,
-            )
-            .fromTo(
-              "[data-film-frame='thread'] .thread-film-picture--primary",
-              { scale: compact ? 1.34 : 1.52, xPercent: -8, yPercent: 3 },
-              { scale: compact ? 1.24 : 1.38, xPercent: -6, yPercent: 2, duration: 1.9, ease: "power2.out" },
-              0,
-            )
-            .fromTo(
-              ".living-thread",
-              { autoAlpha: 0 },
-              { autoAlpha: 1, duration: 0.9 },
-              0.32,
+        const trigger = ScrollTrigger.create({
+          animation: timeline,
+          trigger: root.current,
+          start: "top top",
+          end: scrollDistance,
+          scrub: coarse ? 0.34 : 0.68,
+          fastScrollEnd: false,
+          invalidateOnRefresh: true,
+          onUpdate: (self) => {
+            if (playbackRef.current !== "scroll") return;
+            const progress = self.progress;
+            autoplayProgress.current = progress;
+            root.current?.setAttribute(
+              "data-autoplay-progress",
+              progress.toFixed(4),
             );
-        }
-        if (waitForBrandPrelude) {
-          window.addEventListener(
-            "lumiere:brand-prelude-complete",
-            startHeroIntro,
-            { once: true },
-          );
-        }
+            const nextCue = heroAutoplayCueAtProgress(progress);
+            if (nextCue !== cueRef.current) {
+              cueRef.current = nextCue;
+              setCue(nextCue);
+            }
+            if (progress >= 0.985) {
+              root.current?.setAttribute("data-flow-complete", "true");
+            } else {
+              root.current?.removeAttribute("data-flow-complete");
+            }
+          },
+        });
+        trigger.disable(false, false);
+        masterTimeline.current = timeline;
+        masterScrollTrigger.current = trigger;
+        timeline.progress(autoplayProgress.current, false);
 
         return () => {
-          window.removeEventListener(
-            "lumiere:brand-prelude-complete",
-            startHeroIntro,
-          );
-          intro?.kill();
+          trigger.kill(false);
           timeline.kill();
+          masterTimeline.current = null;
+          masterScrollTrigger.current = null;
           root.current?.removeAttribute("data-motion-ready");
           root.current?.removeAttribute("data-flow-complete");
         };
@@ -839,11 +783,710 @@ export function ThreadRevealHero() {
     { scope: root },
   );
 
+  useEffect(() => {
+    const section = root.current;
+    const video = autoplayVideo.current as FrameCallbackVideo | null;
+    if (!section || !video) return;
+
+    const sources = Array.from(video.querySelectorAll<HTMLSourceElement>("source[data-src]"));
+    const activeSources = sources.filter(
+      (source) => !source.media || window.matchMedia(source.media).matches,
+    );
+    const connection = (
+      navigator as Navigator & {
+        connection?: { effectiveType?: string; saveData?: boolean };
+      }
+    ).connection;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const reducedTransparency = window.matchMedia(
+      "(prefers-reduced-transparency: reduce)",
+    );
+    const forcedColors = window.matchMedia("(forced-colors: active)");
+    const shortLandscape = window.matchMedia(
+      "(max-height: 600px) and (orientation: landscape)",
+    );
+    const staticReason = heroAutoplayStaticReason({
+      effectiveType: connection?.effectiveType,
+      forcedColors: forcedColors.matches,
+      prefersReducedMotion: reducedMotion.matches,
+      prefersReducedTransparency: reducedTransparency.matches,
+      saveData: Boolean(connection?.saveData),
+      shortLandscape: shortLandscape.matches,
+    });
+    const navigation = performance.getEntriesByType(
+      "navigation",
+    )[0] as PerformanceNavigationTiming | undefined;
+    let sessionPlayed = false;
+    try {
+      sessionPlayed =
+        window.sessionStorage.getItem(HERO_AUTOPLAY_SESSION_KEY) === "1";
+    } catch {
+      // Storage can be denied in a private context; the bounded runtime still works.
+    }
+
+    let disposed = false;
+    let mediaRequested = false;
+    let mediaReady = false;
+    let readinessExpired = false;
+    let manualPlayRequested = false;
+    let userPaused = false;
+    let autoPaused = false;
+    let handoffPending = false;
+    let handoffTimeout: number | null = null;
+    let readinessTimeout: number | null = null;
+    let sourceFailures = 0;
+    let frameCallback: number | null = null;
+    let animationFrame: number | null = null;
+    let mediaClockWatchdog: number | null = null;
+    let lastMediaClockSample = performance.now();
+    let touchStartY: number | null = null;
+    let pendingHandoff:
+      | { delta: number; progress: number }
+      | null = null;
+    const preludeStates = ["active", "full", "short", "leaving"];
+    let preludeReady = !preludeStates.includes(
+      document.documentElement.dataset.brandPreludeState ?? "",
+    );
+
+    const setPlaybackState = (next: HeroAutoplayPlaybackState) => {
+      if (disposed) return;
+      playbackRef.current = next;
+      section.dataset.heroPlayback = next;
+      setPlayback(next);
+    };
+
+    const setProgress = (progress: number) => {
+      const nextProgress = Math.max(0, Math.min(1, progress));
+      autoplayProgress.current = nextProgress;
+      section.dataset.autoplayProgress = nextProgress.toFixed(4);
+      masterTimeline.current?.progress(nextProgress, false);
+      const nextCue = heroAutoplayCueAtProgress(nextProgress);
+      section.dataset.heroCue = nextCue;
+      if (nextCue !== cueRef.current) {
+        cueRef.current = nextCue;
+        setCue(nextCue);
+        section.dispatchEvent(
+          new CustomEvent("lumiere:hero-cue-change", {
+            bubbles: true,
+            detail: {
+              cue: nextCue,
+              mediaTime: video.currentTime,
+              progress: nextProgress,
+            },
+          }),
+        );
+      }
+    };
+
+    const rememberPlayback = () => {
+      try {
+        window.sessionStorage.setItem(HERO_AUTOPLAY_SESSION_KEY, "1");
+      } catch {
+        // Session-only replay policy degrades safely when storage is denied.
+      }
+    };
+
+    const cancelFrameSync = () => {
+      if (frameCallback !== null && video.cancelVideoFrameCallback) {
+        video.cancelVideoFrameCallback(frameCallback);
+      }
+      if (animationFrame !== null) {
+        window.cancelAnimationFrame(animationFrame);
+      }
+      if (mediaClockWatchdog !== null) {
+        window.clearInterval(mediaClockWatchdog);
+      }
+      frameCallback = null;
+      animationFrame = null;
+      mediaClockWatchdog = null;
+    };
+
+    const syncToMedia = () => {
+      if (disposed) return;
+      lastMediaClockSample = performance.now();
+      setProgress(heroAutoplayTimeToProgress(video.currentTime));
+    };
+
+    const scheduleFrameSync = () => {
+      cancelFrameSync();
+      // WebKit can expose requestVideoFrameCallback yet deliver it too slowly
+      // while the tab is under capture/trace pressure. A tiny rAF watchdog
+      // samples the same media clock, keeping copy/index drift well below the
+      // 150ms contract without inventing a second timeline.
+      const animationTick = () => {
+        animationFrame = null;
+        syncToMedia();
+        if (!video.paused && !video.ended) {
+          animationFrame = window.requestAnimationFrame(animationTick);
+        }
+      };
+      animationFrame = window.requestAnimationFrame(animationTick);
+
+      if (video.requestVideoFrameCallback) {
+        const videoFrameTick = () => {
+          frameCallback = null;
+          syncToMedia();
+          if (!video.paused && !video.ended) {
+            frameCallback = video.requestVideoFrameCallback?.(videoFrameTick) ?? null;
+          }
+        };
+        frameCallback = video.requestVideoFrameCallback(videoFrameTick);
+      }
+
+      // Safari can temporarily defer both frame callbacks when a visually
+      // identical held frame is being recorded or composited. This watchdog
+      // never advances its own clock; it only samples video.currentTime when
+      // the presentation callbacks have been quiet, preserving pause/buffer
+      // synchronization while keeping chapter copy within its cue budget.
+      mediaClockWatchdog = window.setInterval(() => {
+        if (
+          !video.paused &&
+          !video.ended &&
+          performance.now() - lastMediaClockSample >= 50
+        ) {
+          syncToMedia();
+        }
+      }, 50);
+    };
+
+    const disableScrollScrub = () => {
+      masterScrollTrigger.current?.disable(false, false);
+    };
+
+    const settleFinal = (
+      state: Extract<HeroAutoplayPlaybackState, "complete" | "static" | "error">,
+    ) => {
+      cancelFrameSync();
+      if (readinessTimeout !== null) window.clearTimeout(readinessTimeout);
+      readinessTimeout = null;
+      video.pause();
+      disableScrollScrub();
+      setLegacySequenceEnabled(false);
+      section.removeAttribute("data-handoff-pending");
+      section.removeAttribute("data-handoff-ready");
+      section.setAttribute("data-flow-complete", "true");
+      setProgress(1);
+      setPlaybackState(state);
+    };
+
+    const completeAutoplay = () => {
+      rememberPlayback();
+      settleFinal("complete");
+    };
+
+    const signalMediaReady = () => {
+      if (section.dataset.flowCriticalReady === "true") return;
+      section.dataset.flowCriticalReady = "true";
+      section.dispatchEvent(
+        new CustomEvent(HERO_FLOW_CRITICAL_READY_EVENT, {
+          bubbles: true,
+          detail: { count: 1, media: "autoplay" },
+        }),
+      );
+    };
+
+    const signalMediaError = (reason: string) => {
+      section.dataset.heroMediaError = reason;
+      section.dispatchEvent(
+        new CustomEvent(HERO_FLOW_CRITICAL_ERROR_EVENT, {
+          bubbles: true,
+          detail: { reason },
+        }),
+      );
+    };
+
+    const startPlayback = async () => {
+      const explicitPlay = manualPlayRequested;
+      if (
+        disposed ||
+        (!mediaReady && !explicitPlay) ||
+        !preludeReady ||
+        document.visibilityState !== "visible" ||
+        (!explicitPlay && readinessExpired)
+      ) {
+        return;
+      }
+
+      manualPlayRequested = false;
+      userPaused = false;
+      autoPaused = false;
+      section.removeAttribute("data-hero-buffering");
+      rememberPlayback();
+      try {
+        video.muted = true;
+        await video.play();
+        if (disposed) return;
+        setPlaybackState("autoplay");
+        scheduleFrameSync();
+      } catch {
+        if (disposed) return;
+        cancelFrameSync();
+        setPlaybackState("blocked");
+        section.dataset.heroMediaError = "autoplay-rejected";
+      }
+    };
+
+    const maybeStartPlayback = () => {
+      if (
+        playbackRef.current === "preparing" ||
+        (playbackRef.current === "blocked" && manualPlayRequested)
+      ) {
+        void startPlayback();
+      }
+    };
+
+    const requestMedia = () => {
+      if (mediaRequested || disposed || staticReason) return;
+      mediaRequested = true;
+      readinessExpired = false;
+      section.dataset.heroMediaRequested = "true";
+      const compactPortrait = window.matchMedia(
+        "(max-width: 820px) and (orientation: portrait)",
+      ).matches;
+      video.poster = compactPortrait ? frames[0].mobile : frames[0].desktop;
+      sources.forEach((source) => {
+        const value = source.dataset.src;
+        if (value) source.src = value;
+      });
+      video.load();
+      readinessTimeout = window.setTimeout(() => {
+        if (disposed || mediaReady) return;
+        readinessExpired = true;
+        setPlaybackState("blocked");
+        signalMediaError("readiness-timeout");
+      }, HERO_AUTOPLAY_READY_TIMEOUT_MS);
+    };
+
+    const enableScrollAtHandoff = () => {
+      if (disposed || !pendingHandoff) return;
+      const { delta, progress } = pendingHandoff;
+      pendingHandoff = null;
+      if (handoffTimeout !== null) window.clearTimeout(handoffTimeout);
+      handoffTimeout = null;
+      section.removeAttribute("data-handoff-pending");
+      const trigger = masterScrollTrigger.current;
+      if (!trigger) {
+        settleFinal("error");
+        return;
+      }
+
+      // Map against the actual sticky geometry, not a disabled trigger's
+      // cached range. This is stable across mobile address-bar and font shifts.
+      const sectionTop = section.getBoundingClientRect().top + window.scrollY;
+      const travel = Math.max(
+        1,
+        section.offsetHeight - (sticky.current?.offsetHeight ?? window.innerHeight),
+      );
+      const target = sectionTop + progress * travel;
+      const previousRootScrollBehavior =
+        document.documentElement.style.scrollBehavior;
+      const previousBodyScrollBehavior = document.body.style.scrollBehavior;
+      document.documentElement.style.scrollBehavior = "auto";
+      document.body.style.scrollBehavior = "auto";
+      trigger.enable(false, true);
+      window.scrollTo({ behavior: "auto", top: target });
+      trigger.update();
+      trigger.getTween()?.progress(1);
+      // Refreshing a formerly disabled trigger may briefly sample scroll zero.
+      // Restore the decoded handoff point before the video is allowed to fade.
+      setProgress(progress);
+      flowCurrentFrame.current = heroAutoplayLogicalFrameAtProgress(progress);
+      flowFrameDrawer.current(flowCurrentFrame.current);
+      section.setAttribute("data-handoff-ready", "true");
+      setPlaybackState("scroll");
+      window.requestAnimationFrame(() => {
+        if (disposed || playbackRef.current !== "scroll") {
+          document.documentElement.style.scrollBehavior =
+            previousRootScrollBehavior;
+          document.body.style.scrollBehavior = previousBodyScrollBehavior;
+          return;
+        }
+        const boundedDelta = Math.max(
+          -window.innerHeight * 0.08,
+          Math.min(window.innerHeight * 0.08, delta),
+        );
+        window.scrollTo({
+          behavior: "auto",
+          top: Math.max(0, target + boundedDelta),
+        });
+        ScrollTrigger.update();
+        trigger.getTween()?.progress(1);
+        const physicalProgress = Math.max(
+          0,
+          Math.min(1, (window.scrollY - sectionTop) / travel),
+        );
+        setProgress(physicalProgress);
+        flowCurrentFrame.current =
+          heroAutoplayLogicalFrameAtProgress(physicalProgress);
+        flowFrameDrawer.current(flowCurrentFrame.current);
+        window.requestAnimationFrame(() => {
+          document.documentElement.style.scrollBehavior =
+            previousRootScrollBehavior;
+          document.body.style.scrollBehavior = previousBodyScrollBehavior;
+        });
+      });
+    };
+
+    const beginScrollHandoff = (delta: number) => {
+      if (
+        disposed ||
+        handoffPending ||
+        !preludeReady ||
+        ["scroll", "complete", "static", "error"].includes(
+          playbackRef.current,
+        )
+      ) {
+        return;
+      }
+
+      handoffPending = true;
+      rememberPlayback();
+      cancelFrameSync();
+      video.pause();
+      const progress = video.readyState > 0
+        ? heroAutoplayTimeToProgress(video.currentTime)
+        : autoplayProgress.current;
+      setProgress(progress);
+      flowCurrentFrame.current = heroAutoplayLogicalFrameAtProgress(progress);
+      pendingHandoff = { delta, progress };
+      section.dataset.handoffPending = "true";
+      setPlaybackState("paused");
+      flowHandoffReady.current = enableScrollAtHandoff;
+      flowHandoffError.current = () => settleFinal("error");
+      setLegacySequenceEnabled(true);
+      handoffTimeout = window.setTimeout(() => {
+        if (disposed || !handoffPending) return;
+        signalMediaError("handoff-timeout");
+        settleFinal("error");
+      }, HERO_HANDOFF_TIMEOUT_MS);
+    };
+
+    const pausePlayback = () => {
+      if (playbackRef.current !== "autoplay") return;
+      userPaused = true;
+      autoPaused = false;
+      cancelFrameSync();
+      video.pause();
+      syncToMedia();
+      setPlaybackState("paused");
+    };
+
+    const resumePlayback = async (automatic = false) => {
+      if (!mediaReady || disposed) return;
+      if (!automatic) userPaused = false;
+      if (automatic && userPaused) return;
+      try {
+        await video.play();
+        if (disposed) return;
+        autoPaused = false;
+        setPlaybackState("autoplay");
+        scheduleFrameSync();
+      } catch {
+        if (!disposed) setPlaybackState("blocked");
+      }
+    };
+
+    const playOrResume = () => {
+      if (playbackRef.current === "paused" && mediaReady) {
+        void resumePlayback(false);
+        return;
+      }
+      manualPlayRequested = true;
+      readinessExpired = false;
+      setPlaybackState("preparing");
+      if (!mediaRequested) requestMedia();
+      maybeStartPlayback();
+    };
+
+    const replay = () => {
+      if (staticReason || disposed) return;
+      disableScrollScrub();
+      setLegacySequenceEnabled(false);
+      section.removeAttribute("data-flow-complete");
+      section.removeAttribute("data-handoff-ready");
+      section.removeAttribute("data-handoff-pending");
+      video.currentTime = 0;
+      setProgress(0);
+      manualPlayRequested = true;
+      readinessExpired = false;
+      preludeReady = true;
+      setPlaybackState("preparing");
+      if (!mediaRequested) requestMedia();
+      if (mediaReady) maybeStartPlayback();
+    };
+
+    const skip = () => {
+      rememberPlayback();
+      completeAutoplay();
+    };
+
+    autoplayActions.current = {
+      pause: pausePlayback,
+      play: playOrResume,
+      replay,
+      skip,
+    };
+
+    const onCanPlay = () => {
+      mediaReady = true;
+      const revealImages = Array.from(
+        section.querySelectorAll<HTMLImageElement>(
+          "[data-film-frame='reveal'] img",
+        ),
+      );
+      void Promise.allSettled(
+        revealImages.map((image) =>
+          typeof image.decode === "function" ? image.decode() : Promise.resolve(),
+        ),
+      );
+      if (readinessTimeout !== null) window.clearTimeout(readinessTimeout);
+      readinessTimeout = null;
+      signalMediaReady();
+      maybeStartPlayback();
+    };
+    const onMediaError = () => {
+      // Empty, deliberately dormant <source data-src> elements can emit an
+      // asynchronous media error in WebKit. Static accessibility/data-saving
+      // policy is already a successful terminal state, never a media failure.
+      if (
+        disposed ||
+        staticReason ||
+        playbackRef.current === "static" ||
+        playbackRef.current === "complete"
+      ) {
+        return;
+      }
+      signalMediaError("media-error");
+      settleFinal("error");
+    };
+    const onSourceError = () => {
+      if (
+        disposed ||
+        staticReason ||
+        playbackRef.current === "static" ||
+        playbackRef.current === "complete"
+      ) {
+        return;
+      }
+      sourceFailures += 1;
+      if (sourceFailures >= Math.max(1, activeSources.length)) {
+        onMediaError();
+      }
+    };
+    const onLoadedMetadata = () => {
+      if (
+        Number.isFinite(video.duration) &&
+        Math.abs(video.duration - HERO_AUTOPLAY_DURATION_SECONDS) > 0.2
+      ) {
+        signalMediaError("invalid-duration");
+        settleFinal("error");
+      }
+    };
+    const onWaiting = () => section.setAttribute("data-hero-buffering", "true");
+    const onPlaying = () => section.removeAttribute("data-hero-buffering");
+    const onEnded = () => completeAutoplay();
+    const onTimeUpdate = () => syncToMedia();
+    video.addEventListener("canplay", onCanPlay);
+    video.addEventListener("error", onMediaError);
+    video.addEventListener("loadedmetadata", onLoadedMetadata);
+    video.addEventListener("waiting", onWaiting);
+    video.addEventListener("playing", onPlaying);
+    video.addEventListener("ended", onEnded);
+    video.addEventListener("timeupdate", onTimeUpdate);
+    activeSources.forEach((source) => {
+      source.addEventListener("error", onSourceError);
+    });
+
+    const onPreludeComplete = () => {
+      preludeReady = true;
+      maybeStartPlayback();
+    };
+    window.addEventListener(
+      "lumiere:brand-prelude-complete",
+      onPreludeComplete,
+    );
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        if (playbackRef.current === "autoplay" && !userPaused) {
+          autoPaused = true;
+          cancelFrameSync();
+          video.pause();
+          setPlaybackState("paused");
+        }
+        return;
+      }
+      if (autoPaused && !userPaused) void resumePlayback(true);
+      else maybeStartPlayback();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    const visibilityObserver = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry) return;
+        if (!entry.isIntersecting && playbackRef.current === "autoplay") {
+          autoPaused = true;
+          cancelFrameSync();
+          video.pause();
+          setPlaybackState("paused");
+        } else if (entry.isIntersecting && autoPaused && !userPaused) {
+          void resumePlayback(true);
+        }
+      },
+      { threshold: 0.12 },
+    );
+    visibilityObserver.observe(section);
+
+    const targetsHeroControl = (target: EventTarget | null) =>
+      target instanceof Element && Boolean(target.closest("[data-hero-controls]"));
+    const onWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) < 1 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+        return;
+      }
+      if (targetsHeroControl(event.target)) return;
+      if (["preparing", "autoplay", "paused", "blocked"].includes(playbackRef.current)) {
+        event.preventDefault();
+        beginScrollHandoff(event.deltaY);
+      }
+    };
+    const onTouchStart = (event: TouchEvent) => {
+      if (targetsHeroControl(event.target)) {
+        touchStartY = null;
+        return;
+      }
+      touchStartY = event.touches[0]?.clientY ?? null;
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      const currentY = event.touches[0]?.clientY;
+      if (touchStartY === null || currentY === undefined) return;
+      const delta = touchStartY - currentY;
+      if (Math.abs(delta) < 8) return;
+      if (["preparing", "autoplay", "paused", "blocked"].includes(playbackRef.current)) {
+        event.preventDefault();
+        touchStartY = null;
+        beginScrollHandoff(delta * 2.4);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.matches("input, textarea, select, button, a, [contenteditable='true']")
+      ) {
+        return;
+      }
+      const deltas: Record<string, number> = {
+        ArrowDown: window.innerHeight * 0.34,
+        ArrowUp: window.innerHeight * -0.34,
+        PageDown: window.innerHeight * 0.82,
+        PageUp: window.innerHeight * -0.82,
+        " ": window.innerHeight * (event.shiftKey ? -0.82 : 0.82),
+      };
+      const delta = deltas[event.key];
+      if (delta === undefined) return;
+      if (["preparing", "autoplay", "paused", "blocked"].includes(playbackRef.current)) {
+        event.preventDefault();
+        beginScrollHandoff(delta);
+      }
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    window.addEventListener("keydown", onKeyDown);
+
+    const coarsePointer = window.matchMedia("(pointer: coarse)");
+    const touchScrollFallback =
+      coarsePointer.matches || navigator.maxTouchPoints > 0;
+    const onNativeScroll = () => {
+      if (
+        playbackRef.current !== "scroll" ||
+        !touchScrollFallback
+      ) {
+        return;
+      }
+      if (disposed) return;
+      const sectionTop = section.getBoundingClientRect().top + window.scrollY;
+      const travel = Math.max(
+        1,
+        section.offsetHeight - (sticky.current?.offsetHeight ?? window.innerHeight),
+      );
+      const physicalProgress = Math.max(
+        0,
+        Math.min(1, (window.scrollY - sectionTop) / travel),
+      );
+      // Mobile Safari can defer ScrollTrigger's scrub tween behind native
+      // momentum. On coarse pointers, the physical scroll position is the
+      // authoritative clock so copy and canvas never remain on an older frame.
+      masterScrollTrigger.current?.getTween()?.pause();
+      setProgress(physicalProgress);
+      flowCurrentFrame.current =
+        heroAutoplayLogicalFrameAtProgress(physicalProgress);
+      flowFrameDrawer.current(flowCurrentFrame.current);
+      if (physicalProgress >= 0.985) {
+        section.setAttribute("data-flow-complete", "true");
+      } else {
+        section.removeAttribute("data-flow-complete");
+      }
+    };
+    window.addEventListener("scroll", onNativeScroll, { passive: true });
+
+    const directFreshHome =
+      window.location.pathname === "/" &&
+      !window.location.hash &&
+      navigation?.type !== "back_forward" &&
+      navigation?.type !== "reload" &&
+      window.scrollY < HERO_AUTOPLAY_TOP_THRESHOLD_PX;
+
+    if (staticReason) {
+      section.dataset.heroStaticReason = staticReason;
+      settleFinal("static");
+    } else if (sessionPlayed || !directFreshHome) {
+      settleFinal("complete");
+    } else {
+      setProgress(0);
+      setPlaybackState("preparing");
+      requestMedia();
+    }
+
+    return () => {
+      disposed = true;
+      autoplayActions.current = noopAutoplayActions;
+      flowHandoffReady.current = () => undefined;
+      flowHandoffError.current = () => undefined;
+      cancelFrameSync();
+      if (handoffTimeout !== null) window.clearTimeout(handoffTimeout);
+      if (readinessTimeout !== null) window.clearTimeout(readinessTimeout);
+      visibilityObserver.disconnect();
+      window.removeEventListener(
+        "lumiere:brand-prelude-complete",
+        onPreludeComplete,
+      );
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onNativeScroll);
+      video.removeEventListener("canplay", onCanPlay);
+      video.removeEventListener("error", onMediaError);
+      video.removeEventListener("loadedmetadata", onLoadedMetadata);
+      video.removeEventListener("waiting", onWaiting);
+      video.removeEventListener("playing", onPlaying);
+      video.removeEventListener("ended", onEnded);
+      video.removeEventListener("timeupdate", onTimeUpdate);
+      activeSources.forEach((source) => {
+        source.removeEventListener("error", onSourceError);
+      });
+      video.pause();
+    };
+  }, []);
+
   return (
     <section
       ref={root}
       className="thread-film thread-film--flow"
       data-header-theme="dark"
+      data-hero-playback={playback}
+      data-hero-cue={cue}
       aria-labelledby="film-title"
     >
       <div ref={sticky} className="thread-film-sticky">
@@ -884,14 +1527,54 @@ export function ThreadRevealHero() {
                         : ""
                     }
                     aria-hidden={index === frames.length - 1 ? undefined : true}
-                    loading={index === 0 ? "eager" : "lazy"}
-                    fetchPriority={index === 0 ? "high" : undefined}
+                    loading={
+                      index === 0 || index === frames.length - 1
+                        ? "eager"
+                        : "lazy"
+                    }
+                    fetchPriority={
+                      index === 0 || index === frames.length - 1
+                        ? "high"
+                        : undefined
+                    }
                     decoding="async"
                   />
                 </picture>
               </div>
             );
           })}
+        </div>
+
+        <div className="thread-hero-autoplay" aria-hidden="true">
+          <video
+            ref={autoplayVideo}
+            data-hero-autoplay-media
+            muted
+            playsInline
+            preload="none"
+            poster={frames[0].desktop}
+          >
+            <source
+              data-src={`${HERO_AUTOPLAY_MEDIA_ROOT}/hero-autoplay-mobile-v1.mp4`}
+              media="(max-width: 820px) and (orientation: portrait)"
+              type="video/mp4"
+            />
+            <source
+              data-src={`${HERO_AUTOPLAY_MEDIA_ROOT}/hero-autoplay-mobile-v1.webm`}
+              media="(max-width: 820px) and (orientation: portrait)"
+              type="video/webm"
+            />
+            <source
+              data-src={`${HERO_AUTOPLAY_MEDIA_ROOT}/hero-autoplay-desktop-v1.mp4`}
+              media="(min-width: 821px), (orientation: landscape)"
+              type="video/mp4"
+            />
+            <source
+              data-src={`${HERO_AUTOPLAY_MEDIA_ROOT}/hero-autoplay-desktop-v1.webm`}
+              media="(min-width: 821px), (orientation: landscape)"
+              type="video/webm"
+            />
+          </video>
         </div>
 
         <div className="thread-flow-scrub" data-flow-scrub aria-hidden="true">
@@ -924,13 +1607,85 @@ export function ThreadRevealHero() {
           <small>/ 05</small>
         </div>
 
+        <div
+          className="thread-hero-controls"
+          data-hero-controls
+          role="group"
+          aria-label="Opening film controls"
+        >
+          {["preparing", "autoplay", "paused", "blocked", "complete"].includes(
+            playback,
+          ) && (
+            <button
+              ref={primaryHeroControl}
+              type="button"
+              data-hero-control={
+                playback === "autoplay"
+                  ? "pause"
+                  : playback === "complete"
+                    ? "replay"
+                    : "play"
+              }
+              onClick={() => {
+                if (playback === "autoplay") autoplayActions.current.pause();
+                else if (playback === "complete") autoplayActions.current.replay();
+                else autoplayActions.current.play();
+              }}
+            >
+              {playback === "autoplay" ? (
+                <>
+                  <Pause aria-hidden="true" size={15} />
+                  Pause
+                </>
+              ) : playback === "complete" ? (
+                <>
+                  <RotateCcw aria-hidden="true" size={15} />
+                  Replay
+                </>
+              ) : (
+                <>
+                  <Play aria-hidden="true" size={15} />
+                  {playback === "blocked" ? "Play film" : "Resume"}
+                </>
+              )}
+            </button>
+          )}
+          {["preparing", "autoplay", "paused", "blocked"].includes(
+            playback,
+          ) && (
+            <button
+              type="button"
+              data-hero-control="skip"
+              onClick={() => {
+                autoplayActions.current.skip();
+                window.requestAnimationFrame(() => primaryHeroControl.current?.focus());
+              }}
+            >
+              <SkipForward aria-hidden="true" size={15} />
+              Skip
+            </button>
+          )}
+        </div>
+
+        <p className="sr-only" role="status" aria-live="polite">
+          {playback === "autoplay"
+            ? "Opening film playing."
+            : playback === "paused"
+              ? "Opening film paused."
+              : playback === "complete"
+                ? "Opening film complete."
+                : ""}
+        </p>
+
         <div className="thread-film-copy thread-film-copy-opening">
           <div className="thread-film-copy-motion" data-film-copy="opening">
             <p className="eyebrow">The making of light</p>
             <h1 id="film-title">Before she wears the light, she makes it.</h1>
             <span className="thread-scroll-cue">
               <ArrowDown aria-hidden="true" size={15} />
-              Scroll into the thread
+              {playback === "scroll"
+                ? "Scroll into the thread"
+                : "Watch the light unfold · Scroll to take control"}
             </span>
           </div>
         </div>

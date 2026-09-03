@@ -12,8 +12,14 @@ const expectedPristineSha256 =
   "458e5b37a9db1ff0a37b99428b4e9cd066233ea24834ed3bb93171b37d1356c8";
 const expectedPatchedSha256 =
   "2ce53dc3ba31861e57921c404d30c2817d60de7f82667f9cac15f1cb1e96a9f5";
+// patch-vinext-video-range.mjs composes two additional guarded pipelines onto
+// this runtime. Accept that exact final hash so repeated postinstall runs stay
+// idempotent while still rejecting any other node_modules drift.
+const expectedComposedSha256 =
+  "2d4a82399155cbed982a614da311f8052fa94a6b278bbd5b43ade4dc1960f449";
 const marker =
   'err && !(err.code === "ERR_STREAM_PREMATURE_CLOSE" && res.destroyed)';
+const videoRangeMarker = "function parseVideoByteRangeRequest(req, size, etag)";
 const originalPattern = /if \(err\) \{\n(\s+)console\.warn\(`\[vinext\] Static file stream error for \$\{([^}]+)\}:`, err\.message\);\n\1res\.destroy\(err\);\n\s*\}/gu;
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 
@@ -28,15 +34,21 @@ const sourceBytes = await readFile(runtimePath);
 const source = sourceBytes.toString("utf8");
 const sourceSha256 = sha256(sourceBytes);
 const patchedCount = source.split(marker).length - 1;
+const videoRangeCount = source.split(videoRangeMarker).length - 1;
 const originalMatches = [...source.matchAll(originalPattern)];
 
 if (
-  patchedCount === 3 &&
+  (patchedCount === 3 || patchedCount === 5) &&
   originalMatches.length === 0 &&
-  sourceSha256 === expectedPatchedSha256
+  ((patchedCount === 3 &&
+    videoRangeCount === 0 &&
+    sourceSha256 === expectedPatchedSha256) ||
+    (patchedCount === 5 &&
+      videoRangeCount === 1 &&
+      sourceSha256 === expectedComposedSha256))
 ) {
   process.stdout.write(
-    `${JSON.stringify({ ok: true, mode: checkOnly ? "check" : "already-patched", version: expectedVersion, guardedPipelines: patchedCount, sha256: sourceSha256 })}\n`,
+    `${JSON.stringify({ ok: true, mode: checkOnly ? "check" : "already-patched", version: expectedVersion, guardedPipelines: patchedCount, videoRangesComposed: videoRangeCount === 1, sha256: sourceSha256 })}\n`,
   );
   process.exit(0);
 }

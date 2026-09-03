@@ -56,13 +56,17 @@ async function dominantThreadFrame(page: import("@playwright/test").Page) {
 }
 
 test.describe("homepage cinematic choreography", () => {
-  test("Thread 01→05 reaches the complete-garment reveal while scrolling", async ({
+  test("Thread 01→05 hands autoplay to the complete-garment scroll reveal", async ({
     page,
     browser: playwrightBrowser,
   }, testInfo) => {
     const browser = observeBrowserIssues(page);
+    const autoplayRequests: string[] = [];
     const flowRequests: string[] = [];
     page.on("request", (request) => {
+      if (request.url().includes("/videos/hero-autoplay-v1/")) {
+        autoplayRequests.push(request.url());
+      }
       if (request.url().includes("/images/hero-flow-v2/")) {
         flowRequests.push(request.url());
       }
@@ -92,24 +96,48 @@ test.describe("homepage cinematic choreography", () => {
       );
     });
 
-    if (testInfo.project.use.contextOptions?.reducedMotion !== "reduce") {
-      const travel = await film.evaluate((node) => {
-        const section = node as HTMLElement;
-        const sticky = section.querySelector<HTMLElement>(".thread-film-sticky");
-        return {
-          compact: innerWidth <= 820,
-          landscapeShort: innerHeight <= 600 && innerWidth > innerHeight,
-          screens:
-            (section.offsetHeight - (sticky?.offsetHeight ?? innerHeight)) /
-            innerHeight,
-        };
-      });
-      expect(travel.screens).toBeGreaterThanOrEqual(
-        travel.landscapeShort ? 4.5 : travel.compact ? 7.5 : 6.5,
+    if (!supportsFlowSequence) {
+      await expect(film).toHaveAttribute("data-hero-playback", "static");
+      await expect(film).toHaveAttribute("data-hero-cue", "become");
+      await expect(film).not.toHaveAttribute("data-flow-sequence-ready", "true");
+      await expect(flowCanvas).toBeHidden();
+      await expect(film.locator("[data-film-frame='reveal']")).toBeVisible();
+      await expect(film.locator("[data-film-copy='become']")).toBeVisible();
+      expect(autoplayRequests).toEqual([]);
+      expect(flowRequests).toEqual([]);
+    } else {
+      await expect(film).toHaveAttribute("data-motion-ready", "true");
+      await expect(film).toHaveAttribute(
+        "data-hero-playback",
+        /^(?:autoplay|blocked)$/u,
+        { timeout: 10_000 },
       );
-    }
+      if ((await film.getAttribute("data-hero-playback")) === "blocked") {
+        await film.locator("[data-hero-control='play']").click();
+        await expect(film).toHaveAttribute("data-hero-playback", "autoplay");
+      }
+      const autoplayMedia = film.locator("[data-hero-autoplay-media]");
+      await expect(autoplayMedia).toBeVisible();
+      const mediaState = await autoplayMedia.evaluate((node) => {
+        const media = node as HTMLVideoElement;
+        return { currentSrc: media.currentSrc, readyState: media.readyState };
+      });
+      expect(mediaState.currentSrc).toContain("/videos/hero-autoplay-v1/");
+      expect(mediaState.readyState).toBeGreaterThanOrEqual(3);
+      // Chromium legitimately opens more than one byte range for the same
+      // selected MP4. Guard source duplication, not transport chunk count.
+      expect(
+        new Set(autoplayRequests.map((url) => new URL(url).pathname)).size,
+      ).toBeLessThanOrEqual(1);
+      expect(
+        flowRequests,
+        "Uninterrupted autoplay must not preload legacy scrub frames",
+      ).toEqual([]);
 
-    if (supportsFlowSequence) {
+      await page.keyboard.press("ArrowDown");
+      await expect(film).toHaveAttribute("data-hero-playback", "scroll", {
+        timeout: 10_000,
+      });
       await expect(film).toHaveAttribute("data-flow-sequence-ready", "true", {
         timeout: 10_000,
       });
@@ -120,18 +148,21 @@ test.describe("homepage cinematic choreography", () => {
         "data-flow-cache-limit",
         (await page.evaluate(() => innerWidth <= 820)) ? "10" : "20",
       );
-    } else {
-      await page.waitForTimeout(900);
-      await expect(film).not.toHaveAttribute("data-flow-sequence-ready", "true");
-      await expect(flowCanvas).toBeHidden();
-      expect(flowRequests).toHaveLength(0);
-    }
 
-    if (testInfo.project.use.contextOptions?.reducedMotion === "reduce") {
-      await expect(film.locator("[data-film-frame='reveal']")).toBeVisible();
-      await expect(film.locator("[data-film-copy='become']")).toBeVisible();
-    } else {
-      await expect(film).toHaveAttribute("data-motion-ready", "true");
+      const travel = await film.evaluate((node) => {
+        const section = node as HTMLElement;
+        const sticky = section.querySelector<HTMLElement>(".thread-film-sticky");
+        return {
+          compact: innerWidth <= 820,
+          screens:
+            (section.offsetHeight - (sticky?.offsetHeight ?? innerHeight)) /
+            innerHeight,
+        };
+      });
+      expect(travel.screens).toBeGreaterThanOrEqual(
+        travel.compact ? 7.5 : 6.5,
+      );
+
       await scrollWithin(page, ".thread-film", 0);
       const oneSwipeProgress = await film.evaluate((node) => {
         const section = node as HTMLElement;
@@ -147,22 +178,18 @@ test.describe("homepage cinematic choreography", () => {
       await page.waitForTimeout(700);
       expect(oneSwipeProgress).toBeLessThanOrEqual(0.25);
       expect(["thread", "needle"]).toContain(await dominantThreadFrame(page));
-      if (supportsFlowSequence) {
-        expect(Number(await flowCanvas.getAttribute("data-flow-frame"))).toBeLessThan(
-          FLOW_TEST_CHAPTER_END,
-        );
-      }
+      expect(Number(await flowCanvas.getAttribute("data-flow-frame"))).toBeLessThan(
+        FLOW_TEST_CHAPTER_END,
+      );
 
       const visibleFrames: string[] = [];
       const flowFrames: number[] = [];
       for (const progress of [0, 0.2, 0.4, 0.6, 0.84, 1]) {
         await scrollWithin(page, ".thread-film", progress);
         visibleFrames.push(await dominantThreadFrame(page));
-        if (supportsFlowSequence) {
-          flowFrames.push(
-            Number((await flowCanvas.getAttribute("data-flow-frame")) ?? "-1"),
-          );
-        }
+        flowFrames.push(
+          Number((await flowCanvas.getAttribute("data-flow-frame")) ?? "-1"),
+        );
       }
       await expect
         .poll(() => dominantThreadFrame(page), { timeout: 5_000 })
@@ -172,13 +199,11 @@ test.describe("homepage cinematic choreography", () => {
       expect(visibleFrames[0]).toBe("thread");
       expect(visibleFrames.at(-1)).toBe("reveal");
       expect(new Set(visibleFrames).size).toBeGreaterThanOrEqual(4);
-      if (supportsFlowSequence) {
-        expect(flowRequests.length).toBeGreaterThan(0);
-        expect(flowFrames[0]).toBe(0);
-        expect(Math.max(...flowFrames)).toBeGreaterThanOrEqual(192);
-        expect(new Set(flowFrames).size).toBeGreaterThanOrEqual(4);
-        await expect(film).not.toHaveAttribute("data-flow-sequence-error", /.+/u);
-      }
+      expect(flowRequests.length).toBeGreaterThan(0);
+      expect(flowFrames[0]).toBeLessThanOrEqual(1);
+      expect(Math.max(...flowFrames)).toBeGreaterThanOrEqual(192);
+      expect(new Set(flowFrames).size).toBeGreaterThanOrEqual(4);
+      await expect(film).not.toHaveAttribute("data-flow-sequence-error", /.+/u);
     }
 
     await assertNoHorizontalOverflow(page);
@@ -195,8 +220,12 @@ test.describe("homepage cinematic choreography", () => {
       try {
         const reducedPage = await reducedContext.newPage();
         const reducedBrowser = observeBrowserIssues(reducedPage);
+        const reducedAutoplayRequests: string[] = [];
         const reducedFlowRequests: string[] = [];
         reducedPage.on("request", (request) => {
+          if (request.url().includes("/videos/hero-autoplay-v1/")) {
+            reducedAutoplayRequests.push(request.url());
+          }
           if (request.url().includes("/images/hero-flow-v2/")) {
             reducedFlowRequests.push(request.url());
           }
@@ -214,6 +243,8 @@ test.describe("homepage cinematic choreography", () => {
         await expect(
           reducedFilm.locator("[data-film-frame='reveal']"),
         ).toBeVisible();
+        await expect(reducedFilm).toHaveAttribute("data-hero-playback", "static");
+        expect(reducedAutoplayRequests).toHaveLength(0);
         expect(reducedFlowRequests).toHaveLength(0);
         reducedBrowser.assertClean();
       } finally {

@@ -48,7 +48,8 @@ export function BrandPrelude() {
     }
     if ((mode !== "full" && mode !== "short") || wasShown) {
       root.dataset.brandPreludeState = "skip";
-      return;
+      const hideTimer = window.setTimeout(() => setPhase("hidden"), 0);
+      return () => window.clearTimeout(hideTimer);
     }
 
     let completed = false;

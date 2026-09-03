@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowUpRight, Check, Heart, Plus, Scan } from "lucide-react";
-import { type CSSProperties, useRef, useState } from "react";
+import { type CSSProperties, useRef, useState, useTransition } from "react";
 import { formatINR, type Product } from "@/lib/catalog-model";
 import { readProductDetail } from "@/lib/commerce-client";
 import { trackCommerceEvent } from "@/lib/commerce-events";
@@ -409,6 +409,7 @@ export function ProductCard({
 export function ProductGrid({ items }: { items: Product[] }) {
   const pageSize = 16;
   const [visibleCount, setVisibleCount] = useState(Math.min(pageSize, items.length));
+  const [revealPending, startRevealTransition] = useTransition();
 
   if (items.length === 0) {
     return (
@@ -445,9 +446,18 @@ export function ProductGrid({ items }: { items: Product[] }) {
           <progress max={items.length} value={effectiveVisibleCount} aria-label="Catalogue reveal progress" />
           <button
             type="button"
-            onClick={() => setVisibleCount((count) => Math.min(count + pageSize, items.length))}
+            aria-busy={revealPending || undefined}
+            onClick={() => {
+              startRevealTransition(() => {
+                setVisibleCount((count) =>
+                  Math.min(count + pageSize, items.length),
+                );
+              });
+            }}
           >
-            Reveal the next {Math.min(pageSize, items.length - effectiveVisibleCount)} pieces
+            {revealPending
+              ? "Revealing the next pieces…"
+              : `Reveal the next ${Math.min(pageSize, items.length - effectiveVisibleCount)} pieces`}
           </button>
         </div>
       )}

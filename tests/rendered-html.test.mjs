@@ -121,6 +121,22 @@ test("static campaign frames stay complete while API routes fail safely", async 
   const homeHtml = await home.text();
   assert.match(homeHtml, /thread-film-frame--full-look/);
   assert.match(homeHtml, /thread-film-frame-model/);
+  assert.match(homeHtml, /data-hero-autoplay-media/);
+  assert.match(homeHtml, /hero-autoplay-desktop-v1\.mp4/);
+  assert.match(homeHtml, /hero-autoplay-desktop-v1\.webm/);
+  assert.match(homeHtml, /hero-autoplay-mobile-v1\.mp4/);
+  assert.match(homeHtml, /hero-autoplay-mobile-v1\.webm/);
+  assert.ok(
+    homeHtml.indexOf("hero-autoplay-desktop-v1.mp4") <
+      homeHtml.indexOf("hero-autoplay-desktop-v1.webm"),
+    "Desktop H.264 must precede WebM for Safari/WebKit fallback safety",
+  );
+  assert.ok(
+    homeHtml.indexOf("hero-autoplay-mobile-v1.mp4") <
+      homeHtml.indexOf("hero-autoplay-mobile-v1.webm"),
+    "Mobile H.264 must precede WebM for Safari/WebKit fallback safety",
+  );
+  assert.match(homeHtml, /data-hero-control="skip"/);
   assert.match(homeHtml, /final-campaign-backdrop/);
   assert.match(homeHtml, /final-campaign-model/);
   assert.match(homeHtml, /final-campaign-positioner/);
@@ -172,7 +188,7 @@ test("utility journeys use the LUMIÈRE commerce and editorial shells", async ()
   assert.match(helpHtml, /prototype-disclosure/);
 });
 
-test("cinematic fashion motion remains scroll-driven on phones and tablets", async () => {
+test("the hero autoplays once, hands off to native scrub, and keeps later fashion motion scroll-driven", async () => {
   const component = await readFile(
     new URL("../components/cinematic-fashion-stage.tsx", import.meta.url),
     "utf8",
@@ -199,6 +215,10 @@ test("cinematic fashion motion remains scroll-driven on phones and tablets", asy
   assert.match(threadComponent, /ScrollTrigger\.config\(\{ ignoreMobileResize: true \}\)/);
   assert.match(threadComponent, /end: scrollDistance/);
   assert.match(threadComponent, /ScrollTrigger\.refresh\(true\)/);
+  assert.match(threadComponent, /requestVideoFrameCallback/);
+  assert.match(threadComponent, /heroAutoplayTimeToProgress/);
+  assert.match(threadComponent, /setLegacySequenceEnabled\(true\)/);
+  assert.match(threadComponent, /lumiere:hero-scroll-frame-ready/);
   assert.match(threadComponent, /pageshow/);
   assert.match(threadComponent, /orientationchange/);
   assert.doesNotMatch(styles, /body\s*\{[^}]*overflow-x:\s*clip/);
@@ -210,6 +230,10 @@ test("cinematic fashion motion remains scroll-driven on phones and tablets", asy
   assert.match(fashionSticky, /overflow:\s*hidden/);
   assert.match(fashionSticky, /isolation:\s*isolate/);
   assert.doesNotMatch(fashionSticky, /contain:\s*layout paint/);
+  assert.match(
+    styles,
+    /data-hero-playback="complete"[\s\S]*?height:\s*100svh/,
+  );
   assert.match(
     styles,
     /@media \(max-width: 960px\), \(max-height: 640px\) \{[\s\S]*?\.fashion-stage \{[\s\S]*?height: 360svh;[\s\S]*?\.fashion-stage-sticky \{[\s\S]*?position: sticky;/,

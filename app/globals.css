@@ -12559,6 +12559,21 @@ h3 {
   background: #0d080c;
 }
 
+.thread-film--flow[data-hero-playback="complete"],
+.thread-film--flow[data-hero-playback="static"],
+.thread-film--flow[data-hero-playback="error"] {
+  height: 100vh;
+  height: 100svh;
+  min-height: 568px;
+}
+
+.thread-film--flow[data-hero-playback="complete"] .thread-film-sticky,
+.thread-film--flow[data-hero-playback="static"] .thread-film-sticky,
+.thread-film--flow[data-hero-playback="error"] .thread-film-sticky {
+  min-height: 100vh;
+  min-height: 100svh;
+}
+
 .thread-film--flow .thread-film-frame {
   overflow: hidden;
   background: #0d080c;
@@ -12573,8 +12588,115 @@ h3 {
   overflow: hidden;
   background: #0d080c;
   opacity: 0;
+  transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
   will-change: transform, opacity;
+}
+
+/* The canvas shares the media plane with the autoplay film. Keep its primed
+   GSAP state behind a hard playback gate until a decoded handoff frame is
+   ready; this prevents the empty canvas from covering the playing video. */
+.thread-film--flow:not([data-hero-playback="scroll"]) .thread-flow-scrub {
+  visibility: hidden !important;
+}
+
+.thread-hero-autoplay {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  visibility: hidden;
+  overflow: hidden;
+  background: #0d080c;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 360ms;
+}
+
+.thread-hero-autoplay video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  background: #0d080c;
+}
+
+.thread-film--flow[data-hero-playback="preparing"] .thread-hero-autoplay,
+.thread-film--flow[data-hero-playback="autoplay"] .thread-hero-autoplay,
+.thread-film--flow[data-hero-playback="paused"] .thread-hero-autoplay,
+.thread-film--flow[data-hero-playback="blocked"] .thread-hero-autoplay {
+  visibility: visible;
+  opacity: 1;
+  transition-delay: 0s;
+}
+
+.thread-film--flow[data-hero-playback="scroll"] .thread-hero-autoplay,
+.thread-film--flow[data-hero-playback="complete"] .thread-hero-autoplay,
+.thread-film--flow[data-hero-playback="static"] .thread-hero-autoplay,
+.thread-film--flow[data-hero-playback="error"] .thread-hero-autoplay {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.thread-hero-controls {
+  position: absolute;
+  z-index: 9;
+  top: clamp(84px, 11vh, 126px);
+  right: clamp(18px, 3vw, 52px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.thread-hero-controls:empty {
+  display: none;
+}
+
+.thread-hero-controls button {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 15px;
+  border: 1px solid rgba(247, 242, 233, 0.34);
+  border-radius: 999px;
+  background: rgba(19, 12, 17, 0.76);
+  color: var(--ivory);
+  font-size: 0.63rem;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  box-shadow: 0 12px 38px rgba(5, 2, 4, 0.24);
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(12px) saturate(115%);
+  backdrop-filter: blur(12px) saturate(115%);
+}
+
+.thread-hero-controls button:hover {
+  border-color: rgba(247, 224, 161, 0.72);
+  background: rgba(33, 23, 29, 0.88);
+}
+
+.thread-hero-controls button:focus-visible {
+  outline: 2px solid #f7e0a1;
+  outline-offset: 3px;
+}
+
+.thread-film--flow[data-hero-playback="scroll"] .thread-hero-controls,
+.thread-film--flow[data-hero-playback="static"] .thread-hero-controls,
+.thread-film--flow[data-hero-playback="error"] .thread-hero-controls {
+  display: none;
+}
+
+.thread-film--flow[data-hero-playback="paused"] .thread-film-ambient i,
+.thread-film--flow[data-hero-playback="paused"] .living-thread b,
+.thread-film--flow[data-hero-playback="blocked"] .thread-film-ambient i,
+.thread-film--flow[data-hero-playback="blocked"] .living-thread b {
+  animation-play-state: paused;
 }
 
 .thread-flow-scrub canvas {
@@ -12806,6 +12928,19 @@ h3 {
     height: max(900svh, 5200px);
   }
 
+  .thread-hero-controls {
+    top: max(76px, calc(env(safe-area-inset-top) + 62px));
+    right: 14px;
+    gap: 6px;
+  }
+
+  .thread-hero-controls button {
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: 12px;
+    font-size: 0.58rem;
+  }
+
   .thread-film--flow .thread-film-frame img,
   .thread-film--flow .thread-film-frame[data-film-frame] img,
   .thread-film--flow .thread-film-frame--full-look .thread-film-frame-model {
@@ -12854,6 +12989,7 @@ h3 {
 }
 
 @media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce) {
+  .thread-hero-autoplay,
   .thread-film-light-sweep,
   .thread-film-ambient,
   .thread-film--flow .thread-film-grain {
@@ -12863,6 +12999,12 @@ h3 {
 
   .thread-flow-scrub {
     display: none;
+  }
+
+  .thread-hero-controls button {
+    background: #21171d;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   .thread-film--flow .thread-scroll-cue svg {

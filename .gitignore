@@ -49,6 +49,16 @@ next-env.d.ts
 /work/
 /.data/
 **/.data/
+/tmp/
+**/playwright-report/
+**/playwright-artifacts/
+**/test-results/
+**/*.trace.zip
+/docs/evidence/day10/generated/*
+!/docs/evidence/day10/generated/.gitkeep
+/docs/evidence/day10/mysql/
+/docs/evidence/day10/runs/
+/docs/evidence/day10/verification-latest.json
 
 # generated high-resolution masters; deploy the optimized WebP derivatives
 /public/images/**/*.png
